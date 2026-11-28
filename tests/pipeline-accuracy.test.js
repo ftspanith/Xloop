@@ -112,3 +112,69 @@ test('searchTMDB matches Arabic sequel queries against Roman/word TMDB titles (D
     axios.get = originalGet;
   }
 });
+
+test('real Telegram export formats: Sigma, #Cult, 96, 7Aum Arivu (> URL), Pirates pack, AUD/SNXT junk headers', () => {
+  const realMessages = [
+    {
+      id: 9001,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: '\u2063#Cult (2026) AMZN WEB-DL 1080p HEVC.mkv - [4.8 GB]\nhttps://gdflix.dev/file/cult1080',
+    },
+    {
+      id: 9002,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: 'Sigma (2026) TAM-HIN (DS4K 720p NF WEB-Rip HEVC).mkv - [897.84 MB]\nhttps://gdflix.dev/file/sigma720',
+    },
+    {
+      id: 9003,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: '#GPLAY #TAMIL\n\n96.2018.1080p.GPLAY.WEB-DL.Tamil.DTS-LBR.DDP.5.1.H.264-JeRi.mkv - [7.86 GB]\n[ HUBCLOUD | GDFLIX ]\nTamil: DTS 5.1\nhttps://gdflix.dev/file/nine6jeRi',
+    },
+    {
+      id: 9004,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: '7Aum.Arivu.2011.1080p.AMZN.WEB-DL.Tamil.DD5.1.H.264.mkv - [10.59 GB]\n> https://gdflix.dev/file/7aum1080',
+    },
+    {
+      id: 9005,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        'Pirates Of The Caribbean The Curse of The Black Pearl (2003) 1080p BLURAY.mkv [3.08GB]',
+        'https://gdflix.vip/file/potc1',
+        '',
+        'Pirates Of The Caribbean Dead Man\'s Chest (2006) 1080p BLURAY.mkv [3.72GB]',
+        'https://gdflix.vip/file/potc2',
+      ].join('\n'),
+    },
+    {
+      id: 9006,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: 'AUD | AAC | 2.0 | 128 kb/s | te-IN\nSingle.2025.1080p.AMZN.WEB-DL.AAC2.0.H.264-Rahul4K.mkv [2.23 GB]\nhttps://gdflix.dev/file/single2025',
+    },
+    {
+      id: 9007,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: 'SNXT\nHappy.Journey.2026.2160p.SNXT.WEB-DL.Telugu.DDP.5.1.H265.mkv - [8.54 GB]\nhttps://gdflix.dev/file/happyjourney',
+    },
+  ];
+
+  const extracted = extractTelegramLinks(realMessages, '1');
+  const titles = extracted.links.map(l => l.title);
+  assert.ok(titles.includes('#Cult'));
+  assert.ok(titles.includes('Sigma'));
+  assert.ok(titles.includes('96'));
+  assert.ok(titles.includes('7Aum Arivu'));
+  assert.ok(titles.includes('Pirates Of The Caribbean The Curse of The Black Pearl'));
+  assert.ok(titles.includes("Pirates Of The Caribbean Dead Man's Chest"));
+  assert.ok(titles.includes('Single'));
+  assert.ok(titles.includes('Happy Journey'));
+  assert.equal(titles.includes('AUD'), false);
+  assert.equal(titles.includes('SNXT'), false);
+});

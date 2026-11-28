@@ -27,7 +27,7 @@ function stripEmojis(str) {
     .replace(/(\u00a9|\u00ae|[\u2000-\u3300]|\ud83c[\ud000-\udfff]|\ud83d[\ud000-\udfff]|\ud83e[\ud000-\udfff])/g,'')
     .replace(/[\u{1F000}-\u{1FFFF}]/gu,'')
     .replace(/[\u{2600}-\u{27BF}]/gu,'')
-    .replace(/[\u200d\ufe0f\u20e3]/g,'')
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufe0f\u20e3]/g,'')
     .trim();
 }
 
@@ -256,8 +256,13 @@ function detectHost(url) {
 // is deliberately not enough evidence to invent track details.
 function parseExplicitAudioTrackLine(line) {
   const value = String(line || '').trim();
-  const match = value.match(/^(?:AUDIO\s+)?TRACK\s*#?\s*(\d{1,2})\s*[:.)-]\s*(.+)$/i)
-    || value.match(/^(?:#\s*)?(\d{1,2})\s*[-.)|:]\s*(.+)$/i);
+  // Never misclassify release filenames (e.g. "96.2018...mkv" or "12.12.12.2026...mkv")
+  // as numbered audio track rows.
+  if (/\.(?:mkv|mp4|avi|zip|rar|iso|mov|ts|m2ts)\b/i.test(value)) return null;
+  if (/\b(?:19|20)\d{2}\b.*\b(?:4320p|2160p|1440p|1080p|720p|480p|WEB[-\s]?DL|WEBRip|BluRay|S\d{1,2}E\d{1,3})\b/i.test(value)) return null;
+
+  const match = value.match(/^(?:AUDIO\s+)?TRACK\s*#?\s*(\d{1,2})\s*[:.)\-]\s*(.+)$/i)
+    || value.match(/^(?:#\s*)?(\d{1,2})\s*[\-.)|:]\s+(.+)$/i);
   if (!match) return null;
 
   const payload = match[2].trim();
@@ -301,6 +306,7 @@ function isMetadataLine(line) {
   if (/^Quality\s*:/i.test(s) && s.length < 80) return true;
   // Audio track detail lines
   if (/^(Audio\s*:|#?(Hindi|Tamil|Telugu|Malayalam|Kannada|Bengali|English)\s*:)/i.test(s)) return true;
+  if (/^(?:AUD|VID|SUB)\s*\|/i.test(s)) return true;
   if (/^@\d+Kbps|@\d+\s*KB/i.test(s)) return true;
   // Subtitle/NOTE lines
   if (/^Subtitles?\s*:/i.test(s)) return true;
@@ -327,6 +333,7 @@ function isLinkLabel(line) {
   const s = (line || '').trim();
   if (!s || s.length > 100) return false;
   if (/^(GDFLIX|HubCloud|FilePress|TMBCloud|DTFlix|DriveNext|FileBee|PixelDrain|StreamTape|MixDrop|DoodStream|BuzzHeavier|CatBox|1Fichier|mnmcloud|GoFile|TeraBox|MegaUp|MNMCloud|GDLink|DriveHub)$/i.test(s)) return true;
+  if (/^\[?\s*(?:HUBCLOUD|GDFLIX|TMBCLOUD|FILEPRESS|DTFLIX|GDLINK|DRIVEHUB)(?:\s*[|\/\-]\s*(?:HUBCLOUD|GDFLIX|TMBCLOUD|FILEPRESS|DTFLIX|GDLINK|DRIVEHUB|CLOUD|DIRECT|MIRROR|BACKUP|INDEX))*\s*\]?$/i.test(s)) return true;
   if (/^[\-\s]*(Download|Cloud|Drive|Backup|Mirror|Direct|Main|Alt)\s*[|\-\/]\s*\S+$/i.test(s)) return true;
   if (/^(Cloud|index|Drive|Backup|Mirror|Direct|Main|Alt|Fast|Slow)\s+(Link|Download|DL)$/i.test(s)) return true;
   if (/^(SHOTS?|MEDIAINFO|SCREENSHOTS?|SAMPLE|PREVIEW)$/i.test(s)) return true;
@@ -800,9 +807,9 @@ function cleanTitleForApi(title, year = null) {
     // ── Streaming platform codes & brand phrases ─────────────────
     .replace(/\b(?:Amazon\s*Prime(?:\s*Video)?|Prime\s*Video|Netflix(?:\s*Original)?|Disney\+?\s*(?:Hotstar|Plus)?|Jio\s*(?:Hotstar|Cinema)|Sony\s*LIV|Apple\s*TV\+?)\b/gi, '')
     .replace(/\b(AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|AHA|ARTL|HMAX|CRKL|PCOK|DPLS|HOTSTAR|APPLETV|TVNZ|SS|TK|SLV|VOOT|ETVWIN)\b/gi,'')
-    // ── Release group tags ────────────────────────────────────────────
-    .replace(/\b(Rahul4K|JeRi|TK\s*\d+\s*\d+|AAC\s*\d+\s*\d+|ATV|ETV|JIOHS|DE3PM|DUDU|iP0|iP[12]|JHS|MSD4K|MKV4U|MKV4K|DHD|YTS|YIFY|RARBG|PSA|FGT|NTG|EVO|ION10|CMRG|FLUX|TEPES|SiGMA|ROCCaT|SPARKS|VEXT|ULTRAHDCLUB|SMURF|OFT|mkvcage|AGAT|MZABI|SiGMA|MRTRJ|MRN|TOMMY|GalaxyTV|Pahe|HONE|QxR|BRRip|R4RBG|SALT\s+AND\s+STARDUST)\b/gi,'')
-    .replace(/\b(ManoramaMax|EtvWin|NaMovies|TamilBlasters|Isaimini|Kuttymovies|TamilRockers|Movierulz|HDHub4u|Filmyzilla|Cinemavilla|Tamilgun|ConradsHome|4X4RYA|SNXT|MMAX|AWS|AVMA|LIONS|APTV|4KDVS|HiDt|SPHD|FraMeSToR|ALiEN|Malli4U|Malli4UOfficial|Official2|Official|TeluguDrives|MoviesWorld|LGP|ANToNi|CBR|VBR|BDMV|LUMiX|OutKast|BlackSpider|PrimeFix|SKST|DarQ|ZoroSenpai)\b/gi,'')
+    // ── Release group tags (never strip when at position 0 — protects real titles like "Sigma") ──
+    .replace(/(?<=.)\b(Rahul4K|JeRi|TK\s*\d+\s*\d+|AAC\s*\d+\s*\d+|ATV|ETV|JIOHS|DE3PM|DUDU|iP0|iP[12]|JHS|MSD4K|MKV4U|MKV4K|DHD|YTS|YIFY|RARBG|PSA|FGT|NTG|EVO|ION10|CMRG|FLUX|TEPES|SiGMA|ROCCaT|SPARKS|VEXT|ULTRAHDCLUB|SMURF|OFT|mkvcage|AGAT|MZABI|MRTRJ|MRN|TOMMY|GalaxyTV|Pahe|HONE|QxR|BRRip|R4RBG|SALT\s+AND\s+STARDUST)\b/gi,'')
+    .replace(/(?<=.)\b(ManoramaMax|EtvWin|NaMovies|TamilBlasters|Isaimini|Kuttymovies|TamilRockers|Movierulz|HDHub4u|Filmyzilla|Cinemavilla|Tamilgun|ConradsHome|4X4RYA|SNXT|MMAX|AWS|AVMA|LIONS|APTV|4KDVS|HiDt|SPHD|FraMeSToR|ALiEN|Malli4U|Malli4UOfficial|Official2|Official|TeluguDrives|MoviesWorld|LGP|ANToNi|CBR|VBR|BDMV|LUMiX|OutKast|BlackSpider|PrimeFix|SKST|DarQ|ZoroSenpai)\b/gi,'')
     // ── Audio codec + channel format: DDP5.1, AAC 2.0, DD 5 1, etc ─────────────
     .replace(/\b(AAC|DDP|DD\+?|DD|AC3|DTS|FLAC)\s*[._]?\s*\d\s*[._]?\s*\d\b/gi,'')
     .replace(/\b(AAC|DDP|DD\+?|DD|AC3|DTS|FLAC)\b/gi,'')
@@ -843,8 +850,16 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\s+[A-Z]{3,12}(?:\d+[Kk]?)?$/, '')                  // ALL-CAPS: "TEAMX", "DS4K"
     .replace(/\s+s$/i, ''); // strip trailing 'S' often left behind
 
-  const JUNK_WORDS = new Set(['audio', 'video', 'track', 'tracks', 'hdr10', 'h265', 'h264', 's01', 'e04', 'cbr', 'vbr', 'mkv', 'mp4', 'requested']);
-  if (!cleaned || cleaned.length < 2 || JUNK_WORDS.has(cleaned.toLowerCase())) {
+  const JUNK_WORDS = new Set([
+    'audio', 'video', 'track', 'tracks', 'hdr10', 'h265', 'h264', 's01', 'e04',
+    'cbr', 'vbr', 'mkv', 'mp4', 'requested', 'aud', 'vid', 'sub', 'subs',
+    'snxt', 'gplay', 'amzn', 'jhs', 'dsnp', 'zee5', 'hubcloud', 'gdflix',
+    'tmbcloud', 'links', 'link', 'esub', 'esubs', 'hybrid',
+  ]);
+  if (!cleaned || JUNK_WORDS.has(cleaned.toLowerCase())) {
+    return '';
+  }
+  if (cleaned.length < 2) {
     return rawClean;
   }
 
@@ -864,7 +879,9 @@ function cleanTitleForApi(title, year = null) {
 // ─── JUNK FILTER ─────────────────────────────────────────────────────────────
 const JUNK_PATTERNS = [
   // ── Channel/group admin messages ─────────────────────────────────────────────
-  /^(ALIGHT|ALIGHTMOVIES|TORRENT|PIRATE|BACKUP\s*CHANNEL|UPDATES?|GROUP\s*(LINK|JOIN)|OFFICIAL\s*(CHANNEL|GROUP)|ADMIN|FORWARD|SUBSCRIBE|EXCLUSIVE\s*CHANNEL)/i,
+  /^(?:ALIGHT|ALIGHTMOVIES|TORRENT\w*|PIRATES?\s*(?:BAY|CHANNEL|GROUP)|PIRATE|BACKUP\s*CHANNEL|UPDATES?|GROUP\s*(?:LINK|JOIN)|OFFICIAL\s*(?:CHANNEL|GROUP)|ADMIN|FORWARD|SUBSCRIBE|EXCLUSIVE\s*CHANNEL)\b/i,
+  /^(?:AUD|VID|SUB)\s*\|/i,
+  /^\[?\s*(?:HUBCLOUD|GDFLIX|TMBCLOUD|FILEPRESS|DTFLIX)(?:\s*[|\/\-]\s*(?:HUBCLOUD|GDFLIX|TMBCLOUD|FILEPRESS|DTFLIX))+\s*\]?$/i,
   /\b(check\s*this\s*out|sample\s*before|before\s*download|click\s*here|join\s*us|subscribe\s*now|backup\s*channel|new\s*channel|old\s*channel|daily\s*update|auto\s*delete|forward\s*this|copyright\s*notice|dmca\s*notice|taken\s*down|link\s*expired)\b/i,
   /\b(rip\s*this|upload\s*cheyyandi|upload\s*please|sync\s*chesi|please\s*upload|please\s*rip|request\s*movie|need\s*this|add\s*this|upload\s*this|upload\s*bro|without\s*any\s*sync|official\s*link|watch\s*online|stream\s*now)\b/i,
   /^(?:RECENTLY|NEWLY|JUST)\s+ADDED\b/i,
@@ -908,7 +925,8 @@ const JUNK_PATTERNS = [
   /^#\s+#\s*/i,                                           // '# # AUDIO', '# #'
   /^#\s+[A-Z]{2,15}\s*$/i,                               // '# UK', '# NEWZEALAND'
   /^#\s*(Version\s*Rip|ADDON|WEBDL|WEBDL|MULTI_AUDIO|MULTI|UHD)/i,
-  /^(#[A-Za-z0-9_]+\s*){1,4}\s*$/,                       // pure hashtag line like '#NF_WEBDL #MULTI_AUDIO'
+  /^(#[A-Za-z0-9_]+\s+){1,4}#[A-Za-z0-9_]+\s*$/,            // multi-hashtag tag lines like '#NF_WEBDL #MULTI_AUDIO'
+  /^(?:#[A-Z0-9_]{2,}|#[A-Za-z0-9]+_[A-Za-z0-9_]+)\s*$/,  // single ALL-CAPS/underscore metadata tag (#AMZN, #NF_WEBDL), not #Cult/#Love
 
   // ── Channel/website brand handles appearing as title prefix ───────────────
   /^@[A-Za-z]/,          // Telegram channel handle = NOT a title
@@ -1117,7 +1135,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   // If label looks like a real title/filename → keep label, then URL on next line.
   const HOST_LABEL_RE = /^(GDFlix|HubCloud|GDLink|TeraBox|GoFile|PixelDrain|Google\s*Drive|1Fichier|FilePress|StreamTape|Download|Link\s*\d*|Mirror\s*\d*|Server\s*\d*|Click\s*Here|Direct\s*Link|Backup\s*Link|CDN\s*\d*)$/i;
   const expandedLines = [];
-  for (const rawLine of normalized.split('\n').map(l => l.trim()).filter(l => l.length > 0)) {
+  for (const rawLine of normalized.split('\n').map(l => l.trim().replace(/^[>\u2022•●▸►\-–—*]+\s*(?=https?:\/\/)/i, '').trim()).filter(l => l.length > 0)) {
     const hyperlinkRe = /\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g;
     let hadLink = false;
     // Collect all hyperlinks in this line + any surrounding text
@@ -1470,7 +1488,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     .replace(/\b(IMAX|Remastered|Anniversary|Director.?s?\s*Cut|Extended\s*Cut|Special\s*Edition|Theatrical\s*Cut|Uncut|Unrated|Open\s*Matte|Hybrid|Fan\s*Edit|Edition)\b/gi,'')
     .replace(/\b(AMZN|NF|DSNP|ZEE5|SUN\s*NXT|SUNNXT|JIOHS|ETVWIN|AHA|ARTL|HMAX|SONY|HOTSTAR|APPLE|TVNZ|CRKL|PCOK|DPLS)\b/gi,'')
     .replace(/\b(DDP\d[._\s]\d|AAC\d[._\s]\d|DTS|DD[+P]?|AC3|TrueHD|Atmos|FLAC|MP3|DDP5|DD5|DD2)\b/gi,'')
-    .replace(/\b(Rahul4K|JeRi|TK\s*\d+\s*\d+|ATV|ETV|DE3PM|DUDU|iP0|iP[12]|JHS|MSD4K|MKV4U|MKV4K|DHD|YTS|YIFY|RARBG|PSA|FGT|NTG|EVO|ION10|CMRG|FLUX|TEPES|SiGMA|ROCCaT|SPARKS|VEXT|ULTRAHDCLUB|SMURF|OFT|mkvcage|AGAT|MZABI|MRTRJ|MRN|TOMMY|GalaxyTV|Pahe|HONE|QxR)\b/gi,'')
+    .replace(/(?<=.)\b(Rahul4K|JeRi|TK\s*\d+\s*\d+|ATV|ETV|DE3PM|DUDU|iP0|iP[12]|JHS|MSD4K|MKV4U|MKV4K|DHD|YTS|YIFY|RARBG|PSA|FGT|NTG|EVO|ION10|CMRG|FLUX|TEPES|SiGMA|ROCCaT|SPARKS|VEXT|ULTRAHDCLUB|SMURF|OFT|mkvcage|AGAT|MZABI|MRTRJ|MRN|TOMMY|GalaxyTV|Pahe|HONE|QxR)\b/gi,'')
     .replace(/\b(ManoramaMax|EtvWin|NaMovies|TamilBlasters|Isaimini|Kuttymovies|TamilRockers|Movierulz|HDHub4u|Filmyzilla|Cinemavilla|Tamilgun)\b/gi,'')
     .replace(/\b(AAC|DDP|DD|AC3|DTS)\s+\d\s+\d\b/gi,'')
     .replace(/\bH\s*26[45]\b/gi,'')
@@ -1478,7 +1496,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     .replace(/\bE\d{2,3}\b/gi,'')
     .replace(/\b(Combined|Complete|Pack|Collection|Boxset|Trilogy|4K\.REMUX|COMPLETE)\b/gi,'')
     .replace(/\.(iso|mkv|mp4|avi|mov|ts|m2ts|zip|rar)\b/gi,'')
-    .replace(/[\[\(][^\]\)]*[\]\)]/g,'').replace(/#[a-zA-Z0-9_]+/g,'')
+    .replace(/[\[\(][^\]\)]*[\]\)]/g,'').replace(/(?<!^)#[a-zA-Z0-9_]+/g,'')
     // Replace dots/underscores with space, but preserve hyphens BETWEEN proper-case words
     // e.g. "Hanu-Man" keeps hyphen; "WEB-DL", "H.265" become spaces
     .replace(/[._]+/g,' ')                              // dots and underscores → space
