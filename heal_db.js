@@ -10,7 +10,7 @@ const path     = require('path');
 const Movie    = require('./models/Movie');
 
 // ── Reuse the SAME cleaner as the importer (no duplicates) ───────────────────
-const { cleanTitleForApi, stripEmojis } = require('./utils/parser');
+const { cleanTitleForApi, stripEmojis, isJunkTitle } = require('./utils/parser');
 const sharedMetadataSearch = require('./utils/tmdbSearch');
 
 const TMDB_KEY = process.env.TMDB_API_KEY || process.env.TMDB_KEY;
@@ -460,7 +460,7 @@ async function healDatabase() {
 
     // ── Step 0: Purge junk records ──────────────────────────────────────────
     const JUNK_TITLE_RE = /^(E\d+|H265|H264|HDR10|DoVi|High Bitrate|BLUMRAY|CBR|VBR|Version Rip|Audio|Video|DUB CATALOG|TELUGU PACK|5TB DUMP|LOWER BITRATES|# #)$/i;
-    if (JUNK_TITLE_RE.test(movie.title) || /Upload cheyyandi bro/i.test(movie.title)) {
+    if (JUNK_TITLE_RE.test(movie.title) || isJunkTitle(movie.title) || /Upload cheyyandi bro/i.test(movie.title)) {
       console.log(`[DEL] Deleting junk record: "${movie.title}"`);
       await Movie.findByIdAndDelete(movie._id);
       continue;
@@ -509,11 +509,10 @@ async function healDatabase() {
       if (!movie.description && meta.description)  { movie.description = meta.description; changes.push('description'); }
       if ((!movie.rating || movie.rating === 0) && meta.rating) { movie.rating = meta.rating; changes.push('rating'); }
       if (!movie.tmdbId      && meta.tmdbId)       { movie.tmdbId      = meta.tmdbId;      changes.push('tmdbId'); }
+      if (!movie.imdbId      && meta.imdbId)       { movie.imdbId      = meta.imdbId;      changes.push('imdbId'); }
+      if (!movie.year        && meta.year)         { movie.year        = meta.year;        changes.push('year'); }
+      if (!movie.originalLanguage && meta.originalLanguage) { movie.originalLanguage = meta.originalLanguage; changes.push('originalLanguage'); }
       if (!movie.genre?.length && meta.genre?.length) { movie.genre = meta.genre; changes.push('genre'); }
-      if ((!movie.language || movie.language === 'Unknown') && meta.originalLanguage) {
-        movie.language = meta.originalLanguage;
-        changes.push('language');
-      }
 
       // ── Fix type: trust TMDB's answer over the importer's guess ──────────
       if (meta.actualType) {
@@ -591,6 +590,9 @@ async function healDatabase() {
       if (changes.includes('description'))    updateFields.description   = movie.description;
       if (changes.includes('rating'))         updateFields.rating        = movie.rating;
       if (changes.includes('genre'))          updateFields.genre         = movie.genre;
+      if (changes.includes('imdbId'))         updateFields.imdbId        = movie.imdbId;
+      if (changes.includes('year'))           updateFields.year          = movie.year;
+      if (changes.includes('originalLanguage')) updateFields.originalLanguage = movie.originalLanguage;
       if (changes.includes('language'))       updateFields.language      = movie.language;
       if (changes.includes('type'))           updateFields.type          = movie.type;
       if (changes.includes('totalSeasons'))   updateFields.totalSeasons  = movie.totalSeasons;

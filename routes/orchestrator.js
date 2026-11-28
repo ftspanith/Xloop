@@ -589,8 +589,11 @@ router.post('/import-batch', auth, async (req, res) => {
             existing = dbRec;
           }
           if (!dbRec && cleanTitle && !splitExistingIdentity) {
-            dbRec = await Movie.findOne({ title: titleRegex, type: expectedTypes });
-            existing = dbRec;
+            const titleCandidate = await Movie.findOne({ title: titleRegex, type: expectedTypes });
+            if (titleCandidate && (!parentYearHint || !titleCandidate.year || Math.abs(Number(titleCandidate.year) - Number(parentYearHint)) <= 2)) {
+              dbRec = titleCandidate;
+              existing = dbRec;
+            }
           }
 
           const newDl = {
@@ -740,7 +743,7 @@ router.post('/import-batch', auth, async (req, res) => {
                 .filter(l => l && !/^(?:single|dual|multi)(?:\s+audio)?$/i.test(l))
             )];
             const displayLang = allLangsSet.join(', ');
-            const newDoc = await Movie.create({
+            const newMovieData = {
               title: finalTitle, tmdbId: meta.tmdbId || '', imdbId: meta.imdbId || '',
               type: finalType, totalSeasons: meta.totalSeasons || 0,
               originalLanguage: meta.originalLanguage || '',
@@ -759,11 +762,13 @@ router.post('/import-batch', auth, async (req, res) => {
               aspectRatio: meta.aspectRatio || item.aspectRatio || rep.aspectRatio || '',
               languageType: languageType || meta.languageType || '',
               quality, language: displayLang,
-              formats: [quality].filter(Boolean), codecs: [codec].filter(c => c && c !== 'Other'),
+              formats: [quality].filter(Boolean), codecs: [],
               languages: allLangsSet,
               telegramMessageIds: item.messageId ? [item.messageId] : [],
               downloads: [newDl],
-            });
+            };
+            recomputeAggregates(newMovieData);
+            const newDoc = await Movie.create(newMovieData);
             added++;
             existing = newDoc;
             emit(`[NEW] ${finalTitle} (${meta.year || rep.year || '?'}) | ${quality}${audio ? ' · '+audio : ''}${hdr ? ' · '+hdr : ''} -> ${host}`);

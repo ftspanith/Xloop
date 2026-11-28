@@ -296,6 +296,11 @@ function buildTitleCandidates(rawTitle, cleanedTitle, year) {
   const numWrds = toArabic(cleanedTitle);
   if (numWrds.toLowerCase() !== cleanedTitle.toLowerCase()) add(numWrds);
 
+  // Algorithm 9b: Digits (1–5) after Part/Chapter/Phase → words ("Dune Part 2" → "Dune Part Two")
+  const DIGIT_WORDS = { '1': 'One', '2': 'Two', '3': 'Three', '4': 'Four', '5': 'Five' };
+  const digitToWord = cleanedTitle.replace(/\b(Part|Chapter|Volume|Vol\.?|Episode)\s+([1-5])\b/gi, (_, prefix, num) => `${prefix} ${DIGIT_WORDS[num]}`);
+  if (digitToWord.toLowerCase() !== cleanedTitle.toLowerCase()) add(digitToWord);
+
   // Algorithm 10: First 3 / first 2 words (long title prefix reduction)
   const words = cleanedTitle.split(/\s+/).filter(Boolean);
   if (words.length > 4) { add(words.slice(0, 3).join(' ')); add(words.slice(0, 2).join(' ')); }
@@ -658,12 +663,20 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
         const rType  = ep === 'multi'
           ? (r.media_type === 'tv' ? 'series' : 'movie')
           : (ep === 'tv' ? 'series' : 'movie');
+        const canonicalizeSequel = (value) => normalizeMatchTitle(value)
+          .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|first|second|third|fourth|fifth|xii|xi|ix|viii|vii|vi|v|iv|iii|ii)\b/gi, tok => {
+            const lower = tok.toLowerCase();
+            return NUM_WORDS_MAP[lower] || ROMAN_TO_NUM[tok.toUpperCase()] || tok;
+          });
+        const canonQuery = canonicalizeSequel(queryTitle);
         const directSimilarity = Math.max(
           stringSimilarity(rTitle, queryTitle),
-          stringSimilarity(rOrig, queryTitle)
+          stringSimilarity(rOrig, queryTitle),
+          stringSimilarity(canonicalizeSequel(rTitle), canonQuery),
+          stringSimilarity(canonicalizeSequel(rOrig), canonQuery)
         );
         const exactDirect = [rTitle, rOrig].some(value =>
-          normalizeMatchTitle(value) === normalizedQuery
+          normalizeMatchTitle(value) === normalizedQuery || canonicalizeSequel(value) === canonQuery
         );
         const yearDiff = hintYear && rYear ? Math.abs(hintYear - rYear) : null;
         const hasCompatibleYear = yearDiff == null || yearDiff <= maxYearDifference;
@@ -702,10 +715,21 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
           continue;
         }
 
-        // Extended sequel number guard (handles multi-digit, Roman, and word numbers)
-        const queryNumbers    = normalizedQuery.match(/\b\d+\b/g) || [];
+        // Extended sequel number guard (normalizes Arabic digits, Roman II-XII, and word numbers)
+        const extractSequelTokens = (str) => {
+          const toks = [];
+          const matches = String(str || '').match(/\b(?:\d+|xii|xi|ix|viii|vii|vi|v|iv|iii|ii|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|first|second|third|fourth|fifth)\b/gi) || [];
+          for (const tok of matches) {
+            const lower = tok.toLowerCase();
+            if (/^\d+$/.test(lower)) toks.push(String(parseInt(lower, 10)));
+            else if (NUM_WORDS_MAP[lower]) toks.push(NUM_WORDS_MAP[lower]);
+            else if (ROMAN_TO_NUM[tok.toUpperCase()]) toks.push(ROMAN_TO_NUM[tok.toUpperCase()]);
+          }
+          return toks;
+        };
+        const queryNumbers    = extractSequelTokens(normalizedQuery);
         const candidateNames  = [item.rTitle, item.rOrig, ...item.alternativeTitles].join(' ');
-        const resultNumbers   = normalizeMatchTitle(candidateNames).match(/\b\d+\b/g) || [];
+        const resultNumbers   = extractSequelTokens(normalizeMatchTitle(candidateNames));
         if (queryNumbers.length && !queryNumbers.some(number => resultNumbers.includes(number))) {
           item.score = -Infinity;
           continue;
@@ -789,7 +813,11 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     const q     = candidates[i];
     const label = `A${i + 1}`;
     const strats = [];
-    if (hintYear) strats.push({ ep: typeEp, params: buildSearchParams(typeEp, q, hintYear, label) });
+    if (hintYear) {
+      strats.push({ ep: typeEp, params: buildSearchParams(typeEp, q, hintYear, label) });
+      // Relaxed same-year query before dropping year entirely (handles festival vs OTT release dates)
+      if (typeEp === 'movie') strats.push({ ep: typeEp, params: { query: q, year: hintYear, _algo: label } });
+    }
     const alternateSearchYear = !isSeries
       ? yearHints.find(candidate => candidate !== hintYear && Math.abs(candidate - hintYear) <= maxYearDifference)
       : (!options.messageYear && hintYear ? null : yearHints.find(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference)));

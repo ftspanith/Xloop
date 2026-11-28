@@ -758,6 +758,9 @@ function cleanTitleForApi(title, year = null) {
   if (!title) return '';
   let rawClean = stripEmojis(title);
 
+  // Strip leading label prefixes (e.g. "Movie Name : Pushpa 2", "Title - Kalki")
+  rawClean = rawClean.replace(/^(?:Movie\s*Name|Film\s*Name|Series\s*Name|Show\s*Name|Anime\s*Name|Title|Name|Movie|Film|Series)\s*[:\-–]\s*/i, '');
+
   // Pre-clean dots/underscores like pipeline_full does
   if (/[._]/.test(rawClean)) {
     const spaced = rawClean.replace(/[._]/g, ' ');
@@ -794,7 +797,8 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4[Kk]|UHD|WEB[\s._-]*DL|WEB[\s._-]*RIP|HDRip|HDTV|BluRay|BD[\s._-]*Rip|WEBRip|HEVC|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|H\.265|H\.264|H[\s._-]*265|H[\s._-]*264|MPEG[\s._-]?[24]|AVC|HDR|HDR10P|DV|Remux|HLG|SDR|AV1|FLAC|AAC|DDP|DTS|Atmos|DD5|DD2|DVD[\s._-]*Rip|DVD[\s._-]*Scr|DVDBD|DVD5|DVD9|\bDVD\b)\b/gi,'')
     // ── Edition / Cut variants ────────────────────────────────────────
     .replace(/\b(IMAX|Remastered|Anniversary|Director.?s?\s*Cut|Extended\s*Cut|Special\s*Edition|Theatrical\s*Cut|Uncut|Unrated|Open\s*Matte|Hybrid|Fan\s*Edit|Edition)\b/gi,'')
-    // ── Streaming platform codes (standalone 2-4 letter tags) ─────────────────
+    // ── Streaming platform codes & brand phrases ─────────────────
+    .replace(/\b(?:Amazon\s*Prime(?:\s*Video)?|Prime\s*Video|Netflix(?:\s*Original)?|Disney\+?\s*(?:Hotstar|Plus)?|Jio\s*(?:Hotstar|Cinema)|Sony\s*LIV|Apple\s*TV\+?)\b/gi, '')
     .replace(/\b(AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|AHA|ARTL|HMAX|CRKL|PCOK|DPLS|HOTSTAR|APPLETV|TVNZ|SS|TK|SLV|VOOT|ETVWIN)\b/gi,'')
     // ── Release group tags ────────────────────────────────────────────
     .replace(/\b(Rahul4K|JeRi|TK\s*\d+\s*\d+|AAC\s*\d+\s*\d+|ATV|ETV|JIOHS|DE3PM|DUDU|iP0|iP[12]|JHS|MSD4K|MKV4U|MKV4K|DHD|YTS|YIFY|RARBG|PSA|FGT|NTG|EVO|ION10|CMRG|FLUX|TEPES|SiGMA|ROCCaT|SPARKS|VEXT|ULTRAHDCLUB|SMURF|OFT|mkvcage|AGAT|MZABI|SiGMA|MRTRJ|MRN|TOMMY|GalaxyTV|Pahe|HONE|QxR|BRRip|R4RBG|SALT\s+AND\s+STARDUST)\b/gi,'')
@@ -816,7 +820,8 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\bSeason\s*\d+\s*[-–to]+\s*\d+\b/gi,'')  // strip "Season 1-5", "Season 1 to 3"
     .replace(/\bSeason\s*\d+\b/gi,'')
     .replace(/\.(iso|mkv|mp4|avi|mov|ts|m2ts|zip|rar)\b/gi,'')
-    .replace(/v\d+|reloaded|uncut|extended/gi,'')
+    .replace(/\bv\d+\b/gi,'')
+    .replace(/\s+(?:reloaded|uncut|extended)\s*$/i,'')
     .replace(/(?<!^)#[a-zA-Z0-9_]+/g,'')   // strip mid/end hashtags (channel tags) but NOT leading # (part of title like #Love)
     // ── Strip trailing standalone year (1900–2099) at end of title ───────────
     // Handles: 'Hi 2026', 'The Batman 2022', 'Movie (2024)', '2024-2025'
@@ -1345,19 +1350,20 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   const META_ONLY_RE = /^\s*(?:\d{3,4}p|4K|UHD|HDR|WEB[-\s]?DL|WEBRip|BluRay|HEVC|x26[45])\b/i;
   let masterTitle='';
   for (const line of lines) {
-    if (isUrl(line)||isPromo(line)||isMetadataLine(line)) continue;
+    if (isUrl(line)||isPromo(line)||isMetadataLine(line)||isLinkLabel(line)) continue;
     if (TECH_ONLY_RE.test(line)) continue;
     if (LANG_ONLY_RE.test(line)) continue;   // skip language combo lines
     if (SINGLE_LANG_RE.test(line)) continue; // skip lone language words
     if (META_ONLY_RE.test(line) && line.length < 40) continue; // skip short quality-only lines
     const c=cleanTitleForApi(line);
-    if (c.length>=3&&!isJunkTitle(line)) { masterTitle=line; break; }
+    if (c.length>=2&&!isJunkTitle(line)&&!isJunkTitle(c)&&!isGenericTitleCandidate(c)&&!TECH_ONLY_RE.test(c)) { masterTitle=line; break; }
   }
 
   const firstFn=pairs[0]?.rawFilename||'';
   // Preserve a real Telegram heading before a season-tagged filename can replace it.
   const explicitMessageTitle = masterTitle && !isFileDesc(masterTitle) ? masterTitle : '';
-  if (!masterTitle||isJunkTitle(masterTitle)||TECH_ONLY_RE.test(masterTitle)) {
+  const cleanedMasterCheck = masterTitle ? cleanTitleForApi(masterTitle) : '';
+  if (!masterTitle||isJunkTitle(masterTitle)||isJunkTitle(cleanedMasterCheck)||isLinkLabel(masterTitle)||TECH_ONLY_RE.test(masterTitle)) {
     masterTitle=firstFn;
   } else if (firstFn) {
     const fnSeries=/\bs\d{1,2}e\d{1,3}\b|\bs\d{1,2}\b/i.test(firstFn);
@@ -1509,7 +1515,13 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     if (_slM) { cleanedTitle = _slM[1]; _usedNumericFallback = true; }
   }
   if (!_usedNumericFallback && (!cleanedTitle || cleanedTitle.length < 1 || isJunkTitle(cleanedTitle))) {
-    return null;
+    // Recover from a release filename or streaming URL slug before skipping the entire block
+    const fnCandidate = pairs.map(p => cleanTitleForApi(p.rawFilename, year)).find(c => c && c.length >= 2 && !isJunkTitle(c));
+    if (fnCandidate) {
+      cleanedTitle = fnCandidate;
+    } else {
+      return null;
+    }
   }
 
   // Language detection — multi-source
@@ -1615,7 +1627,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
       season:fs,episode:fe,fileYear,links:[]
     };
     if (!fileMap[key].links.find(l=>l.url===pair.url)) {
-      fileMap[key].links.push({host:detectHost(pair.url),url:normalizeGdflixUrl(pair.url),isFast:/gdflix\.dev|hubcloud|gdlink/i.test(pair.url)});
+      fileMap[key].links.push({host:detectHost(pair.url),url:normalizeGdflixUrl(pair.url),isFast:/gdflix|hubcloud|gdlink|tmbcloud/i.test(pair.url)});
     }
   }
 
@@ -1649,7 +1661,6 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     languageType:languageInfo.languageType, languageCount:languageInfo.languageCount,
     quality:bestQuality,contentType,isSeries,season,episode,downloads,messageId,
     date:msgDate||null,imdbId,tmdbIdHint,_isBatchList,
-    isRepack:mediaMetadata.isRepack, releaseType:mediaMetadata.releaseType,
     isRepack:mediaMetadata.isRepack, releaseType:mediaMetadata.releaseType,
     isIMAX:mediaMetadata.isIMAX, aspectRatio:mediaMetadata.aspectRatio,
     runtimeMinutes:mediaMetadata.runtimeMinutes, duration:mediaMetadata.duration,

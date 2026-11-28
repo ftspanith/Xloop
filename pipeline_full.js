@@ -837,8 +837,14 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
       if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: expectedTypes });
-      // Last resort: same-type title match. Do not key TV records by a later season year.
-      if (!dbRec && cleanTitle && !splitExistingIdentity) dbRec = await Movie.findOne({ title: { $regex: `^${esc}$`, $options: 'i' }, type: expectedTypes });
+      // Last resort: same-type title match. Do not key TV records by a later season year,
+      // and never merge across conflicting parent years when TMDB metadata is absent.
+      if (!dbRec && cleanTitle && !splitExistingIdentity) {
+        const titleCandidate = await Movie.findOne({ title: { $regex: `^${esc}$`, $options: 'i' }, type: expectedTypes });
+        if (titleCandidate && (!parentYearHint || !titleCandidate.year || Math.abs(Number(titleCandidate.year) - Number(parentYearHint)) <= 2)) {
+          dbRec = titleCandidate;
+        }
+      }
 
       // A multi-title message may already have been imported before the splitter existed.
       // Move the exact URL off any wrong TMDB record once its intended identity is verified.
@@ -1071,7 +1077,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             .filter(l => l && !/^(?:single|dual|multi)(?:\s+audio)?$/i.test(l))
         )];
         const displayLang = allLangsSet.join(', ');
-        const newDoc = await Movie.create({
+        const newMovieData = {
           title: meta.title, tmdbId: meta.tmdbId || '', imdbId: meta.imdbId || '',
           type: finalType, totalSeasons: meta.totalSeasons || 0,
           originalLanguage: meta.originalLanguage || '',
@@ -1084,17 +1090,21 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             .filter(file => file.season && file.fileYear)
             .map(file => [`s${file.season}`, Number(file.fileYear)])),
           rating: meta.rating || 0, year: meta.year || rep.messageYear || (isSer ? null : (rep.year || item.year || null)),
+          releaseDate: meta.releaseDate || '',
           genre: meta.genre || [], duration: meta.duration || item.duration || rep.duration || '',
           runtimeMinutes: meta.runtimeMinutes || item.runtimeMinutes || rep.runtimeMinutes || null,
           certification: meta.certification || item.certification || rep.certification || '',
           isIMAX: !!(meta.isIMAX || item.isIMAX), aspectRatio: meta.aspectRatio || item.aspectRatio || rep.aspectRatio || '',
           languageType: languageType || meta.languageType || '',
           quality, language: displayLang,
-          formats: [quality].filter(Boolean), codecs: [codec].filter(c => c !== 'Other'),
+          formats: [quality].filter(Boolean),
+          codecs: [],
           languages: allLangsSet,
           telegramMessageIds: item.messageId ? [item.messageId] : [],
           downloads: [newDl],
-        });
+        };
+        recomputeAggregates(newMovieData);
+        const newDoc = await Movie.create(newMovieData);
         added++; existing = newDoc;
         _emitter(`[NEW] ${meta.title} (${meta.year || '?'}) | ${quality}${audio ? ' · '+audio : ''}${hdr ? ' · '+hdr : ''} -> ${host}`);
       } catch (e) {
@@ -1316,57 +1326,19 @@ async function main(opts = {}) {
             { upsert: false }
           );
         } else if (fs.existsSync(EXPORT_FILE)) {
-          // No DB links — parse raw export from local filesystem (local dev mode)
-          log('STEP 1 — Parsing telegram_export.json (inline)...');
-          const { parseMessageBlock, splitMultiTitleMessage, classifyUrl } = require('./utils/parser');
+          // No DB links — parse raw export via the canonical telegram-ingestion engine
+          // so array text_link entities, inline_keyboard URLs, title recovery, and provider
+          // allowlists match scrape-and-upload.js and /api/scrape/save-extracted identically.
+          log('STEP 1 — Parsing telegram_export.json via unified extraction engine...');
+          const { extractTelegramLinks } = require('./utils/telegram-ingestion');
           const rawExport = JSON.parse(fs.readFileSync(EXPORT_FILE, 'utf8'));
           const messages  = Array.isArray(rawExport) ? rawExport
             : (rawExport.messages || rawExport.data || []);
-          const extracted = [];
-          let msgIdx = 0;
-          for (const msg of messages) {
-            msgIdx++;
-            const text = (typeof msg === 'string') ? msg
-              : [msg.text, msg.caption, msg.message].filter(Boolean).join('\n');
-            if (!text || text.length < 10) continue;
-            for (const messageText of splitMultiTitleMessage(text)) {
-            try {
-              const parsed = parseMessageBlock(messageText);
-              if (!parsed || !parsed.downloads) continue;
-              for (const dl of parsed.downloads) {
-                for (const link of (dl.links || [])) {
-                  if (!link.url) continue;
-                  extracted.push({
-                    url: link.url, host: link.host || classifyUrl(link.url),
-                    title: parsed.title,
-                    year: parsed.isSeries ? (parsed.messageYear ?? null) : parsed.year,
-                    messageYear: parsed.messageYear ?? null, yearCandidates: parsed.yearCandidates || [],
-                    quality: dl.quality, size: dl.size, language: dl.language, fileYear: dl.fileYear || null,
-                    season: dl.season ?? null, episode: dl.episode ?? null,
-                    type: parsed.type, contentType: parsed.contentType, isSeries: !!parsed.isSeries,
-                    rawTitle: parsed.rawTitle || parsed.title, filename: dl.filename,
-                    codec: dl.codec, hdr: dl.hdr, audio: dl.audio,
-                    source: dl.source, container: dl.container,
-                    bitDepth: dl.bitDepth, audioChannels: dl.audioChannels,
-                    isRepack: !!dl.isRepack || (parsed.downloads.length === 1 && !!parsed.isRepack),
-                    releaseType: dl.releaseType || (parsed.downloads.length === 1 ? parsed.releaseType : '') || 'Original',
-                    isIMAX: !!dl.isIMAX || !!parsed.isIMAX,
-                    aspectRatio: dl.aspectRatio || parsed.aspectRatio || '',
-                    languageType: dl.languageType || parsed.languageType || '',
-                    languageCount: dl.languageCount ?? parsed.languageCount ?? 0,
-                    runtimeMinutes: parsed.runtimeMinutes ?? null, duration: parsed.duration || '',
-                    certification: parsed.certification || '',
-                    imdbId: parsed.imdbId || null, tmdbIdHint: parsed.tmdbIdHint || null,
-                    messageId: msg.id || null, date: msg.date || msg.date_unixtime || null,
-                  });
-                }
-              }
-            } catch (_) { /* skip unparseable blocks */ }
-            }
-            if (msgIdx % 5000 === 0) log(`  Parsed ${msgIdx}/${messages.length} messages, ${extracted.length} links so far...`);
-          }
+          const account   = String(rawExport.sourceAccount || rawExport.account || '1');
+          const result    = extractTelegramLinks(messages, account);
+          const extracted = result.links.map(dl => ({ ...dl, isRepack: !!dl.isRepack }));
           fs.writeFileSync(LINKS_FILE, JSON.stringify(extracted));
-          ok(`Extraction done — ${extracted.length} links from ${messages.length} messages → links_for_bypasser.json`);
+          ok(`Extraction done — ${extracted.length} approved links from ${result.messages.length} unique messages → links_for_bypasser.json`);
         } else {
           // Try loading raw export from MongoDB PipelineCache
           const cached = await PipelineCache.findOne({ key: 'telegram_export' }).lean();
