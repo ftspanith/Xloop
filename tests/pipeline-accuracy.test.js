@@ -262,3 +262,118 @@ test('parser preserves decimal/single-char/title-word films, strips MediaInfo he
   assert.equal(byId.get(9106)?.title, 'Hungama');
   assert.equal(byId.get(9106)?.host, 'DriveNext');
 });
+
+test('parser v8 preserves ALL-CAPS/CamelCase/identical-word/numbered titles, heals wrapped filenames & ignores tech/resolution traps', () => {
+  assert.equal(cleanTitleForApi('NOVAK.DJOKOVIC.THE.WOLF.IN.WINTER.2026.1080p.AMZN.WEB-DL.mkv', 2026), 'NOVAK DJOKOVIC THE WOLF IN WINTER');
+  assert.equal(cleanTitleForApi('Lizzie.McGuire.2001.S01.1080p.DSNP.WEB-DL.mkv', 2001), 'Lizzie McGuire');
+  assert.equal(cleanTitleForApi('Bang.Bang.2014.1080p.AMZN.WEB-DL.DDP5.1.H.264-DE3PM.mkv', 2014), 'Bang Bang');
+  assert.equal(cleanTitleForApi('11-11.2025.1080p.AHA.WEB-DL.mkv', 2025), '11-11');
+  assert.equal(cleanTitleForApi('3.BHK.2025.1080p.AMZN.WEB-DL.mkv', 2025), '3 BHK');
+  assert.equal(isJunkTitle('AV1 HDR 10+'), true);
+  assert.equal(isJunkTitle('AMZN VERSIONS'), true);
+  assert.equal(isJunkTitle('OPEN IN CHROME'), true);
+  assert.equal(isJunkTitle('S01 EP (01-03)'), true);
+  assert.equal(isJunkTitle('踊稲妻', 2015, true), true);
+
+  const msgs = [
+    {
+      id: 9201,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        '🎬 THE PARADISE (2026)',
+        'https://gdflix.dev/file/paradise1080',
+      ].join('\n'),
+    },
+    {
+      id: 9202,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        '🔰 iT WEB-DL [4K] 🔰',
+        'Mercy (2026) 2160p DV HDR10+ iT WEB-DL HEVC.mkv [18.91 GB]',
+        'https://hubcloud.foo/video/mercy4k',
+      ].join('\n'),
+    },
+    {
+      id: 9203,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        'Maa.Oori.Polimera.2021.2160p.JIOHS.WEB-DL.DDP.5.1.H265.mkv [13.8 GB]',
+        'https://gdflix.dev/file/polimera4k',
+        'Maa.Oori.Polimera.2021.720p.JIOH',
+        'S.WEB-DL.DDP.5.1.H264.mkv [1.02 GB]',
+        'https://gdflix.dev/file/polimera720',
+      ].join('\n'),
+    },
+    {
+      id: 9204,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        '🎬 KGF | BLURAY COLLECTION | KANNADA',
+        'AVC | 1920×1080 | 23.976 FPS',
+        'KGF CHAPTER 1.mkv [35.75 GB]',
+        'https://gdflix.dev/file/kgfbd',
+      ].join('\n'),
+    },
+    {
+      id: 9205,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        '18+',
+        'The.Land.of.Cards.2012.1080p.NF.WEB-DL.mkv [2.51 GB]',
+        'https://gdflix.dev/file/landofcards',
+        'Ludo.2015.1080p.NF.WEB-DL.mkv [2.82 GB]',
+        'https://gdflix.dev/file/ludo2015',
+      ].join('\n'),
+    },
+    {
+      id: 9206,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        '31.PANCHANTANTRAM (2002) TAMIL WEBDL.mkv [12.4 GB]',
+        'https://gdflix.dev/file/panch31',
+        '32.RED (2002) TAMIL WEBDL.mkv [16.6 GB]',
+        'https://gdflix.dev/file/red32',
+      ].join('\n'),
+    },
+    {
+      id: 9207,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        'AV1 HDR 10+',
+        'Mandaadi.2026.2160p.NF.WEB-DL.AV1.mkv [16.37 GB]',
+        'https://gdflix.dev/file/mandaadi',
+      ].join('\n'),
+    },
+    {
+      id: 9208,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        '♥ Those Who Watch Untouched Version',
+        '⭐Telly Exclusive⭐',
+        'Brahmastra.Part.One.Shiva.2022.1080p.DSNP.WEB-DL.mkv [11.01 GB]',
+        'https://gdflix.dev/file/brahmastra',
+      ].join('\n'),
+    },
+  ];
+
+  const out = extractTelegramLinks(msgs, '1');
+  const titlesFor = id => [...new Set(out.links.filter(l => l.messageId === id).map(l => l.title))];
+  assert.deepEqual(titlesFor(9201), ['THE PARADISE']);
+  assert.deepEqual(titlesFor(9202), ['Mercy']);
+  assert.deepEqual(titlesFor(9203), ['Maa Oori Polimera']);
+  assert.equal(out.links.filter(l => l.messageId === 9203).length, 2);
+  assert.equal(out.links.find(l => l.messageId === 9204)?.title, 'KGF');
+  assert.equal(out.links.find(l => l.messageId === 9204)?.year, null);
+  assert.deepEqual(titlesFor(9205), ['The Land of Cards', 'Ludo']);
+  assert.deepEqual(titlesFor(9206), ['PANCHANTANTRAM', 'RED']);
+  assert.deepEqual(titlesFor(9207), ['Mandaadi']);
+  assert.deepEqual(titlesFor(9208), ['Brahmastra Part One Shiva']);
+});
