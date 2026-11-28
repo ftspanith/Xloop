@@ -2657,7 +2657,391 @@ body {
   background: rgba(229,9,20,.07);
 }
 
-/* ── 20. ALWAYS RESPECT REDUCED MOTION (override everything above) ──────── */
+/* ── 20. UI REFINEMENTS, MICRO-ANIMATIONS & ADMIN ACCESS EYE TOGGLE ─────── */
+@keyframes xloopAuroraFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.65; }
+  50%       { transform: translate3d(18px, -16px, 0) scale(1.08); opacity: 0.95; }
+}
+@keyframes xloopHeroDrift {
+  0%   { transform: scale(1) translate3d(0, 0, 0); }
+  100% { transform: scale(1.055) translate3d(-0.6%, -0.4%, 0); }
+}
+@keyframes xloopStatusBeacon {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(229,9,20,0.55); }
+  70%       { transform: scale(1.1); box-shadow: 0 0 0 7px rgba(229,9,20,0); }
+}
+@keyframes xloopEyeBlink {
+  0%   { transform: scaleY(1); }
+  42%  { transform: scaleY(0.08); }
+  100% { transform: scaleY(1); }
+}
+@keyframes xloopLoginShake {
+  0%, 100% { transform: translateX(0); }
+  20%       { transform: translateX(-7px); }
+  40%       { transform: translateX(6px); }
+  60%       { transform: translateX(-4px); }
+  80%       { transform: translateX(3px); }
+}
+
+/* Subtle global refinements */
+.navbar {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  transition: background-color .25s ease, border-color .25s ease, box-shadow .25s ease;
+}
+.nav-links a:not(.active) {
+  border-radius: 99px;
+  transition: color .2s ease, background-color .2s ease;
+}
+.nav-links a:not(.active):hover {
+  background: rgba(255,255,255,0.06);
+}
+.btn-watch, .btn-primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.btn-watch::before, .btn-primary::before {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0; left: -120%;
+  width: 65%;
+  background: linear-gradient(110deg, transparent 0%, rgba(255,255,255,0.22) 50%, transparent 100%);
+  transform: skewX(-18deg);
+  transition: left .55s cubic-bezier(.2,.8,.2,1);
+  pointer-events: none;
+  z-index: 1;
+}
+.btn-watch:hover::before, .btn-primary:hover::before {
+  left: 145%;
+}
+.form-input:hover, .form-select:hover, .form-textarea:hover {
+  border-color: rgba(255,255,255,0.2);
+}
+.form-card, .modal-box {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 22px 54px rgba(0,0,0,0.48);
+}
+.modal-overlay.open .modal-box {
+  animation: fadeInScale .26s cubic-bezier(.2,.8,.2,1) both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-bg {
+    animation: xloopHeroDrift 22s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+}
+
+/* Admin Access login page + animated eye toggle */
+.login-page .login-wrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  padding: 28px 16px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(229,9,20,0.14), transparent 54%),
+    radial-gradient(circle at 85% 88%, rgba(229,9,20,0.08), transparent 46%),
+    var(--bg);
+}
+.login-grid-bg {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(circle at center, rgba(0,0,0,0.8) 20%, transparent 75%);
+  -webkit-mask-image: radial-gradient(circle at center, rgba(0,0,0,0.8) 20%, transparent 75%);
+  pointer-events: none;
+}
+.login-aurora {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  pointer-events: none;
+}
+.login-aurora-1 {
+  width: 340px; height: 340px;
+  top: -90px; left: calc(50% - 260px);
+  background: rgba(229,9,20,0.22);
+  animation: xloopAuroraFloat 9s ease-in-out infinite;
+}
+.login-aurora-2 {
+  width: 280px; height: 280px;
+  bottom: -70px; right: calc(50% - 250px);
+  background: rgba(184,29,36,0.18);
+  animation: xloopAuroraFloat 12s ease-in-out infinite reverse;
+}
+.login-back {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  left: max(18px, env(safe-area-inset-left));
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 99px;
+  background: rgba(20,20,24,0.72);
+  border: 1px solid rgba(255,255,255,0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text2);
+  transition: color .2s ease, border-color .2s ease, transform .2s ease, background-color .2s ease;
+}
+.login-back:hover {
+  color: #fff;
+  border-color: rgba(229,9,20,0.45);
+  background: rgba(28,28,34,0.92);
+  transform: translateX(-2px);
+}
+.login-back svg {
+  transition: transform .2s ease;
+}
+.login-back:hover svg {
+  transform: translateX(-2px);
+}
+.login-page .login-card {
+  position: relative;
+  z-index: 2;
+  max-width: 410px;
+  padding: 36px 32px 32px;
+  border-radius: 16px;
+  background: linear-gradient(165deg, rgba(24,24,28,0.94) 0%, rgba(14,14,17,0.97) 100%);
+  border: 1px solid rgba(255,255,255,0.11);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 28px 72px rgba(0,0,0,0.72), 0 0 0 1px rgba(229,9,20,0.08);
+  overflow: hidden;
+  transition: border-color .25s ease, box-shadow .3s ease, transform .25s ease;
+}
+.login-card-glow {
+  position: absolute;
+  top: 0; left: 16%; right: 16%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(229,9,20,0.9), rgba(255,255,255,0.5), rgba(229,9,20,0.9), transparent);
+  pointer-events: none;
+}
+.login-card.is-error {
+  border-color: rgba(239,68,68,0.55);
+  box-shadow: 0 28px 72px rgba(0,0,0,0.72), 0 0 24px rgba(239,68,68,0.18);
+  animation: xloopLoginShake 0.42s cubic-bezier(.36,.07,.19,.97) both;
+}
+.login-card.is-success {
+  border-color: rgba(34,197,94,0.65);
+  box-shadow: 0 28px 72px rgba(0,0,0,0.72), 0 0 32px rgba(34,197,94,0.22);
+}
+.login-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 14px;
+  padding: 5px 12px;
+  border-radius: 99px;
+  background: rgba(229,9,20,0.1);
+  border: 1px solid rgba(229,9,20,0.26);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fda4af;
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.login-pill-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: xloopStatusBeacon 2.2s ease infinite;
+}
+.login-page .login-logo {
+  font-size: 1.9rem;
+  letter-spacing: 2px;
+  margin-bottom: 4px;
+}
+.login-page .login-sub {
+  font-size: 0.84rem;
+  letter-spacing: 0.4px;
+  margin-bottom: 24px;
+}
+.login-page .login-form {
+  gap: 15px;
+}
+.login-page .login-err {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: rgba(239,68,68,0.12);
+  border: 1px solid rgba(239,68,68,0.34);
+  font-size: 0.8rem;
+  font-weight: 500;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity .2s ease, transform .2s ease;
+}
+.login-page .login-err.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.login-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.login-field-icon {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: color .2s ease, transform .2s ease;
+}
+.login-input-wrap:focus-within .login-field-icon {
+  color: var(--accent);
+  transform: translateY(-50%) scale(1.06);
+}
+.login-input {
+  width: 100%;
+  padding: 11px 14px 11px 40px;
+  background: rgba(255,255,255,0.035);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 10px;
+  transition: border-color .2s ease, background-color .2s ease, box-shadow .2s ease;
+}
+.login-input:focus {
+  background: rgba(255,255,255,0.055);
+}
+.form-input-pw {
+  padding-right: 48px;
+}
+.password-field.is-revealed .login-input {
+  border-color: rgba(229,9,20,0.45);
+}
+
+/* Eye animation toggle */
+.pw-eye-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color .2s ease, background-color .2s ease, transform .18s cubic-bezier(.2,.8,.2,1);
+}
+.pw-eye-btn:hover {
+  color: #fff;
+  background: rgba(255,255,255,0.08);
+}
+.pw-eye-btn:active {
+  transform: translateY(-50%) scale(0.9);
+}
+.pw-eye-svg {
+  overflow: visible;
+}
+.pw-eye-orbit {
+  transform-origin: 12px 12px;
+  transition: transform .22s cubic-bezier(.2,.8,.2,1);
+}
+.pw-eye-lid {
+  transition: stroke .2s ease;
+}
+.pw-eye-pupil {
+  transform-origin: 12px 12px;
+  transition: transform .24s cubic-bezier(.2,.8,.2,1), fill .2s ease;
+}
+.pw-eye-slash {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset .26s cubic-bezier(.4,0,.2,1), opacity .2s ease;
+}
+.password-field:focus-within .pw-eye-btn:not(.is-visible) .pw-eye-pupil {
+  transform: scale(1.08);
+}
+.pw-eye-btn.is-visible {
+  color: #ff6b72;
+  background: rgba(229,9,20,0.14);
+}
+.pw-eye-btn.is-visible .pw-eye-slash {
+  stroke-dashoffset: 24;
+  opacity: 0;
+}
+.pw-eye-btn.is-visible .pw-eye-pupil {
+  transform: scale(1.18);
+  fill: currentColor;
+}
+.pw-eye-btn.is-blinking .pw-eye-orbit {
+  animation: xloopEyeBlink 0.28s cubic-bezier(.4,0,.2,1) both;
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #e50914 0%, #b81d24 100%);
+  box-shadow: 0 10px 26px rgba(229,9,20,0.28);
+  gap: 8px;
+}
+.login-btn-arrow {
+  transition: transform .22s cubic-bezier(.2,.8,.2,1);
+}
+.login-submit:hover:not(:disabled) .login-btn-arrow {
+  transform: translateX(3px);
+}
+.login-submit.is-loading {
+  opacity: 0.85;
+  cursor: wait;
+}
+.login-submit.is-loading .login-btn-arrow {
+  display: none;
+}
+.login-submit.is-loading::after {
+  content: '';
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: #fff;
+  animation: spinnerRing .7s linear infinite;
+}
+.login-submit.is-success {
+  background: linear-gradient(135deg, #22c55e 0%, #15803d 100%);
+  box-shadow: 0 10px 26px rgba(34,197,94,0.32);
+}
+
+@media (max-width: 768px) {
+  .login-page .login-wrap {
+    padding-top: 72px;
+  }
+  .pw-eye-btn {
+    width: 40px;
+    height: 40px;
+    right: 4px;
+  }
+  .form-input-pw {
+    padding-right: 50px;
+  }
+}
+
+/* ── 21. ALWAYS RESPECT REDUCED MOTION (override everything above) ──────── */
 @media (prefers-reduced-motion: reduce) {
   .navbar { animation: none !important; }
   .section-row { animation: none !important; content-visibility: auto; }
@@ -2666,4 +3050,19 @@ body {
   .skeleton { animation: none !important; background: var(--bg3); }
   .xloop-spinner { animation-duration: 2s !important; }
   .card-img img[loading="lazy"] { opacity: 1; transition: none; }
+  .hero-bg,
+  .login-aurora-1,
+  .login-aurora-2,
+  .login-pill-dot,
+  .login-card.is-error,
+  .pw-eye-btn.is-blinking .pw-eye-orbit {
+    animation: none !important;
+  }
+  .btn-watch::before,
+  .btn-primary::before,
+  .pw-eye-orbit,
+  .pw-eye-pupil,
+  .pw-eye-slash {
+    transition: none !important;
+  }
 }

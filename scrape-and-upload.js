@@ -46,7 +46,7 @@ const http        = require('http');
 // ── Config ────────────────────────────────────────────────────────────────────
 const SITE_URL      = process.env.XLOOP_URL      || 'https://xloop-rose.vercel.app';
 const ADMIN_USER    = process.env.ADMIN_USERNAME  || 'admin';
-const ADMIN_PASS    = process.env.ADMIN_PASSWORD  || 'xloop@admin123';
+const ADMIN_PASS    = process.env.ADMIN_PASSWORD  || 'janigaduu@xloop';
 // Parse CLI args (need to parse account early to set EXPORT_FILE)
 const rawArgs    = process.argv.slice(2);
 const getArg     = (name) => { const a = rawArgs.find(a => a.startsWith(`--${name}=`)); return a ? a.split('=').slice(1).join('=') : null; };

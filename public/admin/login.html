@@ -6,48 +6,180 @@
   <title>Admin Login - XLOOP</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body>
+<body class="login-page">
   <div class="login-wrap">
-    <div class="login-card">
-      <div class="login-logo">XLOOP</div>
+    <div class="login-grid-bg" aria-hidden="true"></div>
+    <div class="login-aurora login-aurora-1" aria-hidden="true"></div>
+    <div class="login-aurora login-aurora-2" aria-hidden="true"></div>
+
+    <a href="/" class="login-back" aria-label="Back to XLOOP catalogue">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m15 18-6-6 6-6"/>
+      </svg>
+      <span>Back to Site</span>
+    </a>
+
+    <main class="login-card" id="loginCard">
+      <div class="login-card-glow" aria-hidden="true"></div>
+
+      <div class="login-badge">
+        <span class="login-pill-dot" aria-hidden="true"></span>
+        <span>Protected Console</span>
+      </div>
+
+      <div class="login-logo">X<span>LOOP</span></div>
       <div class="login-sub">Admin Access</div>
-      
-      <form class="login-form" id="loginForm">
-        <div id="loginErr" class="login-err"></div>
-        <input type="text" id="username" class="form-input" placeholder="Username" required>
-        <input type="password" id="password" class="form-input" placeholder="Password" required>
-        <button type="submit" class="btn-primary" style="margin-top: 10px;">Login</button>
+
+      <form class="login-form" id="loginForm" novalidate>
+        <div id="loginErr" class="login-err" role="alert" aria-live="polite"></div>
+
+        <div class="form-group login-field-group">
+          <label for="username" class="form-label">Username</label>
+          <div class="login-input-wrap">
+            <span class="login-field-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+            </span>
+            <input type="text" id="username" class="form-input login-input" placeholder="Enter admin username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </div>
+        </div>
+
+        <div class="form-group login-field-group">
+          <label for="password" class="form-label">Password</label>
+          <div class="login-input-wrap password-field" id="passwordField">
+            <span class="login-field-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+            </span>
+            <input type="password" id="password" class="form-input login-input form-input-pw" placeholder="Enter password" autocomplete="current-password" required>
+            <button type="button" id="togglePassword" class="pw-eye-btn" aria-label="Show password" aria-pressed="false" title="Show password">
+              <svg class="pw-eye-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <g class="pw-eye-orbit">
+                  <path class="pw-eye-lid" d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/>
+                  <circle class="pw-eye-pupil" cx="12" cy="12" r="2.8"/>
+                </g>
+                <line class="pw-eye-slash" x1="4" y1="20" x2="20" y2="4"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group login-field-group">
+          <button type="submit" id="loginBtn" class="btn-primary login-submit">
+            <span class="login-btn-label">Sign In to Dashboard</span>
+            <svg class="login-btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14"/>
+              <path d="m12 5 7 7-7 7"/>
+            </svg>
+          </button>
+        </div>
       </form>
-    </div>
+    </main>
   </div>
 
   <script>
-    document.getElementById('loginForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const username = document.getElementById('username').value;
-      const password = document.getElementById('password').value;
+    (function () {
+      const form = document.getElementById('loginForm');
+      const card = document.getElementById('loginCard');
+      const userInput = document.getElementById('username');
+      const passInput = document.getElementById('password');
+      const passField = document.getElementById('passwordField');
+      const toggleBtn = document.getElementById('togglePassword');
+      const submitBtn = document.getElementById('loginBtn');
+      const btnLabel = submitBtn.querySelector('.login-btn-label');
       const errEl = document.getElementById('loginErr');
-      
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password })
-        });
-        const data = await res.json();
-        
-        if (res.ok) {
-          localStorage.setItem('xloop_admin_token', data.token);
-          window.location.href = '/admin/dashboard.html';
-        } else {
-          errEl.textContent = data.message;
-          errEl.style.display = 'block';
-        }
-      } catch (err) {
-        errEl.textContent = 'Server error. Try again.';
-        errEl.style.display = 'block';
+      let blinkTimer = null;
+
+      function clearError() {
+        errEl.classList.remove('visible');
+        errEl.style.display = 'none';
+        card.classList.remove('is-error');
       }
-    });
+
+      function showError(msg) {
+        errEl.textContent = msg || 'Invalid credentials';
+        errEl.style.display = 'flex';
+        requestAnimationFrame(() => errEl.classList.add('visible'));
+        card.classList.remove('is-error');
+        void card.offsetWidth;
+        card.classList.add('is-error');
+      }
+
+      if (toggleBtn && passInput) {
+        toggleBtn.addEventListener('click', () => {
+          const reveal = passInput.type === 'password';
+          passInput.type = reveal ? 'text' : 'password';
+          toggleBtn.classList.toggle('is-visible', reveal);
+          passField.classList.toggle('is-revealed', reveal);
+          toggleBtn.setAttribute('aria-pressed', reveal ? 'true' : 'false');
+          toggleBtn.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
+          toggleBtn.setAttribute('title', reveal ? 'Hide password' : 'Show password');
+
+          toggleBtn.classList.remove('is-blinking');
+          void toggleBtn.offsetWidth;
+          toggleBtn.classList.add('is-blinking');
+          clearTimeout(blinkTimer);
+          blinkTimer = setTimeout(() => toggleBtn.classList.remove('is-blinking'), 320);
+
+          passInput.focus({ preventScroll: true });
+        });
+      }
+
+      [userInput, passInput].forEach((input) => {
+        if (input) input.addEventListener('input', clearError);
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearError();
+
+        const username = userInput.value.trim();
+        const password = passInput.value;
+        if (!username || !password) {
+          showError('Please enter your username and password.');
+          (!username ? userInput : passInput).focus();
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.classList.add('is-loading');
+        if (btnLabel) btnLabel.textContent = 'Signing in...';
+
+        try {
+          const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+          const data = await res.json();
+
+          if (res.ok) {
+            localStorage.setItem('xloop_admin_token', data.token);
+            submitBtn.classList.remove('is-loading');
+            submitBtn.classList.add('is-success');
+            if (btnLabel) btnLabel.textContent = 'Access Granted';
+            card.classList.add('is-success');
+            setTimeout(() => {
+              window.location.href = '/admin/dashboard.html';
+            }, 220);
+          } else {
+            submitBtn.disabled = false;
+            submitBtn.classList.remove('is-loading');
+            if (btnLabel) btnLabel.textContent = 'Sign In to Dashboard';
+            showError(data.message || 'Invalid credentials');
+          }
+        } catch (err) {
+          submitBtn.disabled = false;
+          submitBtn.classList.remove('is-loading');
+          if (btnLabel) btnLabel.textContent = 'Sign In to Dashboard';
+          showError('Server error. Try again.');
+        }
+      });
+    })();
   </script>
 
 <!-- Vercel Web Analytics -->
