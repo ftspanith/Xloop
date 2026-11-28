@@ -29,6 +29,7 @@ const DEFAULT_ACC2_CHANNELS = [
  * Accepts:
  *  - Positive channel ID: `2121685058`
  *  - Bot API / Web `-100` ID: `-1002121685058`
+ *  - Unsigned `100` prefix (Bot/Web ID pasted without `-`): `1002395554043` (12–14 digits starting with `100`)
  *  - Private message link: `https://t.me/c/2121685058/42` or `t.me/c/2121685058`
  *
  * Returns null if the token is empty or invalid.
@@ -40,8 +41,11 @@ function normalizeChannelId(raw) {
   const tgLinkMatch = s.match(/(?:https?:\/\/)?(?:t\.me|telegram\.me)\/c\/(\d+)(?:\/\d+)?/i);
   if (tgLinkMatch) {
     s = tgLinkMatch[1];
-  } else if (s.startsWith('-100') && /^\-100\d+$/.test(s)) {
+  } else if (/^-100\d+$/.test(s)) {
     s = s.slice(4);
+  } else if (/^100\d{9,11}$/.test(s)) {
+    // Channels extracted without '-' keep the '100' peer prefix (12–14 digits total).
+    s = s.slice(3);
   }
 
   if (!/^\d+$/.test(s)) return null;

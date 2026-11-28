@@ -14,9 +14,11 @@ const {
   parsePickSelection,
 } = require('../scripts/manage-telegram-channels');
 
-test('normalizeChannelId handles positive IDs, -100 prefixed IDs, and t.me/c links', () => {
+test('normalizeChannelId handles positive IDs, -100 / unsigned 100 prefixed IDs, and t.me/c links', () => {
   assert.strictEqual(normalizeChannelId('2121685058'), 2121685058);
   assert.strictEqual(normalizeChannelId('-1002121685058'), 2121685058);
+  assert.strictEqual(normalizeChannelId('1002395554043'), 2395554043);
+  assert.strictEqual(normalizeChannelId('1001234567'), 1001234567); // real 10-digit channel ID starting with 100 is preserved
   assert.strictEqual(normalizeChannelId('https://t.me/c/2121685058/42'), 2121685058);
   assert.strictEqual(normalizeChannelId('t.me/c/3854487392'), 3854487392);
   assert.strictEqual(normalizeChannelId('not-a-channel'), null);
