@@ -95,3 +95,8 @@ test('multi-word searches preserve spaces and prefer word-separated title matche
   assert.ok(activeSearchScript.includes('function normalizeSearchQuery(value)'));
   assert.ok(activeSearchScript.includes("replace(/\\s+/g, ' ').trim()"));
 });
+
+test('search input suppresses inner focus outline inside pill wrapper', () => {
+  assert.match(css, /\.search-input-wrap input:focus,\s*\.search-input-wrap input:focus-visible[\s\S]*box-shadow:\s*none/);
+  assert.match(html, /\.search-input-wrap input:focus,\s*\.search-input-wrap input:focus-visible\s*\{[^}]*box-shadow:\s*none/);
+});

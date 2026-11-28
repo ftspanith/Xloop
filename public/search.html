@@ -33,9 +33,13 @@
       padding: 0 14px 0 18px; color: var(--text2); flex-shrink: 0; display: flex; align-items: center;
     }
     .search-input-wrap input {
-      flex: 1; background: transparent; border: none; outline: none;
+      flex: 1; background: transparent; border: none; outline: none; box-shadow: none;
       color: var(--text); font-size: 1rem; padding: 14px 0;
       font-family: inherit; min-width: 0;
+    }
+    .search-input-wrap input:focus,
+    .search-input-wrap input:focus-visible {
+      outline: none; box-shadow: none; border: none;
     }
     .search-input-wrap input::placeholder { color: var(--text3); }
     .search-input-wrap button {

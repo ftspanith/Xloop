@@ -2481,9 +2481,15 @@ body {
   color: #fff;
 }
 
-/* Search input focus ring */
+/* Search input focus — outer pill wrapper handles the focus ring via :focus-within */
 .search-input-wrap input:focus,
-.nav-search-input:focus,
+.search-input-wrap input:focus-visible,
+.nav-search-form input:focus,
+.nav-search-form input:focus-visible {
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
+}
 [type="search"]:focus {
   outline: none;
   box-shadow: 0 0 0 2px rgba(229,9,20,.35);
