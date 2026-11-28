@@ -2658,17 +2658,9 @@ body {
 }
 
 /* ── 20. UI REFINEMENTS, MICRO-ANIMATIONS & ADMIN ACCESS EYE TOGGLE ─────── */
-@keyframes xloopAuroraFloat {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.65; }
-  50%       { transform: translate3d(18px, -16px, 0) scale(1.08); opacity: 0.95; }
-}
 @keyframes xloopHeroDrift {
   0%   { transform: scale(1) translate3d(0, 0, 0); }
   100% { transform: scale(1.055) translate3d(-0.6%, -0.4%, 0); }
-}
-@keyframes xloopStatusBeacon {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(229,9,20,0.55); }
-  70%       { transform: scale(1.1); box-shadow: 0 0 0 7px rgba(229,9,20,0); }
 }
 @keyframes xloopEyeBlink {
   0%   { transform: scaleY(1); }
@@ -2740,10 +2732,7 @@ body {
   width: 100%;
   overflow: hidden;
   padding: 28px 16px;
-  background:
-    radial-gradient(circle at 50% 0%, rgba(229,9,20,0.14), transparent 54%),
-    radial-gradient(circle at 85% 88%, rgba(229,9,20,0.08), transparent 46%),
-    var(--bg);
+  background: var(--bg);
 }
 .login-grid-bg {
   position: absolute;
@@ -2755,24 +2744,6 @@ body {
   mask-image: radial-gradient(circle at center, rgba(0,0,0,0.8) 20%, transparent 75%);
   -webkit-mask-image: radial-gradient(circle at center, rgba(0,0,0,0.8) 20%, transparent 75%);
   pointer-events: none;
-}
-.login-aurora {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(72px);
-  pointer-events: none;
-}
-.login-aurora-1 {
-  width: 340px; height: 340px;
-  top: -90px; left: calc(50% - 260px);
-  background: rgba(229,9,20,0.22);
-  animation: xloopAuroraFloat 9s ease-in-out infinite;
-}
-.login-aurora-2 {
-  width: 280px; height: 280px;
-  bottom: -70px; right: calc(50% - 250px);
-  background: rgba(184,29,36,0.18);
-  animation: xloopAuroraFloat 12s ease-in-out infinite reverse;
 }
 .login-back {
   position: absolute;
@@ -2795,7 +2766,7 @@ body {
 }
 .login-back:hover {
   color: #fff;
-  border-color: rgba(229,9,20,0.45);
+  border-color: rgba(255,255,255,0.28);
   background: rgba(28,28,34,0.92);
   transform: translateX(-2px);
 }
@@ -2815,16 +2786,9 @@ body {
   border: 1px solid rgba(255,255,255,0.11);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-  box-shadow: 0 28px 72px rgba(0,0,0,0.72), 0 0 0 1px rgba(229,9,20,0.08);
+  box-shadow: 0 28px 72px rgba(0,0,0,0.72);
   overflow: hidden;
   transition: border-color .25s ease, box-shadow .3s ease, transform .25s ease;
-}
-.login-card-glow {
-  position: absolute;
-  top: 0; left: 16%; right: 16%;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, rgba(229,9,20,0.9), rgba(255,255,255,0.5), rgba(229,9,20,0.9), transparent);
-  pointer-events: none;
 }
 .login-card.is-error {
   border-color: rgba(239,68,68,0.55);
@@ -2834,30 +2798,6 @@ body {
 .login-card.is-success {
   border-color: rgba(34,197,94,0.65);
   box-shadow: 0 28px 72px rgba(0,0,0,0.72), 0 0 32px rgba(34,197,94,0.22);
-}
-.login-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 auto 14px;
-  padding: 5px 12px;
-  border-radius: 99px;
-  background: rgba(229,9,20,0.1);
-  border: 1px solid rgba(229,9,20,0.26);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #fda4af;
-  position: relative;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.login-pill-dot {
-  width: 7px; height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: xloopStatusBeacon 2.2s ease infinite;
 }
 .login-page .login-logo {
   font-size: 1.9rem;
@@ -3051,9 +2991,6 @@ body {
   .xloop-spinner { animation-duration: 2s !important; }
   .card-img img[loading="lazy"] { opacity: 1; transition: none; }
   .hero-bg,
-  .login-aurora-1,
-  .login-aurora-2,
-  .login-pill-dot,
   .login-card.is-error,
   .pw-eye-btn.is-blinking .pw-eye-orbit {
     animation: none !important;

@@ -20,12 +20,14 @@ test('admin login page exposes accessible animated eye toggle and refined UI sta
   assert.match(loginHtml, /classList\.toggle\('is-visible'/);
   assert.match(loginHtml, /classList\.add\('is-blinking'\)/);
   assert.match(loginHtml, /passInput\.type = reveal \? 'text' : 'password'/);
+  assert.doesNotMatch(loginHtml, /Protected Console/i);
+  assert.doesNotMatch(loginHtml, /login-aurora/);
 });
 
 test('stylesheet styles the eye blink animation, UI polish, and reduced-motion fallbacks', () => {
   assert.match(css, /@keyframes xloopEyeBlink/);
   assert.match(css, /@keyframes xloopLoginShake/);
-  assert.match(css, /@keyframes xloopAuroraFloat/);
+  assert.doesNotMatch(css, /@keyframes xloopAuroraFloat/);
   assert.match(css, /\.pw-eye-btn\.is-visible \.pw-eye-slash/);
   assert.match(css, /\.pw-eye-btn\.is-blinking \.pw-eye-orbit/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.pw-eye-btn\.is-blinking \.pw-eye-orbit/);
