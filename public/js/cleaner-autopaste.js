@@ -120,7 +120,8 @@
 
     detectHost(url) {
       const u = String(url || '').toLowerCase();
-      if (/gdflix|gdlink|gdtot|extralink|neolinks|gtlinks/.test(u)) return 'GDFlix';
+      if (/(?:^|[/.])(gdtot|extralink|neolinks|gtlinks|gplinks|softurl|urllinkshort|arolinks|vplink|anyshorturl|minifyurls|shrinkme|ouo|droplink)\./.test(u)) return 'Shortlink';
+      if (/gdflix|gdlink/.test(u)) return 'GDFlix';
       if (/hubcloud|drivehub/.test(u)) return 'HubCloud';
       if (/tmbcloud/.test(u)) return 'TMBCloud';
       if (/filepress|fpgo/.test(u)) return 'FilePress';

@@ -1001,7 +1001,8 @@ function detectHostJS(url) {
   const normalized = normalizeGdflixUrl(url);
   let hostname = '';
   try { hostname = new URL(normalized).hostname.toLowerCase(); } catch (_) {}
-  if (hostname === 'gdflix.dev' || /gdflix|gdtot|extralink|neolinks|gtlinks/i.test(url)) return 'GDFlix';
+  if (/(?:^|[/.])(gdtot|extralink|neolinks|gtlinks|gplinks|softurl|urllinkshort|arolinks|vplink|anyshorturl|minifyurls|shrinkme|ouo|droplink)\./i.test(url)) return 'Shortlink';
+  if (hostname === 'gdflix.dev' || /gdflix/i.test(url)) return 'GDFlix';
   if (hostname === 'hubcloud.one' || /hubcloud|drivehub/i.test(url)) return 'HubCloud';
   if (/gdlink/i.test(url)) return 'GDLink';
   if (/tmbcloud/i.test(url)) return 'TMBCloud';

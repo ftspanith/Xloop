@@ -96,8 +96,7 @@ function extractTitleFromStreamingUrl(url) {
 // by a substring anywhere in the URL. This accepts new subdomains and TLD
 // rotations without accidentally allowing "notgdflix.example.com".
 const PROVIDER_FAMILIES = {
-  gdflix: 'GDFlix', gdlink: 'GDFlix', gdtot: 'GDFlix',
-  extralink: 'GDFlix', neolinks: 'GDFlix', gtlinks: 'GDFlix',
+  gdflix: 'GDFlix', gdlink: 'GDFlix',
   hubcloud: 'HubCloud', drivehub: 'HubCloud',
   tmbcloud: 'TMBCloud',
 };
@@ -139,8 +138,6 @@ function isKnownProviderHost(value) {
 const KNOWN_PROVIDER_DOMAINS = new Set([
   'gdflix.dev', 'gdflix.to', 'gdflix.one', 'gdflix.link', 'gdflix.net',
   'gdflix.dad', 'gdflix.cfd', 'gdflix.io', 'gdlink.dev',
-  'gdtot.dad', 'gdtot.one', 'gdtot.sbs', 'extralink.cfd',
-  'neolinks.sbs', 'gtlinks.me',
   'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
   'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
   'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
@@ -178,14 +175,14 @@ const DIRECT_RE = [
   /filepress\.(store|wiki|in|me|xyz)/i, /fpgo\.xyz/i,
   /dtflix\.ink/i, /dotflix\.wtf/i,
   /tmbcloud\.(dev|online|lol)/i,
-  /files\.catbox\.moe/i, /gdtot\.(dad|one|sbs)/i,
-  /extralink\.cfd/i, /neolinks\.sbs/i, /gtlinks\.me/i,
+  /files\.catbox\.moe/i,
   /filebee\.xyz/i,
   /streamtape\.(com|co)/i, /mixdrop\.(co|to|ag)/i,
   /dood\.(la|so|pm|to|watch|re)/i, /buzzheavier\.com/i,
   /pixeldrain\.com\/u\//i, /1fichier\.com/i,
 ];
 const SHORTLINK_RE = [
+  /(?:^|[/.])(?:gdtot|extralink|neolinks|gtlinks)\./i,
   /oyy\./i,/ouo\./i,/gplinks\./i,/softurl\./i,/arolinks\./i,/vplink\./i,
   /anyshorturl\./i,/droplink\./i,/mdisk\./i,/terabox/i,/1024tera\./i,
   /bit\.ly/i,/tinyurl\./i,/rb\.gy/i,/t\.ly/i,/cutt\.ly/i,
@@ -227,13 +224,12 @@ function classifyUrl(url) {
   if (provider) return provider.category;
   if (PASTE_RE.some(r=>r.test(url)))     return 'Paste';
   if (SHORTLINK_RE.some(r=>r.test(url))) return 'Shortlink';
-  if (/gdflix\.|gdlink\.dev|gdtot\./i.test(url))   return 'GDFlix';
+  if (/gdflix\.|gdlink\.dev/i.test(url))              return 'GDFlix';
   if (/hubcloud\.|drivehub\./i.test(url))           return 'HubCloud';
   if (/filepress\.|fpgo\.xyz/i.test(url))           return 'FilePress';
   if (/tmbcloud\./i.test(url))                      return 'TMBCloud';
   if (/drivenext\./i.test(url))                     return 'DriveNext';
   if (/dtflix\.ink|dotflix\.wtf/i.test(url))        return 'DTFlix';
-  if (/extralink\.cfd|neolinks\.sbs|gtlinks\.me/i.test(url)) return 'GDFlix'; // GDFlix mirror links
   if (/filebee\.xyz/i.test(url))                    return 'FileBee';
   if (/streamtape\.(com|co)/i.test(url))            return 'StreamTape';
   if (/mixdrop\.(co|to|ag)/i.test(url))             return 'MixDrop';

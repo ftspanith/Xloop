@@ -158,9 +158,13 @@ describe('Filename Cleaner — languages, hosts, zero invented metadata & schema
     assert.equal(Object.prototype.hasOwnProperty.call(noLang.jsonEntry, 'hdr'), false);
   });
 
-  it('normalizes hosts accurately and always sets isFast: false unless explicitly passed', () => {
+  it('normalizes hosts accurately and treats gdtot/extralink/neolinks/gtlinks as Shortlink', () => {
     assert.equal(normalizeCleanerHost('https://gdflix.dev/file/abc'), 'GDFLix');
     assert.equal(normalizeCleanerHost('https://hubcloud.one/file/xyz'), 'HubCloud');
+    assert.equal(normalizeCleanerHost('https://gdtot.dad/file/9221563668'), 'Shortlink');
+    assert.equal(normalizeCleanerHost('https://extralink.cfd/file/n8VrWpHCCyHJmQi'), 'Shortlink');
+    assert.equal(normalizeCleanerHost('https://neolinks.sbs/file/27974897'), 'Shortlink');
+    assert.equal(normalizeCleanerHost('https://gtlinks.me/IN7yg'), 'Shortlink');
     const r = cleanEntry({
       filename: 'Dune.2021.1080p.WEB-DL.HEVC.mkv',
       urls: ['https://gdflix.dev/file/abc', 'https://hubcloud.one/file/xyz'],

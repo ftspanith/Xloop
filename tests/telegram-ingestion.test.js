@@ -57,8 +57,6 @@ test('allowlist keeps only GDFlix, HubCloud and TMBCloud provider domains', () =
   const allowed = [
     'https://gdflix.dev/file/abc',
     'https://new5.gdflix.io/file/abc',
-    'https://gdtot.one/file/abc',
-    'https://extralink.cfd/file/abc',
     'https://hubcloud.foo/file/abc',
     'https://drivehub.online/file/abc',
     'https://tmbcloud.dev/file/abc',
@@ -67,13 +65,24 @@ test('allowlist keeps only GDFlix, HubCloud and TMBCloud provider domains', () =
 });
 
 test('allowlist rejects website links, other direct hosts and shorteners', () => {
+  const shorteners = [
+    'https://gdtot.one/file/abc',
+    'https://gdtot.dad/file/9221563668',
+    'https://extralink.cfd/file/abc',
+    'https://neolinks.sbs/file/27974897',
+    'https://gtlinks.me/IN7yg',
+    'https://gplinks.co/abc',
+  ];
+  for (const url of shorteners) {
+    assert.equal(classifyUrlForTest(url), 'Shortlink', url);
+    assert.equal(isAllowedTelegramDownloadUrl(url), false, url);
+  }
   const rejected = [
     'https://example.com/watch/movie',
     'https://example.com/download/movie.mkv',
     'https://filepress.in/file/abc',
     'https://dtflix.ink/file/abc',
     'https://streamtape.com/v/abc',
-    'https://gplinks.co/abc',
     'https://not-a-provider.example/path?next=https://gdflix.dev/file/abc',
   ];
   for (const url of rejected) assert.equal(isAllowedTelegramDownloadUrl(url), false, url);
