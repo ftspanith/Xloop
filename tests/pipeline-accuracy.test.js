@@ -178,3 +178,87 @@ test('real Telegram export formats: Sigma, #Cult, 96, 7Aum Arivu (> URL), Pirate
   assert.equal(titles.includes('AUD'), false);
   assert.equal(titles.includes('SNXT'), false);
 });
+
+test('parser preserves decimal/single-char/title-word films, strips MediaInfo headers & recovers Hhttps/mirror URLs', () => {
+  assert.equal(cleanTitleForApi('2.0 (2018) Tamil 1080p.mkv', 2018), '2.0');
+  assert.equal(cleanTitleForApi('418.2026.2160p.NF.WEB-DL.H.265.mkv', 2026), '418');
+  assert.equal(cleanTitleForApi('12.12.12.2026.S01.E01-E02.2160p.ATV.WEB-DL.mkv', 2026), '12 12 12');
+  assert.equal(cleanTitleForApi('It.Follows.2014.1080p.BluRay.mkv', 2014), 'It Follows');
+  assert.equal(cleanTitleForApi('Jennifer.IN.2026.1080p.AMZN.WEB-DL.Malayalam.mkv', 2026), 'Jennifer IN');
+  assert.equal(cleanTitleForApi('www.telugumv.sbs - Aadi Shambhala (2025) 2160p.mkv', 2025), 'Aadi Shambhala');
+  assert.equal(cleanTitleForApi('Ma.Raineys.Black.Bottom.2020.1080p.NF.WEB-DL.mkv', 2020), 'Ma Raineys Black Bottom');
+  assert.equal(cleanTitleForApi('Aha Naa Pellanta! (2011) Telugu', 2011), 'Aha Naa Pellanta');
+
+  const msgs = [
+    {
+      id: 9101,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        'Overall Bitrate: 25.0 Mb/s',
+        'HDR Profile: BT.2020 - HDR10+',
+        'Street Fighter (2026) IMAX 2160p WEB-DL H.265.mkv [22.00 GB]',
+        'Hhttps://gdflix.dev/file/sf2026',
+      ].join('\n'),
+    },
+    {
+      id: 9102,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        '💎 Lokah Chapter 1 : Chandra — Premium Direct Links 💎',
+        'Lokah Chapter 1 : Chandra (2025) 1080p JIOHS WEB-DL.mkv [2.63 GB]',
+        'GF https://gdflix.dev/file/lokah1080',
+      ].join('\n'),
+    },
+    {
+      id: 9103,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        'AHA Version',
+        'Most.Eligible.Bachelor.2021.1080p.AHA.WEB-DL.Telugu.H264.mkv [2.49 GB]',
+        '➣ :- https://appdrive.fit/file/meb1080',
+      ].join('\n'),
+    },
+    {
+      id: 9104,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        'I.2015.1080p.WEB-DL.Tamil.H.264.mkv - https://filebee.xyz/file/i2015',
+      ].join('\n'),
+    },
+    {
+      id: 9105,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        '💚 House Of The Dragon Season 03 Episode 03 Now Available',
+        'House.Of.The.Dragon.S03E03.2160p.WEB-DL.mkv [4.2 GB]',
+        'https://gdflix.dev/file/hotd303',
+      ].join('\n'),
+    },
+    {
+      id: 9106,
+      channel_id: 1,
+      date: '2026-11-28T00:00:00.000Z',
+      text: [
+        'Hungama.2003.1080p.WEB-DL.Hindi.H.264.mkv [2.1 GB]',
+        'https://drivenext.store/dl/hungama2003',
+      ].join('\n'),
+    },
+  ];
+
+  const out = extractTelegramLinks(msgs, '1');
+  const byId = new Map(out.links.map(l => [l.messageId, l]));
+  assert.equal(byId.get(9101)?.title, 'Street Fighter');
+  assert.equal(byId.get(9102)?.title, 'Lokah Chapter 1 Chandra');
+  assert.equal(byId.get(9103)?.title, 'Most Eligible Bachelor');
+  assert.equal(byId.get(9103)?.host, 'AppDrive');
+  assert.equal(byId.get(9104)?.title, 'I');
+  assert.equal(byId.get(9104)?.url, 'https://rt.filepress.baby/file/i2015');
+  assert.equal(byId.get(9105)?.title, 'House Of The Dragon');
+  assert.equal(byId.get(9106)?.title, 'Hungama');
+  assert.equal(byId.get(9106)?.host, 'DriveNext');
+});

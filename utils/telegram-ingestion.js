@@ -165,9 +165,15 @@ function extractTelegramLinks(inputMessages, account = '1') {
         ...parsed.downloads.map(download => download && download.filename),
       ].filter(Boolean);
       const recoveredTitleMatch = titleSources
-        .map(source => ({ source, title: cleanTitleForApi(source, parsed.year) }))
-        .find(item => item.title && item.title.length >= 2 &&
-          !isJunkTitle(item.title) && !isGenericTitleCandidate(item.title));
+        .map(source => ({
+          source,
+          title: cleanTitleForApi(source, parsed.year),
+          fromFile: /\.(?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar)\b/i.test(source),
+        }))
+        .find(item => item.title &&
+          (item.title.length >= 2 || (parsed.year && /^[A-Z]$/i.test(item.title))) &&
+          !isJunkTitle(item.title, parsed.year, item.fromFile) &&
+          !isGenericTitleCandidate(item.title));
       if (!recoveredTitleMatch) { skipped++; continue; }
 
       const recoveredTitle    = recoveredTitleMatch.title;

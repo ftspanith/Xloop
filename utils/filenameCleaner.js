@@ -139,9 +139,10 @@ function cleanEntry(entry = {}) {
   // Title + Year + Series S/E
   const year = extractYear([raw]) || (entry.fallbackYear ? Number(entry.fallbackYear) : null) || null;
   let title = cleanTitleForApi(raw, year);
-  if (!title || title.length < 2 || isJunkTitle(title) || isGenericTitleCandidate(title)) {
+  const validPrimary = title && (title.length >= 2 || (year && /^[A-Z]$/i.test(title))) && !isJunkTitle(title, year, true) && !isGenericTitleCandidate(title);
+  if (!validPrimary) {
     const fb = entry.fallbackTitle ? cleanTitleForApi(entry.fallbackTitle, year) : '';
-    if (fb && fb.length >= 2 && !isJunkTitle(fb) && !isGenericTitleCandidate(fb)) {
+    if (fb && (fb.length >= 2 || (year && /^[A-Z]$/i.test(fb))) && !isJunkTitle(fb, year, true) && !isGenericTitleCandidate(fb)) {
       title = fb;
     } else {
       title = raw.replace(/\.(?:mkv|mp4|avi|mov|m2ts|ts|webm|iso)$/i, '').replace(/[._]+/g, ' ').trim();

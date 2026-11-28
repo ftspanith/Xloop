@@ -119,7 +119,7 @@ test('Telegram posted date is not rendered as a download badge; source date rema
   assert.equal(watchSource.includes('postedBadge'), false);
   assert.equal(watchSource.includes('postedDate'), false);
   assert.equal(watchSource.includes('Posted '), false);
-  assert.ok(watchSource.includes('sourceDate:  dl.sourceDate || dl.date || \'\''), 'source date should remain for repack sorting');
+  assert.match(watchSource, /sourceDate:\s+dl\.sourceDate \|\| dl\.date \|\| ''/, 'source date should remain for repack sorting');
   assert.ok(watchSource.includes('telegramDateToMs(b.sourceDate) - telegramDateToMs(a.sourceDate)'), 'newer repacks should continue to sort first');
 });
 

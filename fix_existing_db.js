@@ -2,7 +2,7 @@
  * fix_existing_db.js - Cleanup and normalization for existing Movie documents in MongoDB.
  * 
  * Fixes:
- *   1. Remove blocked/dead host links (vflix, vifix, gofile, dtflix, dotflix)
+ *   1. Remove blocked/dead host links and misclassified shorteners (vflix, vifix, gofile, dtflix, dotflix, gdtot, extralink, neolinks, gtlinks)
  *   2. Deduplicate URLs within each download group
  *   3. Dedup & merge download groups (same quality + season + episode + shared host)
  *      - Preserves metadata (filename, size, codec, hdr, audio, source) when merging
@@ -29,7 +29,10 @@ const { detectHost, toMB, detectCodec, normalizeGdflixUrl } = require('./utils/p
 
 const IS_DRY_RUN = process.argv.includes('--dry-run');
 
-const BLOCKED_RE = [/vflix\./i, /vifix\./i, /gofile\.io/i, /dtflix\./i, /dotflix\./i];
+const BLOCKED_RE = [
+  /vflix\./i, /vifix\./i, /gofile\.io/i, /dtflix\./i, /dotflix\./i,
+  /(?:^|[/.])(?:gdtot|extralink|neolinks|gtlinks)\./i,
+];
 const MAX_LINKS = 40;
 const QUALITY_ORDER = ['8K', '4K', '1440p', '1080p', '720p', '576p', '540p', '480p', '360p', '240p', 'SD', 'HD'];
 
@@ -148,7 +151,7 @@ async function run() {
         // Ensure host and isFast are accurate
         l.url = cleanUrl;
         l.host = detectHost(cleanUrl);
-        l.isFast = /gdflix|hubcloud|gdlink|tmbcloud/i.test(cleanUrl);
+        l.isFast = /gdflix|hubcloud|gdlink|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive/i.test(cleanUrl);
         uniqueLinks.push(l);
       }
       if (uniqueLinks.length !== dl.links.length) changed = true;
