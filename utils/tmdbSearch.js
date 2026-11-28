@@ -33,23 +33,25 @@ const { cleanTitleForApi } = require('./parser');
 // ─── LRU Cache (simple, TTL-based) ───────────────────────────────────────────
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const TMDB_CACHE   = new Map();
-const TMDB_CACHE_MAX = 2000;
+const TMDB_CACHE_MAX = 50000;
+const SEARCH_RESULT_CACHE = new Map();
+const SEARCH_RESULT_CACHE_MAX = 25000;
 
-function cacheGet(key) {
-  const entry = TMDB_CACHE.get(key);
+function cacheGet(key, store = TMDB_CACHE) {
+  const entry = store.get(key);
   if (!entry) return undefined;
-  if (Date.now() - entry.ts > CACHE_TTL_MS) { TMDB_CACHE.delete(key); return undefined; }
+  if (Date.now() - entry.ts > CACHE_TTL_MS) { store.delete(key); return undefined; }
   return entry.value;
 }
-function cacheSet(key, value) {
-  if (TMDB_CACHE.size >= TMDB_CACHE_MAX) {
+function cacheSet(key, value, store = TMDB_CACHE, maxSize = TMDB_CACHE_MAX) {
+  if (store.size >= maxSize) {
     // Evict oldest 10%
-    const toEvict = [...TMDB_CACHE.entries()]
+    const toEvict = [...store.entries()]
       .sort((a, b) => a[1].ts - b[1].ts)
-      .slice(0, Math.floor(TMDB_CACHE_MAX * 0.1));
-    toEvict.forEach(([k]) => TMDB_CACHE.delete(k));
+      .slice(0, Math.floor(maxSize * 0.1));
+    toEvict.forEach(([k]) => store.delete(k));
   }
-  TMDB_CACHE.set(key, { value, ts: Date.now() });
+  store.set(key, { value, ts: Date.now() });
 }
 
 // ─── Levenshtein string similarity (0–1) ─────────────────────────────────────
@@ -458,6 +460,17 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
   const isV4Token = String(tmdbKey).split('.').length === 3;
   const localTmdbCache = new Map();
   const useGlobalCache = axios.get === DEFAULT_AXIOS_GET && options.useCache !== false;
+  const searchResultCacheKey = useGlobalCache
+    ? `${normalizeMatchTitle(cleanTitle)}|${hintYear || ''}|${isSeries ? 1 : 0}|${season || ''}|${imdbId || ''}|${tmdbIdHint || ''}`
+    : '';
+  if (searchResultCacheKey) {
+    const cachedResult = cacheGet(searchResultCacheKey, SEARCH_RESULT_CACHE);
+    if (cachedResult !== undefined) return cachedResult;
+  }
+  const finishSearch = (value) => {
+    if (searchResultCacheKey) cacheSet(searchResultCacheKey, value, SEARCH_RESULT_CACHE, SEARCH_RESULT_CACHE_MAX);
+    return value;
+  };
   async function tmdbGet(url, params = {}, config = {}) {
     const requestParams = { ...params };
     delete requestParams.api_key;
@@ -578,6 +591,7 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     const posterPath = d.poster_path || await fetchPosterFromImages(d.id, isTv, d.original_language);
     return {
       tmdbId:           String(d.id),
+      imdbId:           d.imdb_id || d.external_ids?.imdb_id || '',
       type:             isTv ? 'series' : 'movie',
       totalSeasons:     d.number_of_seasons || 0,
       title:            d.title || d.name || title,
@@ -604,12 +618,12 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
   if (tmdbIdHint) {
     for (const mt of (isSeries ? ['tv','movie'] : ['movie','tv'])) {
       const r = await fetchWithRetry(() =>
-        tmdbGet(`${BASE}/${mt}/${tmdbIdHint}`, {}, { timeout: 8000 })
+        tmdbGet(`${BASE}/${mt}/${tmdbIdHint}`, { append_to_response: 'external_ids' }, { timeout: 8000 })
       );
       if (r?.data && (r.data.title || r.data.name) && yearCompatible(r.data.release_date || r.data.first_air_date)) {
         const tv = mt === 'tv';
         if (await verifiedTitleMatch(r.data, tv)) {
-          return await buildResult(r.data, tv, await fetchSeasonData(r.data.id, season, tv), 100, 'tmdb-id');
+          return finishSearch(await buildResult(r.data, tv, await fetchSeasonData(r.data.id, season, tv), 100, 'tmdb-id'));
         }
       }
     }
@@ -625,12 +639,12 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
       const mt  = (fr.data?.movie_results || [])[0] ? 'movie' : 'tv';
       if (hit) {
         const r = await fetchWithRetry(() =>
-          tmdbGet(`${BASE}/${mt}/${hit.id}`, {}, { timeout: 10000 })
+          tmdbGet(`${BASE}/${mt}/${hit.id}`, { append_to_response: 'external_ids' }, { timeout: 10000 })
         );
         if (r?.data && (r.data.title || r.data.name) && yearCompatible(r.data.release_date || r.data.first_air_date)) {
           const tv = mt === 'tv';
           if (await verifiedTitleMatch(r.data, tv)) {
-            return await buildResult(r.data, tv, await fetchSeasonData(r.data.id, season, tv), 100, 'imdb-id');
+            return finishSearch(await buildResult(r.data, tv, await fetchSeasonData(r.data.id, season, tv), 100, 'imdb-id'));
           }
         }
       }
@@ -693,7 +707,7 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
       const aliasCandidates = scored
         .filter(item => item.hasCompatibleYear && !item.exactDirect && item.directSimilarity < 0.86)
         .sort((a, b) => (b.r.popularity || 0) - (a.r.popularity || 0))
-        .slice(0, hintYear ? 15 : 10);
+        .slice(0, strict ? (hintYear ? 8 : 5) : 3);
       await Promise.all(aliasCandidates.map(async item => {
         item.alternativeTitles = await fetchAlternativeTitles(item.r.id, item.isTvCandidate);
         const aliasSimilarity  = item.alternativeTitles.reduce((best, alias) =>
@@ -773,7 +787,7 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
 
       const isTv = ep === 'tv' || best.r.media_type === 'tv';
       const dr = await fetchWithRetry(() =>
-        tmdbGet(BASE + '/' + (isTv ? 'tv' : 'movie') + '/' + best.r.id, {}, { timeout: 10000 })
+        tmdbGet(BASE + '/' + (isTv ? 'tv' : 'movie') + '/' + best.r.id, { append_to_response: 'external_ids' }, { timeout: 10000 })
       );
       if (!dr) return null;
       const d = dr.data || {};
@@ -808,58 +822,58 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     return params;
   }
 
-  // ── Phase 1: Strict thresholds — all 24 candidate algorithms ────────────────
-  for (let i = 0; i < candidates.length; i++) {
+  // ── Phase 1: Strict thresholds — top 10 candidate algorithms ────────────────
+  for (let i = 0; i < Math.min(candidates.length, 10); i++) {
     const q     = candidates[i];
     const label = `A${i + 1}`;
     const strats = [];
     if (hintYear) {
       strats.push({ ep: typeEp, params: buildSearchParams(typeEp, q, hintYear, label) });
       // Relaxed same-year query before dropping year entirely (handles festival vs OTT release dates)
-      if (typeEp === 'movie') strats.push({ ep: typeEp, params: { query: q, year: hintYear, _algo: label } });
+      if (typeEp === 'movie' && i < 4) strats.push({ ep: typeEp, params: { query: q, year: hintYear, _algo: label } });
     }
     const alternateSearchYear = !isSeries
       ? yearHints.find(candidate => candidate !== hintYear && Math.abs(candidate - hintYear) <= maxYearDifference)
       : (!options.messageYear && hintYear ? null : yearHints.find(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference)));
-    if (alternateSearchYear) strats.push({ ep: typeEp, params: buildSearchParams(typeEp, q, alternateSearchYear, label) });
+    if (alternateSearchYear && i < 4) strats.push({ ep: typeEp, params: buildSearchParams(typeEp, q, alternateSearchYear, label) });
     strats.push({ ep: typeEp,  params: { query: q, _algo: label } });
-    strats.push({ ep: 'multi', params: { query: q, _algo: label } });
-    if (hintYear) strats.push({ ep: otherEp, params: buildSearchParams(otherEp, q, hintYear, label) });
-    strats.push({ ep: otherEp, params: { query: q, _algo: label } });
+    if (i < 5) strats.push({ ep: 'multi', params: { query: q, _algo: label } });
+    if (hintYear && i < 3) strats.push({ ep: otherEp, params: buildSearchParams(otherEp, q, hintYear, label) });
+    if (i < 3) strats.push({ ep: otherEp, params: { query: q, _algo: label } });
 
     for (const { ep, params } of strats) {
       const result = await runStrategy(ep, params, true);
       if (result) {
         if (i > 0) log(`[TMDB] Algorithm ${label} matched: "${q}" → ${result.title} (${result.confidence}pts)`);
-        return result;
+        return finishSearch(result);
       }
     }
   }
 
-  // ── Phase 2: Relaxed thresholds ─────────────────────────────────────────────
-  for (let i = 0; i < candidates.length; i++) {
+  // ── Phase 2: Relaxed thresholds — top 5 candidates ──────────────────────────
+  for (let i = 0; i < Math.min(candidates.length, 5); i++) {
     const q     = candidates[i];
     const label = `R${i + 1}`;
     const strats = [
       { ep: typeEp,  params: buildSearchParams(typeEp, q, hintYear, label) },
-      ...(!isSeries && yearHints.some(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference))
+      ...(!isSeries && i < 3 && yearHints.some(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference))
         ? [{ ep: typeEp, params: buildSearchParams(typeEp, q, yearHints.find(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference)), label) }]
         : []),
       { ep: typeEp,  params: { query: q, _algo: label } },
       { ep: 'multi', params: { query: q, _algo: label } },
-      { ep: otherEp, params: buildSearchParams(otherEp, q, hintYear, label) },
-      { ep: otherEp, params: { query: q, _algo: label } },
+      ...(i < 2 && hintYear ? [{ ep: otherEp, params: buildSearchParams(otherEp, q, hintYear, label) }] : []),
+      ...(i < 2 ? [{ ep: otherEp, params: { query: q, _algo: label } }] : []),
     ];
     for (const { ep, params } of strats) {
       const result = await runStrategy(ep, params, false);
       if (result) {
         log(`[TMDB] Relaxed ${label} matched: "${q}" → ${result.title} (${result.confidence}pts)`);
-        return result;
+        return finishSearch(result);
       }
     }
   }
 
-  return null;
+  return finishSearch(null);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

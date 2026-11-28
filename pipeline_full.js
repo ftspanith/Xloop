@@ -577,7 +577,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   _emitter(`  Processing: ${groupEntries.length} groups\n`);
 
   // Save checkpoint every N groups so crashes can resume from near where they stopped
-  const CHECKPOINT_EVERY = 50;
+  const CHECKPOINT_EVERY = 200;
   function saveCheckpoint(processedSoFar) {
     const allDone = [...processedKeys, ...processedSoFar];
     try { fs.writeFileSync(CHECKPOINT_FILE, JSON.stringify(allDone)); }
@@ -591,6 +591,175 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       ).exec().catch(() => {});
     } catch(_) {}
   }
+
+  // Load existing catalogue once into memory to eliminate per-item MongoDB COLLSCAN queries
+  // while keeping exact tmdbId, title+year, and URL lookups in sync across concurrent workers.
+  const existingCatalogue = await Movie.find({}).lean();
+  const docsById = new Map();
+  const docsByTmdb = new Map();
+  const docsByTitle = new Map();
+  const docsByUrl = new Map();
+  const inFlightLocks = new Map();
+
+  function addDocToMapBucket(map, key, doc) {
+    if (!key) return;
+    let bucket = map.get(key);
+    if (!bucket) { bucket = []; map.set(key, bucket); }
+    const docIdStr = String(doc._id);
+    const existingIdx = bucket.findIndex(d => String(d._id) === docIdStr);
+    if (existingIdx >= 0) bucket[existingIdx] = doc;
+    else bucket.push(doc);
+  }
+
+  function removeDocFromMapBucket(map, key, docIdStr) {
+    if (!key) return;
+    const bucket = map.get(key);
+    if (!bucket) return;
+    const next = bucket.filter(d => String(d._id) !== docIdStr);
+    if (next.length) map.set(key, next);
+    else map.delete(key);
+  }
+
+  function indexMovieUrl(url, docIdStr) {
+    if (!url || !docIdStr) return;
+    let set = docsByUrl.get(url);
+    if (!set) { set = new Set(); docsByUrl.set(url, set); }
+    set.add(docIdStr);
+  }
+
+  function unindexMovieUrl(url, docIdStr) {
+    if (!url || !docIdStr) return;
+    const set = docsByUrl.get(url);
+    if (!set) return;
+    set.delete(docIdStr);
+    if (set.size === 0) docsByUrl.delete(url);
+  }
+
+  function indexMovieDoc(doc) {
+    if (!doc || !doc._id) return doc;
+    const docIdStr = String(doc._id);
+    const prev = docsById.get(docIdStr);
+    if (prev) {
+      for (const dl of (prev.downloads || [])) {
+        for (const l of (dl.links || [])) unindexMovieUrl(l && l.url, docIdStr);
+      }
+      if (prev.tmdbId && String(prev.tmdbId) !== String(doc.tmdbId || '')) {
+        removeDocFromMapBucket(docsByTmdb, String(prev.tmdbId), docIdStr);
+      }
+      const prevTitleKey = String(prev.title || '').toLowerCase();
+      const nextTitleKey = String(doc.title || '').toLowerCase();
+      if (prevTitleKey && prevTitleKey !== nextTitleKey) {
+        removeDocFromMapBucket(docsByTitle, prevTitleKey, docIdStr);
+      }
+    }
+    docsById.set(docIdStr, doc);
+    if (doc.tmdbId) addDocToMapBucket(docsByTmdb, String(doc.tmdbId), doc);
+    const titleKey = String(doc.title || '').toLowerCase();
+    if (titleKey) addDocToMapBucket(docsByTitle, titleKey, doc);
+    for (const dl of (doc.downloads || [])) {
+      for (const l of (dl.links || [])) indexMovieUrl(l && l.url, docIdStr);
+    }
+    return doc;
+  }
+
+  function matchesExpectedType(doc, isSer) {
+    return isSer ? (doc.type === 'series' || doc.type === 'anime') : doc.type === 'movie';
+  }
+
+  function findCachedMovie({ tmdbId = null, title = '', year = null, isSer = false }) {
+    if (tmdbId) {
+      const bucket = docsByTmdb.get(String(tmdbId)) || [];
+      const hit = bucket.find(d => matchesExpectedType(d, isSer));
+      if (hit) return hit;
+    }
+    if (title) {
+      const bucket = docsByTitle.get(String(title).toLowerCase()) || [];
+      const typed = bucket.filter(d => matchesExpectedType(d, isSer));
+      if (year != null) {
+        const yearHit = typed.find(d => Number(d.year) === Number(year));
+        if (yearHit) return yearHit;
+      } else if (typed.length) {
+        return typed[0];
+      }
+    }
+    return null;
+  }
+
+  function cloneMovieDoc(doc) {
+    if (!doc) return null;
+    return {
+      ...doc,
+      genre: Array.isArray(doc.genre) ? [...doc.genre] : [],
+      formats: Array.isArray(doc.formats) ? [...doc.formats] : [],
+      codecs: Array.isArray(doc.codecs) ? [...doc.codecs] : [],
+      languages: Array.isArray(doc.languages) ? [...doc.languages] : [],
+      seasonPosters: doc.seasonPosters ? { ...doc.seasonPosters } : {},
+      seasonYears: doc.seasonYears ? { ...doc.seasonYears } : {},
+      downloads: Array.isArray(doc.downloads)
+        ? doc.downloads.map(dl => ({
+            ...dl,
+            audioTracks: Array.isArray(dl.audioTracks) ? [...dl.audioTracks] : [],
+            links: Array.isArray(dl.links) ? dl.links.map(l => ({ ...l })) : [],
+          }))
+        : [],
+    };
+  }
+
+  function applyFieldSet(doc, fieldSet) {
+    let changed = false;
+    for (const [pathKey, val] of Object.entries(fieldSet || {})) {
+      const parts = pathKey.split('.');
+      if (parts.length === 1) {
+        doc[parts[0]] = val;
+        changed = true;
+      } else if (parts[0] === 'seasonPosters' && parts.length === 2) {
+        doc.seasonPosters = doc.seasonPosters || {};
+        doc.seasonPosters[parts[1]] = val;
+        changed = true;
+      } else if (parts[0] === 'seasonYears' && parts.length === 2) {
+        doc.seasonYears = doc.seasonYears || {};
+        doc.seasonYears[parts[1]] = val;
+        changed = true;
+      } else if (parts[0] === 'downloads' && parts.length === 3) {
+        const idx = Number(parts[1]);
+        if (doc.downloads && doc.downloads[idx]) {
+          doc.downloads[idx][parts[2]] = val;
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  function sizesWithinFivePercent(a, b) {
+    if (a <= 0 || b <= 0) return false;
+    return Math.abs(a - b) / Math.max(a, b) < 0.05;
+  }
+
+  // Acquire exclusive in-memory + DB commit access per candidate movie identity so
+  // different movies import in parallel while same-title/TMDB groups never collide.
+  async function withIdentityLock(getLockKeys, fn) {
+    while (true) {
+      const keys = [...new Set(getLockKeys().filter(Boolean))];
+      const busy = keys.map(k => inFlightLocks.get(k)).filter(Boolean);
+      if (!busy.length) {
+        let release;
+        const p = new Promise(resolve => { release = resolve; });
+        for (const k of keys) inFlightLocks.set(k, p);
+        try {
+          return await fn();
+        } finally {
+          for (const k of keys) {
+            if (inFlightLocks.get(k) === p) inFlightLocks.delete(k);
+          }
+          release();
+        }
+      }
+      await Promise.all(busy);
+    }
+  }
+
+  for (const doc of existingCatalogue) indexMovieDoc(doc);
 
   async function processGroup([, group]) {
     const rep   = group.items[0];
@@ -631,22 +800,23 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       searchTitle = cleanTitle;
     }
 
-    const esc = escapeRegex(cleanTitle || '');
-    const expectedTypes = isSer ? { $in: ['series', 'anime'] } : 'movie';
-    const titleQuery = cleanTitle ? { title: { $regex: `^${esc}$`, $options: 'i' }, type: expectedTypes } : null;
-    let existing = null;
-    // IDs are authoritative. A series season year must never create a second
-    // catalogue card for the same TMDB record.
-    if (rep.tmdbIdHint) existing = await Movie.findOne({ tmdbId: String(rep.tmdbIdHint), type: expectedTypes });
-    if (!existing && titleQuery && rep.messageYear) {
-      existing = await Movie.findOne({ ...titleQuery, year: rep.messageYear });
+    function lookupExistingDoc(tmdbHint) {
+      let found = null;
+      // IDs are authoritative. A series season year must never create a second
+      // catalogue card for the same TMDB record.
+      if (tmdbHint) found = findCachedMovie({ tmdbId: String(tmdbHint), isSer });
+      if (!found && cleanTitle && rep.messageYear) {
+        found = findCachedMovie({ title: cleanTitle, year: rep.messageYear, isSer });
+      }
+      if (!found && cleanTitle && rep.year && !isSer) {
+        found = findCachedMovie({ title: cleanTitle, year: rep.year, isSer });
+      }
+      // For series/anime, only the message/show year describes the parent title.
+      // Season filename years are stored per download and do not split the parent.
+      if (!found && cleanTitle) found = findCachedMovie({ title: cleanTitle, isSer });
+      return found;
     }
-    if (!existing && titleQuery && rep.year && !isSer) {
-      existing = await Movie.findOne({ ...titleQuery, year: rep.year });
-    }
-    // For series/anime, only the message/show year describes the parent title.
-    // Season filename years are stored per download and do not split the parent.
-    if (!existing && titleQuery) existing = await Movie.findOne(titleQuery);
+    let existing = lookupExistingDoc(rep.tmdbIdHint);
 
     let meta = existing ? {
       tmdbId: existing.tmdbId || '', imdbId: existing.imdbId || '',
@@ -700,7 +870,8 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       }
 
       let tmdb = null;
-      for (let candidateIndex = 0; candidateIndex < tmdbSearchCandidates.length; candidateIndex++) {
+      const maxTmdbCandidates = Math.min(tmdbSearchCandidates.length, 4);
+      for (let candidateIndex = 0; candidateIndex < maxTmdbCandidates; candidateIndex++) {
         const candidate = tmdbSearchCandidates[candidateIndex];
         tmdb = await searchTMDB(
           candidate, isSer ? (rep.messageYear || null) : (rep.messageYear || rep.year), isSer, rep.season, group.msgDate,
@@ -732,10 +903,13 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         }
       }
 
-      // OMDb is a final metadata fallback; try the same alternate title
-      // candidates so a slightly noisy Telegram heading doesn't block lookup.
+      // OMDb is a final metadata fallback; skip when TMDB already returned complete metadata.
       let omdb = null;
+      let omdbAttempts = 0;
+      const needOmdbFields = !meta.imdbId || !meta.poster || !meta.description || !meta.rating;
       for (const candidate of tmdbSearchCandidates.slice(0, 4)) {
+        if (!OMDB_KEY || !needOmdbFields || omdbAttempts >= 2) break;
+        omdbAttempts++;
         omdb = await searchOMDB(candidate, isSer ? (rep.messageYear || null) : (rep.messageYear || rep.year), isSer, yearHints);
         if (omdb) break;
       }
@@ -796,279 +970,300 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
     else if (meta.type === 'series' || isSer) finalType = 'series';
     else finalType = 'movie';
 
-    for (const item of group.items) {
-      // KEY FIX: use bypassedUrl for shortlinks, direct url otherwise.
-      // DEDUP FIX: if bypass produced a *different* URL, only store the bypassed URL —
-      // never store both the shortlink AND the direct URL as separate entries.
-      let finalUrl = item.bypassedUrl || item.url;
-      finalUrl = finalUrl.replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
-      finalUrl = normalizeUrl(finalUrl);  // Canonicalize GDFlix → gdflix.dev, HubCloud → hubcloud.one
-      const host = detectHost(finalUrl);
+    const resolvedUrls = group.items.map(item => {
+      let url = item.bypassedUrl || item.url;
+      url = url.replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
+      return normalizeUrl(url);
+    });
+    const typeScopeKey = isSer ? 's' : 'm';
+    const verifiedIdentity = verifiedTmdbMeta && verifiedTmdbMeta.tmdbId &&
+      Number(verifiedTmdbMeta.confidence || meta.confidence || 0) >= 65
+      ? String(verifiedTmdbMeta.tmdbId) : '';
 
-      // If we skipped the bypasser, do NOT insert unresolved shortlinks!
-      if (host === 'Shortlink' && !item.bypassedUrl) {
-        skipped++;
-        continue;
-      }
-      const filename = item.filename || '';
-      const fileTags = extractSeasonEpisode(filename);
-      const quality  = item.quality || normalizeQuality(filename) || 'HD';
-      const size     = item.size || extractSize(filename) || '';
-      const language = item.language || detectAllLanguages(filename).join(', ') || '';
-      const codec    = item.codec || detectCodec(filename) || 'Other';
-      const hdr      = item.hdr || detectHDR(filename) || null;
-      const audio    = item.audio || extractAudio(filename) || null;
-      const source   = detectSource(filename) || detectSource(item.source) || item.source || null;
-      const container = item.container || detectContainer(filename) || null;
-      const bitDepth = item.bitDepth || detectBitDepth(filename) || null;
-      const audioChannels = item.audioChannels || detectAudioChannels(filename) || null;
-      const audioTracks = Array.isArray(item.audioTracks) && item.audioTracks.length >= 2 ? item.audioTracks.slice(0, 8) : [];
-      const parsedFileMetadata = extractMediaMetadata([filename, item.rawTitle || ''].filter(Boolean).join(' '));
-      const isRepack = !!item.isRepack || /repack|rerip/i.test(String(item.releaseType || '')) || parsedFileMetadata.isRepack;
-      const releaseType = isRepack ? 'Repack' : (item.releaseType || parsedFileMetadata.releaseType || 'Original');
-      const isIMAX = !!item.isIMAX || parsedFileMetadata.isIMAX;
-      const aspectRatio = item.aspectRatio || parsedFileMetadata.aspectRatio || rep.aspectRatio || '';
-      const languageInfo = classifyLanguages(item.language || detectAllLanguages(filename), filename);
-      const languageType = item.languageType || languageInfo.languageType;
-      const languageCount = item.languageCount ?? languageInfo.languageCount;
-      const correctSeason = seasonFromFilename(filename) ?? item.season ?? fileTags.season ?? null;
-      const correctEpisode = item.episode ?? fileTags.episode ?? null;
-
-      let dbRec = existing;
-      // Re-check by tmdbId in case meta search found a different record than initial lookup
-      if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: expectedTypes });
-      // Last resort: same-type title match. Do not key TV records by a later season year,
-      // and never merge across conflicting parent years when TMDB metadata is absent.
-      if (!dbRec && cleanTitle && !splitExistingIdentity) {
-        const titleCandidate = await Movie.findOne({ title: { $regex: `^${esc}$`, $options: 'i' }, type: expectedTypes });
-        if (titleCandidate && (!parentYearHint || !titleCandidate.year || Math.abs(Number(titleCandidate.year) - Number(parentYearHint)) <= 2)) {
-          dbRec = titleCandidate;
-        }
-      }
-
-      // A multi-title message may already have been imported before the splitter existed.
-      // Move the exact URL off any wrong TMDB record once its intended identity is verified.
-      const verifiedIdentity = verifiedTmdbMeta && verifiedTmdbMeta.tmdbId &&
-        Number(verifiedTmdbMeta.confidence || meta.confidence || 0) >= 65
-        ? String(verifiedTmdbMeta.tmdbId) : '';
+    await withIdentityLock(() => {
+      const keys = [];
+      if (meta.tmdbId) keys.push(`tmdb:${typeScopeKey}:${String(meta.tmdbId)}`);
+      if (rep.tmdbIdHint) keys.push(`tmdb:${typeScopeKey}:${String(rep.tmdbIdHint)}`);
+      if (cleanTitle && !splitExistingIdentity) keys.push(`title:${typeScopeKey}:${cleanTitle.toLowerCase()}`);
+      if (meta.title) keys.push(`title:${typeScopeKey}:${String(meta.title).toLowerCase()}`);
+      const currentTarget = !splitExistingIdentity
+        ? lookupExistingDoc(meta.tmdbId || rep.tmdbIdHint)
+        : (meta.tmdbId ? findCachedMovie({ tmdbId: String(meta.tmdbId), isSer }) : null);
+      if (currentTarget && currentTarget._id) keys.push(`id:${String(currentTarget._id)}`);
       if (verifiedIdentity) {
-        const misplacedRecords = await Movie.find({
-          _id: { $ne: dbRec ? dbRec._id : null },
-          'downloads.links.url': finalUrl,
-          tmdbId: { $ne: verifiedIdentity },
-        });
-        for (const misplacedRecord of misplacedRecords) {
-          if (!removeExactDownloadUrlFromRecord(misplacedRecord, finalUrl)) continue;
-          recomputeAggregates(misplacedRecord);
-          await misplacedRecord.save();
-          _emitter('[MOVE] Removed misassigned source URL from "' + misplacedRecord.title +
-            '" (TMDB ' + (misplacedRecord.tmdbId || 'none') + ') for verified "' +
-            (meta.title || cleanTitle) + '" (TMDB ' + verifiedIdentity + ').');
+        for (const u of resolvedUrls) {
+          const urlDocIds = docsByUrl.get(u);
+          if (urlDocIds) {
+            for (const docId of urlDocIds) keys.push(`id:${docId}`);
+          }
         }
       }
+      return keys;
+    }, async () => {
+      let workingDoc = null;
+      if (!splitExistingIdentity) {
+        workingDoc = cloneMovieDoc(lookupExistingDoc(meta.tmdbId || rep.tmdbIdHint));
+      } else if (meta.tmdbId) {
+        workingDoc = cloneMovieDoc(findCachedMovie({ tmdbId: String(meta.tmdbId), isSer }));
+      }
+      let workingIsNew = false;
+      let workingDirty = false;
+      const misplacedDirty = new Map();
+      const pendingLogs = [];
+      let localAdded = 0, localUpdated = 0, localSkipped = 0;
 
+      for (const item of group.items) {
+        // KEY FIX: use bypassedUrl for shortlinks, direct url otherwise.
+        // DEDUP FIX: if bypass produced a *different* URL, only store the bypassed URL —
+        // never store both the shortlink AND the direct URL as separate entries.
+        let finalUrl = item.bypassedUrl || item.url;
+        finalUrl = finalUrl.replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
+        finalUrl = normalizeUrl(finalUrl);  // Canonicalize GDFlix → gdflix.dev, HubCloud → hubcloud.one
+        const host = detectHost(finalUrl);
 
-      const newDl = {
-        quality, size, filename, language, codec, hdr, audio, source, container, bitDepth, audioChannels, audioTracks,
-        isRepack, releaseType, isIMAX, aspectRatio, languageType, languageCount,
-        sourceDate: item.date || '',
-        fileYear: item.fileYear || extractYear([filename]) || null,
-        season: correctSeason, episode: correctEpisode,
-        links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(finalUrl) }],
-      };
-
-      if (dbRec) {
-        const duplicateDownloadIndex = dbRec.downloads?.findIndex(d => d.links?.some(l => l.url === finalUrl)) ?? -1;
-        if (duplicateDownloadIndex >= 0) {
-          const trustedSet = buildTrustedMetadataUpdate(dbRec, Object.assign({}, verifiedTmdbMeta, { imdbId: (verifiedTmdbMeta && verifiedTmdbMeta.imdbId) || meta.imdbId || '' }), correctSeason || rep.season || null);
-          if (Object.keys(trustedSet).length) await Movie.findByIdAndUpdate(dbRec._id, { $set: trustedSet });
-          const savedTracks = dbRec.downloads[duplicateDownloadIndex]?.audioTracks;
-          if (audioTracks.length >= 2 && (!Array.isArray(savedTracks) || savedTracks.length < 2)) {
-            await Movie.findByIdAndUpdate(dbRec._id, {
-              $set: { [`downloads.${duplicateDownloadIndex}.audioTracks`]: audioTracks }
-            });
-          }
-          skipped++;
+        // If we skipped the bypasser, do NOT insert unresolved shortlinks!
+        if (host === 'Shortlink' && !item.bypassedUrl) {
+          localSkipped++;
           continue;
         }
-        const newMB = toMB(size);
-        let matchedIdx = -1;
-        for (let j = 0; j < dbRec.downloads.length; j++) {
-          const ex = dbRec.downloads[j];
+        const filename = item.filename || '';
+        const fileTags = extractSeasonEpisode(filename);
+        const quality  = item.quality || normalizeQuality(filename) || 'HD';
+        const size     = item.size || extractSize(filename) || '';
+        const language = item.language || detectAllLanguages(filename).join(', ') || '';
+        const codec    = item.codec || detectCodec(filename) || 'Other';
+        const hdr      = item.hdr || detectHDR(filename) || null;
+        const audio    = item.audio || extractAudio(filename) || null;
+        const source   = detectSource(filename) || detectSource(item.source) || item.source || null;
+        const container = item.container || detectContainer(filename) || null;
+        const bitDepth = item.bitDepth || detectBitDepth(filename) || null;
+        const audioChannels = item.audioChannels || detectAudioChannels(filename) || null;
+        const audioTracks = Array.isArray(item.audioTracks) && item.audioTracks.length >= 2 ? item.audioTracks.slice(0, 8) : [];
+        const parsedFileMetadata = extractMediaMetadata([filename, item.rawTitle || ''].filter(Boolean).join(' '));
+        const isRepack = !!item.isRepack || /repack|rerip/i.test(String(item.releaseType || '')) || parsedFileMetadata.isRepack;
+        const releaseType = isRepack ? 'Repack' : (item.releaseType || parsedFileMetadata.releaseType || 'Original');
+        const isIMAX = !!item.isIMAX || parsedFileMetadata.isIMAX;
+        const aspectRatio = item.aspectRatio || parsedFileMetadata.aspectRatio || rep.aspectRatio || '';
+        const languageInfo = classifyLanguages(item.language || detectAllLanguages(filename), filename);
+        const languageType = item.languageType || languageInfo.languageType;
+        const languageCount = item.languageCount ?? languageInfo.languageCount;
+        const correctSeason = seasonFromFilename(filename) ?? item.season ?? fileTags.season ?? null;
+        const correctEpisode = item.episode ?? fileTags.episode ?? null;
 
-          // Series/anime: season+episode must match
-          const seasOk = (finalType === 'series' || finalType === 'anime')
-            ? (ex.season == correctSeason && ex.episode == correctEpisode)
-            : true;
-          if (!seasOk) continue;
-
-          // Never merge a repack with its older main/original release. They remain
-          // separate download rows, and the display ranking puts repacks first.
-          if (!!ex.isRepack !== !!newDl.isRepack) continue;
-
-          // TIER 1 — Filename match: same .mkv/.mp4 name = definitely same file
-          const exFn  = (ex.filename  || '').trim().toLowerCase();
-          const newFn = filename.trim().toLowerCase();
-          if (exFn && newFn && exFn === newFn) {
-            matchedIdx = j; break;
+        let dbRec = workingDoc;
+        // Re-check by tmdbId in case meta search found a different record than initial lookup
+        if (!dbRec && meta.tmdbId) {
+          const tmdbCandidate = findCachedMovie({ tmdbId: String(meta.tmdbId), isSer });
+          if (tmdbCandidate) { workingDoc = cloneMovieDoc(tmdbCandidate); dbRec = workingDoc; }
+        }
+        // Last resort: same-type title match. Do not key TV records by a later season year,
+        // and never merge across conflicting parent years when TMDB metadata is absent.
+        if (!dbRec && cleanTitle && !splitExistingIdentity) {
+          const titleCandidate = findCachedMovie({ title: cleanTitle, isSer });
+          if (titleCandidate && (!parentYearHint || !titleCandidate.year || Math.abs(Number(titleCandidate.year) - Number(parentYearHint)) <= 2)) {
+            workingDoc = cloneMovieDoc(titleCandidate);
+            dbRec = workingDoc;
           }
+        }
 
-          const qualOk  = ex.quality === quality;
-          const exMB    = toMB(ex.size);
-          const bothKnown = newMB > 0 && exMB > 0;
-          const pct       = bothKnown ? Math.abs(newMB - exMB) / Math.max(newMB, exMB) : 1;
-          // Within 5%: definitely the same encode (was 3%, loosened further)
-          const sizeClose = bothKnown && pct < 0.05;
-          const exCodec   = (ex.codec || '').toLowerCase().trim();
-          const newCodec  = (codec    || '').toLowerCase().trim();
-          const codecOk   = !exCodec || !newCodec || exCodec === newCodec;
+        // A multi-title message may already have been imported before the splitter existed.
+        // Move the exact URL off any wrong TMDB record once its intended identity is verified.
+        if (verifiedIdentity) {
+          const matchingDocIds = [...(docsByUrl.get(finalUrl) || [])];
+          for (const docId of matchingDocIds) {
+            if (dbRec && docId === String(dbRec._id)) continue;
+            const origDoc = misplacedDirty.get(docId) || docsById.get(docId);
+            if (!origDoc || String(origDoc.tmdbId || '') === verifiedIdentity) continue;
+            const misplacedRecord = misplacedDirty.has(docId) ? origDoc : cloneMovieDoc(origDoc);
+            if (!removeExactDownloadUrlFromRecord(misplacedRecord, finalUrl)) continue;
+            recomputeAggregates(misplacedRecord);
+            unindexMovieUrl(finalUrl, docId);
+            misplacedDirty.set(docId, misplacedRecord);
+            pendingLogs.push('[MOVE] Removed misassigned source URL from "' + misplacedRecord.title +
+              '" (TMDB ' + (misplacedRecord.tmdbId || 'none') + ') for verified "' +
+              (meta.title || cleanTitle) + '" (TMDB ' + verifiedIdentity + ').');
+          }
+        }
 
-          // TIER 2 — Quality + size + codec: same quality, size within 5%, same codec
-          if (qualOk && sizeClose && codecOk) {
-            matchedIdx = j;
-            if (language && language !== 'Multi' && (!ex.language || ex.language === 'Multi')) {
-              ex.language = language;
+        const newDl = {
+          quality, size, filename, language, codec, hdr, audio, source, container, bitDepth, audioChannels, audioTracks,
+          isRepack, releaseType, isIMAX, aspectRatio, languageType, languageCount,
+          sourceDate: item.date || '',
+          fileYear: item.fileYear || extractYear([filename]) || null,
+          season: correctSeason, episode: correctEpisode,
+          links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(finalUrl) }],
+        };
+
+        if (dbRec) {
+          const duplicateDownloadIndex = dbRec.downloads?.findIndex(d => d.links?.some(l => l.url === finalUrl)) ?? -1;
+          if (duplicateDownloadIndex >= 0) {
+            const trustedSet = buildTrustedMetadataUpdate(dbRec, Object.assign({}, verifiedTmdbMeta, { imdbId: (verifiedTmdbMeta && verifiedTmdbMeta.imdbId) || meta.imdbId || '' }), correctSeason || rep.season || null);
+            if (Object.keys(trustedSet).length && applyFieldSet(dbRec, trustedSet)) {
+              recomputeAggregates(dbRec);
+              workingDirty = true;
             }
-            break;
+            const savedTracks = dbRec.downloads[duplicateDownloadIndex]?.audioTracks;
+            if (audioTracks.length >= 2 && (!Array.isArray(savedTracks) || savedTracks.length < 2)) {
+              dbRec.downloads[duplicateDownloadIndex].audioTracks = audioTracks;
+              workingDirty = true;
+            }
+            localSkipped++;
+            continue;
           }
+          const newMB = toMB(size);
+          let matchedIdx = -1;
+          for (let j = 0; j < dbRec.downloads.length; j++) {
+            const ex = dbRec.downloads[j];
 
-          // TIER 3 — Quality + language + both sizes unknown + filename prefix matches
-          // Requires 60%+ filename similarity so we don't collapse two different no-size rips
-          const langNorm    = (s) => (s||'').toLowerCase().replace(/\s+/g,'');
-          const langOk      = langNorm(ex.language) === langNorm(language);
-          const bothUnknown = !size && !ex.size;
-          const fnPrefixOk  = (() => {
-            if (!exFn || !newFn) return false;
-            const shorter = Math.min(exFn.length, newFn.length);
-            if (shorter < 6) return false;
-            // Count matching leading characters
-            let common = 0;
-            while (common < shorter && exFn[common] === newFn[common]) common++;
-            return common / shorter >= 0.6;
-          })();
-          if (qualOk && langOk && bothUnknown && fnPrefixOk) {
-            matchedIdx = j; break;
-          }
+            // Series/anime: season+episode must match
+            const seasOk = (finalType === 'series' || finalType === 'anime')
+              ? (ex.season == correctSeason && ex.episode == correctEpisode)
+              : true;
+            if (!seasOk) continue;
 
-          // TIER 4 — Quality + host + size bucket: same quality, same host, same size bracket
-          // "Same size bracket" = both sizes unknown OR sizes within 5%.
-          // This prevents 1080p GDFlix and 720p GDFlix from being collapsed.
-          // Also prevents two DIFFERENT 1080p GDFlix rips with different sizes from collapsing.
-          const exHostsInGroup = (ex.links || []).map(l => detectHost(l.url));
-          const hostMatch = qualOk && exHostsInGroup.includes(host);
-          const sizeBracketOk = bothKnown ? sizeClose : (!size && !ex.size);
-          if (hostMatch && sizeBracketOk) {
-            matchedIdx = j; break;
-          }
-        }
-        const metaSet = {};
-        Object.assign(metaSet, buildTrustedMetadataUpdate(dbRec, Object.assign({}, verifiedTmdbMeta, { imdbId: (verifiedTmdbMeta && verifiedTmdbMeta.imdbId) || meta.imdbId || '' }), correctSeason || rep.season || null));
-        if (!dbRec.backdrop       && meta.backdrop)       metaSet.backdrop       = meta.backdrop;
-        if (!dbRec.releaseDate    && meta.releaseDate)    metaSet.releaseDate    = meta.releaseDate;
-        if (!dbRec.poster         && meta.poster)         metaSet.poster         = meta.poster;
-        if (!dbRec.posterFallback && meta.posterFallback) metaSet.posterFallback = meta.posterFallback;
-        if (!dbRec.tmdbId         && meta.tmdbId)         metaSet.tmdbId         = meta.tmdbId;
-        if (!dbRec.imdbId         && meta.imdbId)         metaSet.imdbId         = meta.imdbId;
-        if (!dbRec.rating         && meta.rating)         metaSet.rating         = meta.rating;
-        if (!dbRec.description    && meta.description)    metaSet.description    = meta.description;
-        if (!dbRec.originalLanguage && meta.originalLanguage) metaSet.originalLanguage = meta.originalLanguage;
-        if (meta.year && meta.releaseDate &&
-            (!dbRec.tmdbId || !meta.tmdbId || String(dbRec.tmdbId) === String(meta.tmdbId)) &&
-            Number(dbRec.year || 0) !== Number(meta.year)) metaSet.year = meta.year;
-        if (!dbRec.duration && (meta.duration || item.duration || rep.duration)) metaSet.duration = meta.duration || item.duration || rep.duration;
-        if (!dbRec.runtimeMinutes && (meta.runtimeMinutes || item.runtimeMinutes || rep.runtimeMinutes)) metaSet.runtimeMinutes = meta.runtimeMinutes || item.runtimeMinutes || rep.runtimeMinutes;
-        if (!dbRec.certification && (meta.certification || item.certification || rep.certification)) metaSet.certification = meta.certification || item.certification || rep.certification;
-        if (!dbRec.isIMAX && (meta.isIMAX || item.isIMAX)) metaSet.isIMAX = true;
-        if (!dbRec.aspectRatio && (meta.aspectRatio || item.aspectRatio || rep.aspectRatio)) metaSet.aspectRatio = meta.aspectRatio || item.aspectRatio || rep.aspectRatio;
-        if (!dbRec.languageType && (meta.languageType || item.languageType || rep.languageType)) metaSet.languageType = meta.languageType || item.languageType || rep.languageType;
-        if (!dbRec.totalSeasons && meta.totalSeasons) metaSet.totalSeasons = meta.totalSeasons;
-        if ((!dbRec.genre || !dbRec.genre.length) && meta.genre?.length) metaSet.genre = meta.genre;
-        if (dbRec.type !== finalType) metaSet.type = finalType;
-        if (rep.season && meta.seasonPoster && !dbRec.seasonPosters?.[`s${rep.season}`]) {
-          metaSet[`seasonPosters.s${rep.season}`] = meta.seasonPoster;
-        }
-        const seasonNumberForYear = correctSeason || item.season || null;
-        const seasonYear = (seasonNumberForYear === rep.season && meta.seasonYear) || newDl.fileYear;
-        if (seasonNumberForYear && seasonYear &&
-            Number(dbRec.seasonYears?.[`s${seasonNumberForYear}`] || 0) !== Number(seasonYear)) {
-          metaSet[`seasonYears.s${seasonNumberForYear}`] = Number(seasonYear);
-        }
+            // Never merge a repack with its older main/original release. They remain
+            // separate download rows, and the display ranking puts repacks first.
+            if (!!ex.isRepack !== !!newDl.isRepack) continue;
 
-        if (matchedIdx >= 0) {
-          const matchedDownload = dbRec.downloads[matchedIdx] || {};
-          for (const field of ['source', 'container', 'bitDepth', 'audioChannels', 'codec', 'hdr', 'audio', 'filename', 'fileYear', 'isIMAX', 'aspectRatio', 'languageType', 'languageCount', 'releaseType', 'sourceDate']) {
-            if (!matchedDownload[field] && newDl[field]) {
-              metaSet[`downloads.${matchedIdx}.${field}`] = newDl[field];
+            // TIER 1 — Filename match: same .mkv/.mp4 name = definitely same file
+            const exFn  = (ex.filename  || '').trim().toLowerCase();
+            const newFn = filename.trim().toLowerCase();
+            if (exFn && newFn && exFn === newFn) {
+              matchedIdx = j; break;
+            }
+
+            const qualOk  = ex.quality === quality;
+            const exMB    = toMB(ex.size);
+            const bothKnown = newMB > 0 && exMB > 0;
+            const pct       = bothKnown ? Math.abs(newMB - exMB) / Math.max(newMB, exMB) : 1;
+            // Within 5%: definitely the same encode (was 3%, loosened further)
+            const sizeClose = bothKnown && pct < 0.05;
+            const exCodec   = (ex.codec || '').toLowerCase().trim();
+            const newCodec  = (codec    || '').toLowerCase().trim();
+            const codecOk   = !exCodec || !newCodec || exCodec === newCodec;
+
+            // TIER 2 — Quality + size + codec: same quality, size within 5%, same codec
+            if (qualOk && sizeClose && codecOk) {
+              matchedIdx = j;
+              if (language && language !== 'Multi' && (!ex.language || ex.language === 'Multi')) {
+                ex.language = language;
+              }
+              break;
+            }
+
+            // TIER 3 — Quality + language + both sizes unknown + filename prefix matches
+            // Requires 60%+ filename similarity so we don't collapse two different no-size rips
+            const langNorm    = (s) => (s||'').toLowerCase().replace(/\s+/g,'');
+            const langOk      = langNorm(ex.language) === langNorm(language);
+            const bothUnknown = !size && !ex.size;
+            const fnPrefixOk  = (() => {
+              if (!exFn || !newFn) return false;
+              const shorter = Math.min(exFn.length, newFn.length);
+              if (shorter < 6) return false;
+              // Count matching leading characters
+              let common = 0;
+              while (common < shorter && exFn[common] === newFn[common]) common++;
+              return common / shorter >= 0.6;
+            })();
+            if (qualOk && langOk && bothUnknown && fnPrefixOk) {
+              matchedIdx = j; break;
+            }
+
+            // TIER 4 — Quality + host + size bucket: same quality, same host, same size bracket
+            // "Same size bracket" = both sizes unknown OR sizes within 5%.
+            // This prevents 1080p GDFlix and 720p GDFlix from being collapsed.
+            // Also prevents two DIFFERENT 1080p GDFlix rips with different sizes from collapsing.
+            const exHostsInGroup = (ex.links || []).map(l => detectHost(l.url));
+            const hostMatch = qualOk && exHostsInGroup.includes(host);
+            const sizeBracketOk = bothKnown ? sizeClose : (!size && !ex.size);
+            if (hostMatch && sizeBracketOk) {
+              matchedIdx = j; break;
             }
           }
-          if (newDl.audioTracks.length >= 2 && (!Array.isArray(matchedDownload.audioTracks) || matchedDownload.audioTracks.length < 2)) {
-            metaSet[`downloads.${matchedIdx}.audioTracks`] = newDl.audioTracks;
+          const metaSet = {};
+          Object.assign(metaSet, buildTrustedMetadataUpdate(dbRec, Object.assign({}, verifiedTmdbMeta, { imdbId: (verifiedTmdbMeta && verifiedTmdbMeta.imdbId) || meta.imdbId || '' }), correctSeason || rep.season || null));
+          if (!dbRec.backdrop       && meta.backdrop)       metaSet.backdrop       = meta.backdrop;
+          if (!dbRec.releaseDate    && meta.releaseDate)    metaSet.releaseDate    = meta.releaseDate;
+          if (!dbRec.poster         && meta.poster)         metaSet.poster         = meta.poster;
+          if (!dbRec.posterFallback && meta.posterFallback) metaSet.posterFallback = meta.posterFallback;
+          if (!dbRec.tmdbId         && meta.tmdbId)         metaSet.tmdbId         = meta.tmdbId;
+          if (!dbRec.imdbId         && meta.imdbId)         metaSet.imdbId         = meta.imdbId;
+          if (!dbRec.rating         && meta.rating)         metaSet.rating         = meta.rating;
+          if (!dbRec.description    && meta.description)    metaSet.description    = meta.description;
+          if (!dbRec.originalLanguage && meta.originalLanguage) metaSet.originalLanguage = meta.originalLanguage;
+          if (meta.year && meta.releaseDate &&
+              (!dbRec.tmdbId || !meta.tmdbId || String(dbRec.tmdbId) === String(meta.tmdbId)) &&
+              Number(dbRec.year || 0) !== Number(meta.year)) metaSet.year = meta.year;
+          if (!dbRec.duration && (meta.duration || item.duration || rep.duration)) metaSet.duration = meta.duration || item.duration || rep.duration;
+          if (!dbRec.runtimeMinutes && (meta.runtimeMinutes || item.runtimeMinutes || rep.runtimeMinutes)) metaSet.runtimeMinutes = meta.runtimeMinutes || item.runtimeMinutes || rep.runtimeMinutes;
+          if (!dbRec.certification && (meta.certification || item.certification || rep.certification)) metaSet.certification = meta.certification || item.certification || rep.certification;
+          if (!dbRec.isIMAX && (meta.isIMAX || item.isIMAX)) metaSet.isIMAX = true;
+          if (!dbRec.aspectRatio && (meta.aspectRatio || item.aspectRatio || rep.aspectRatio)) metaSet.aspectRatio = meta.aspectRatio || item.aspectRatio || rep.aspectRatio;
+          if (!dbRec.languageType && (meta.languageType || item.languageType || rep.languageType)) metaSet.languageType = meta.languageType || item.languageType || rep.languageType;
+          if (!dbRec.totalSeasons && meta.totalSeasons) metaSet.totalSeasons = meta.totalSeasons;
+          if ((!dbRec.genre || !dbRec.genre.length) && meta.genre?.length) metaSet.genre = meta.genre;
+          if (dbRec.type !== finalType) metaSet.type = finalType;
+          if (rep.season && meta.seasonPoster && !dbRec.seasonPosters?.[`s${rep.season}`]) {
+            metaSet[`seasonPosters.s${rep.season}`] = meta.seasonPoster;
           }
-          if (dbRec.downloads[matchedIdx].language) {
+          const seasonNumberForYear = correctSeason || item.season || null;
+          const seasonYear = (seasonNumberForYear === rep.season && meta.seasonYear) || newDl.fileYear;
+          if (seasonNumberForYear && seasonYear &&
+              Number(dbRec.seasonYears?.[`s${seasonNumberForYear}`] || 0) !== Number(seasonYear)) {
+            metaSet[`seasonYears.s${seasonNumberForYear}`] = Number(seasonYear);
+          }
+
+          if (matchedIdx >= 0) {
+            const matchedDownload = dbRec.downloads[matchedIdx] || {};
+            for (const field of ['source', 'container', 'bitDepth', 'audioChannels', 'codec', 'hdr', 'audio', 'filename', 'fileYear', 'isIMAX', 'aspectRatio', 'languageType', 'languageCount', 'releaseType', 'sourceDate']) {
+              if (!matchedDownload[field] && newDl[field]) {
+                metaSet[`downloads.${matchedIdx}.${field}`] = newDl[field];
+              }
+            }
+            if (newDl.audioTracks.length >= 2 && (!Array.isArray(matchedDownload.audioTracks) || matchedDownload.audioTracks.length < 2)) {
+              metaSet[`downloads.${matchedIdx}.audioTracks`] = newDl.audioTracks;
+            }
+            if (dbRec.downloads[matchedIdx].language) {
               metaSet[`downloads.${matchedIdx}.language`] = dbRec.downloads[matchedIdx].language;
-          }
-          const existLinks = dbRec.downloads[matchedIdx]?.links || [];
-          // Skip: exact same URL already stored
-          if (existLinks.some(l => l.url === finalUrl)) { skipped++; continue; }
-          // Skip: same host already in this group AND sizes also match (true duplicate mirror).
-          // If sizes differ, the new link is a different rip from the same host — keep it.
-          const sameHostInGroup = existLinks.some(l => detectHost(l.url) === host);
-          const sizesMatchExisting = existLinks.some(l => {
-            const lMB = toMB(dbRec.downloads[matchedIdx]?.size);
-            return detectHost(l.url) === host && bothKnownCheck(newMB, lMB);
-          });
-          function bothKnownCheck(a, b) {
-            if (a <= 0 || b <= 0) return false;
-            return Math.abs(a - b) / Math.max(a, b) < 0.05;
-          }
-          if (sameHostInGroup && sizesMatchExisting) { skipped++; continue; }
-          // Cap: max 8 links per individual quality group
-          if (existLinks.length >= 8) { skipped++; continue; }
-          // Cap: max 30 total links per content
-          const totalLinksInContent = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
-          if (totalLinksInContent >= 30) { skipped++; continue; }
+            }
+            const existLinks = dbRec.downloads[matchedIdx]?.links || [];
+            // Skip: exact same URL already stored
+            if (existLinks.some(l => l.url === finalUrl)) { localSkipped++; continue; }
+            // Skip: same host already in this group AND sizes also match (true duplicate mirror).
+            // If sizes differ, the new link is a different rip from the same host — keep it.
+            const sameHostInGroup = existLinks.some(l => detectHost(l.url) === host);
+            const sizesMatchExisting = existLinks.some(l => {
+              const lMB = toMB(dbRec.downloads[matchedIdx]?.size);
+              return detectHost(l.url) === host && sizesWithinFivePercent(newMB, lMB);
+            });
+            if (sameHostInGroup && sizesMatchExisting) { localSkipped++; continue; }
+            // Cap: max 8 links per individual quality group
+            if (existLinks.length >= 8) { localSkipped++; continue; }
+            // Cap: max 30 total links per content
+            const totalLinksInContent = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
+            if (totalLinksInContent >= 30) { localSkipped++; continue; }
 
-          const op = { $addToSet: { [`downloads.${matchedIdx}.links`]: newDl.links[0] } };
-          if (Object.keys(metaSet).length) op.$set = metaSet;
-          const res = await Movie.findOneAndUpdate({ _id: dbRec._id, [`downloads.${matchedIdx}.links.url`]: { $ne: finalUrl } }, op, { new: true });
-          if (res) {
-            recomputeAggregates(res);
-            // ACTUALLY save the sorted downloads array + aggregates back to DB
-            existing = await Movie.findByIdAndUpdate(dbRec._id, {
-              $set: {
-                downloads: res.downloads,
-                formats: res.formats, quality: res.quality,
-                languages: res.languages, language: res.language, codecs: res.codecs, languageType: res.languageType,
-              }
-            }, { new: true });
-            _emitter(`[MERGED] ${dbRec.title} | ${quality} -> ${host}`);
-            updated++;
-          } else skipped++;
-        } else {
-          // New download group — cap at 30 total links per content
-          const totalLinksInContent2 = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
-          if (totalLinksInContent2 >= 30) { skipped++; continue; }
-          const op = { $push: { downloads: newDl } };
-          if (Object.keys(metaSet).length) op.$set = metaSet;
-          const res = await Movie.findByIdAndUpdate(dbRec._id, op, { new: true });
-          if (res) {
-            recomputeAggregates(res);
-            // ACTUALLY save the sorted downloads array + aggregates back to DB
-            existing = await Movie.findByIdAndUpdate(dbRec._id, {
-              $set: {
-                downloads: res.downloads,
-                formats: res.formats, quality: res.quality,
-                languages: res.languages, language: res.language, codecs: res.codecs, languageType: res.languageType,
-              }
-            }, { new: true });
-            _emitter(`[UPDATED] ${dbRec.title} | ${quality} -> ${host}`);
-            updated++;
+            applyFieldSet(dbRec, metaSet);
+            if (!Array.isArray(dbRec.downloads[matchedIdx].links)) dbRec.downloads[matchedIdx].links = [];
+            dbRec.downloads[matchedIdx].links.push(newDl.links[0]);
+            recomputeAggregates(dbRec);
+            workingDirty = true;
+            pendingLogs.push(`[MERGED] ${dbRec.title} | ${quality} -> ${host}`);
+            localUpdated++;
+          } else {
+            // New download group — cap at 30 total links per content
+            const totalLinksInContent2 = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
+            if (totalLinksInContent2 >= 30) { localSkipped++; continue; }
+            applyFieldSet(dbRec, metaSet);
+            dbRec.downloads.push(newDl);
+            recomputeAggregates(dbRec);
+            workingDirty = true;
+            pendingLogs.push(`[UPDATED] ${dbRec.title} | ${quality} -> ${host}`);
+            localUpdated++;
           }
+          continue;
         }
-        continue;
-      }
 
-      try {
         // Only languages actually present in our Telegram download records belong here.
         // Do not add TMDB/OMDb original_language: it may not be available in any download.
         const allLangsSet = [...new Set(
@@ -1104,22 +1299,100 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           downloads: [newDl],
         };
         recomputeAggregates(newMovieData);
-        const newDoc = await Movie.create(newMovieData);
-        added++; existing = newDoc;
-        _emitter(`[NEW] ${meta.title} (${meta.year || '?'}) | ${quality}${audio ? ' · '+audio : ''}${hdr ? ' · '+hdr : ''} -> ${host}`);
-      } catch (e) {
-        _emitter(`[ERR] DB error "${meta.title}": ${e.message}`);
-        skipped++;
+        workingDoc = newMovieData;
+        workingIsNew = true;
+        workingDirty = true;
+        existing = newMovieData;
+        localAdded++;
+        pendingLogs.push(`[NEW] ${meta.title} (${meta.year || '?'}) | ${quality}${audio ? ' · '+audio : ''}${hdr ? ' · '+hdr : ''} -> ${host}`);
       }
-    }
+
+      for (const [, misplacedDoc] of misplacedDirty) {
+        await Movie.findByIdAndUpdate(misplacedDoc._id, {
+          $set: {
+            downloads: misplacedDoc.downloads,
+            formats: misplacedDoc.formats,
+            quality: misplacedDoc.quality,
+            languages: misplacedDoc.languages,
+            language: misplacedDoc.language,
+            codecs: misplacedDoc.codecs,
+            languageType: misplacedDoc.languageType,
+          },
+        });
+        indexMovieDoc(misplacedDoc);
+      }
+
+      if (workingDoc && workingDirty) {
+        if (workingIsNew) {
+          try {
+            const created = await Movie.create(workingDoc);
+            const plainCreated = created && typeof created.toObject === 'function' ? created.toObject() : created;
+            indexMovieDoc(plainCreated);
+            added += localAdded;
+            updated += localUpdated;
+            skipped += localSkipped;
+            for (const msg of pendingLogs) _emitter(msg);
+          } catch (e) {
+            _emitter(`[ERR] DB error "${meta.title}": ${e.message}`);
+            skipped += localAdded + localUpdated + localSkipped;
+          }
+        } else {
+          try {
+            const setPayload = {
+              title: workingDoc.title,
+              tmdbId: workingDoc.tmdbId,
+              imdbId: workingDoc.imdbId,
+              type: workingDoc.type,
+              totalSeasons: workingDoc.totalSeasons,
+              originalLanguage: workingDoc.originalLanguage,
+              description: workingDoc.description,
+              poster: workingDoc.poster,
+              posterFallback: workingDoc.posterFallback,
+              backdrop: workingDoc.backdrop,
+              seasonPosters: workingDoc.seasonPosters,
+              seasonYears: workingDoc.seasonYears,
+              rating: workingDoc.rating,
+              year: workingDoc.year,
+              releaseDate: workingDoc.releaseDate,
+              genre: workingDoc.genre,
+              duration: workingDoc.duration,
+              runtimeMinutes: workingDoc.runtimeMinutes,
+              certification: workingDoc.certification,
+              isIMAX: workingDoc.isIMAX,
+              aspectRatio: workingDoc.aspectRatio,
+              languageType: workingDoc.languageType,
+              quality: workingDoc.quality,
+              language: workingDoc.language,
+              formats: workingDoc.formats,
+              codecs: workingDoc.codecs,
+              languages: workingDoc.languages,
+              downloads: workingDoc.downloads,
+            };
+            const saved = await Movie.findByIdAndUpdate(workingDoc._id, { $set: setPayload }, { new: true }).lean();
+            indexMovieDoc(saved || workingDoc);
+            added += localAdded;
+            updated += localUpdated;
+            skipped += localSkipped;
+            for (const msg of pendingLogs) _emitter(msg);
+          } catch (e) {
+            _emitter(`[ERR] DB error "${meta.title}": ${e.message}`);
+            skipped += localAdded + localUpdated + localSkipped;
+          }
+        }
+      } else {
+        skipped += localSkipped;
+        for (const msg of pendingLogs) _emitter(msg);
+      }
+    });
   }
 
+  const IMPORT_CONCURRENCY = Math.max(2, parseInt(process.env.IMPORT_CONCURRENCY || '10', 10) || 10);
   let gi = 0;
   const active2 = [];
   const batchDoneKeys = [];
   for (const entry of groupEntries) {
     if (isStopRequested()) { _emitter('\n[WARN] Import aborted by user stop request.'); break; }
-    if (active2.length >= 2) await Promise.race(active2);
+    if (active2.length >= IMPORT_CONCURRENCY) await Promise.race(active2);
     const p = processGroup(entry).finally(() => {
       active2.splice(active2.indexOf(p), 1);
       batchDoneKeys.push(entry[0]);
@@ -1129,7 +1402,6 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
     active2.push(p); gi++;
     // Emit [PROGRESS] every 25 groups so orchestrator UI can track
     if (gi % 25 === 0) _emitter(`[PROGRESS] ${gi}/${groupEntries.length}`);
-    await sleep(50);
   }
   await Promise.all(active2);
   saveCheckpoint(batchDoneKeys); // final checkpoint save
@@ -1150,7 +1422,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 // ─── Spawn child script — pipe output through _emitter for SSE streaming ──────
 function runScript(scriptPath, env = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn('node', [scriptPath], {
+    const child = spawn(process.execPath, [scriptPath], {
       cwd: ROOT,
       env: { ...process.env, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],  // pipe stdout+stderr → _emitter
@@ -1214,8 +1486,8 @@ async function main(opts = {}) {
     socketTimeoutMS:          60_000,
     heartbeatFrequencyMS:     10_000,
     family:                   4,
-    maxPoolSize:              5,
-    minPoolSize:              1,
+    maxPoolSize:              Math.max(12, (parseInt(process.env.IMPORT_CONCURRENCY || '10', 10) || 10) + 2),
+    minPoolSize:              2,
     retryWrites:              true,
   };
   let mongoConnected = false;

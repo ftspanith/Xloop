@@ -166,6 +166,18 @@ function clearProgress() {
   try { fs.unlinkSync(PROGRESS_FILE); } catch(_) {}
 }
 
+function isChannelInaccessibleError(err) {
+  const msg = (err && (err.message || err.errorMessage)) || '';
+  const code = (err && err.errorMessage) || '';
+  return (
+    msg.includes('CHANNEL_INVALID') || msg.includes('CHANNEL_PRIVATE') ||
+    msg.includes('USERNAME_INVALID') || msg.includes('input entity') ||
+    msg.includes('CHANNEL_PUBLIC_GROUP_NA') ||
+    code.includes('CHANNEL_INVALID') || code.includes('CHANNEL_PRIVATE') ||
+    code.includes('USERNAME_INVALID') || code.includes('CHANNEL_PUBLIC_GROUP_NA')
+  );
+}
+
 // ── Exponential backoff wrapper ───────────────────────────────
 async function withRetry(fn, maxRetries = 4) {
   let delay = 1000;
@@ -182,14 +194,7 @@ async function withRetry(fn, maxRetries = 4) {
         continue;
       }
       // Fatal: channel inaccessible — skip immediately, no retries
-      const isFatal = msg.includes('CHANNEL_INVALID') || msg.includes('CHANNEL_PRIVATE') ||
-        msg.includes('USERNAME_INVALID') || msg.includes('input entity') ||
-        (err.errorMessage && (
-          err.errorMessage.includes('CHANNEL_INVALID') ||
-          err.errorMessage.includes('CHANNEL_PRIVATE') ||
-          err.errorMessage.includes('USERNAME_INVALID')
-        ));
-      if (isFatal) throw err;
+      if (isChannelInaccessibleError(err)) throw err;
       if (attempt === maxRetries) throw err;
       logFn(`   [Retry ${attempt + 1}/${maxRetries}] ${msg.slice(0,80)} — retrying in ${delay/1000}s`);
       await sleep(delay);
@@ -343,6 +348,13 @@ function saveOutput(newMessages, modeLabel, existingMessages = []) {
 
 // ── MAIN ─────────────────────────────────────────────────────
 let client;
+let completedCleanly = false;
+process.on('beforeExit', () => {
+  if (!completedCleanly && !process.exitCode) {
+    logFn('[FATAL] Scraper event loop drained before completing all channels; refusing exit code 0.');
+    process.exitCode = 1;
+  }
+});
 (async () => {
  try {
   const apiId   = Number(TG_API_ID);
@@ -369,6 +381,8 @@ let client;
   logFn('Connecting to Telegram...');
   await withRetry(() => client.connect());
   logFn('Connected!\n');
+  // Warm entity cache so private channels resolve access_hash cleanly on bare StringSessions.
+  await client.getDialogs({ limit: 500 }).catch(() => {});
 
   // ── Mode setup ──────────────────────────────────────────
   let minDate = 0;
@@ -438,11 +452,19 @@ let client;
     const tasks = group.map((channelId) => async () => {
       globalIdx++;
       logFn(`\n[${globalIdx}/${totalChannels}] Channel: ${channelId}`);
-      const msgs = await scrapeChannel(client, channelId, { 
-        minId: minIdMap[channelId] || 0, 
-        minDate, maxDate, 
-      });
-      return { channelId, msgs };
+      try {
+        const msgs = await scrapeChannel(client, channelId, { 
+          minId: minIdMap[channelId] || 0, 
+          minDate, maxDate, 
+        });
+        return { channelId, msgs };
+      } catch (err) {
+        if (isChannelInaccessibleError(err)) {
+          logFn(`   [WARN] Skipping inaccessible channel ${channelId}: ${(err.message || '').split('\n')[0]}`);
+          return { channelId, msgs: [] };
+        }
+        throw err;
+      }
     });
 
     const results = await runInParallel(tasks, PARALLEL_LIMIT);
@@ -466,6 +488,7 @@ let client;
 
   // ── Final save ───────────────────────────────────────────
   const totalInFile = saveOutput(allNew, modeLabel, existingMessages);
+  completedCleanly = true;
   clearProgress(); // remove crash recovery file since we're done
 
   const mb = (fs.statSync(EXPORT_FILE).size / 1024 / 1024).toFixed(2);
