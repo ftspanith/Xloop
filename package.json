@@ -60,6 +60,10 @@
     "tg:session:acc1": "node scripts/create-telegram-session.js --account=1",
     "tg:verify": "node scripts/create-telegram-session.js --verify --account=1",
     "tg:verify:acc2": "node scripts/create-telegram-session.js --verify --account=2",
+    "tg:channels": "node scripts/manage-telegram-channels.js --account=1",
+    "tg:channels:acc2": "node scripts/manage-telegram-channels.js --account=2",
+    "tg:pick": "node scripts/manage-telegram-channels.js --account=1 --pick",
+    "tg:pick:acc2": "node scripts/manage-telegram-channels.js --account=2 --pick",
 
     "share": "node share.js",
     "disable-sharing": "node scripts/disable-sharing.js",

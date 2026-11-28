@@ -42,14 +42,10 @@ const INTER_BATCH_DELAY  = 300;   // ms between batches in same channel
 const INTER_CHAN_DELAY   = 1500;  // ms between parallel groups
 const AUTOSAVE_EVERY     = 5;     // save to disk every N channels
 
-// Keep the CLI primary-account defaults aligned with /api/scrape/channels.
-const ALL_CHANNEL_IDS = [
-  2121685058, 1460307412, 3854487392, 3649684713,
-  2676653332, 4234578006, 3619204173, 2785355990,
-  3374719986, 2271910467, 3927502894, 3354192797,
-  3579217190, 3952255152, 2640824484, 4355201143,
-  2252012526, 4372491493, 3881216988, 4430701213
-];
+const {
+  DEFAULT_ACC1_CHANNELS: ALL_CHANNEL_IDS,
+  parseChannelIdList,
+} = require('./utils/telegramChannels');
 
 // ── Download relevance indicators ────────────────────────────
 const DOWNLOAD_PATTERNS = [
@@ -96,17 +92,21 @@ const TG_SESSION  = PROFILE === 2 ? process.env.TG_SESSION_2  : process.env.TG_S
 
 
 
-// Each account can have its own channel list (TG_CHANNELS_2=id1,id2,...)
-// If not set, falls back to the built-in ALL_CHANNEL_IDS
+// Each account can have its own channel list (TG_CHANNELS_1 / TG_CHANNELS_2=id1,id2,...)
+// Accepts raw IDs, -100... Bot API IDs, or https://t.me/c/<id>/<msg> links.
 const ACCOUNT_CHANNELS_ENV = PROFILE === 2 ? process.env.TG_CHANNELS_2 : process.env.TG_CHANNELS_1;
 if (PROFILE === 2 && !ACCOUNT_CHANNELS_ENV) throw new Error('TG_CHANNELS_2 is required for account 2; refusing to scrape the primary account channel list by mistake.');
-const ACCOUNT_CHANNEL_IDS = ACCOUNT_CHANNELS_ENV
-  ? ACCOUNT_CHANNELS_ENV.split(',').map(v => Number(v.trim()))
-  : ALL_CHANNEL_IDS;
-if (!ACCOUNT_CHANNEL_IDS.length || ACCOUNT_CHANNEL_IDS.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new Error('Invalid Telegram channel ID list in environment.');
+const envChannelsParsed = ACCOUNT_CHANNELS_ENV
+  ? parseChannelIdList(ACCOUNT_CHANNELS_ENV)
+  : { ids: ALL_CHANNEL_IDS, invalid: [] };
+if (!envChannelsParsed.ids.length || envChannelsParsed.invalid.length) throw new Error('Invalid Telegram channel ID list in environment.');
+const ACCOUNT_CHANNEL_IDS = envChannelsParsed.ids;
 const RAW_CHANNELS = args.channels || 'all';
-const TARGET_CHANNELS = [...new Set(RAW_CHANNELS === 'all' ? [...ACCOUNT_CHANNEL_IDS] : RAW_CHANNELS.split(',').map(v => Number(v.trim())))];
-if (!TARGET_CHANNELS.length || TARGET_CHANNELS.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new Error('No valid channels selected.')
+const cliChannelsParsed = RAW_CHANNELS === 'all'
+  ? { ids: [...ACCOUNT_CHANNEL_IDS], invalid: [] }
+  : parseChannelIdList(RAW_CHANNELS);
+if (!cliChannelsParsed.ids.length || cliChannelsParsed.invalid.length) throw new Error('No valid channels selected.');
+const TARGET_CHANNELS = cliChannelsParsed.ids;
 
 let logFn = (msg) => process.stdout.write(msg + '\n');
 

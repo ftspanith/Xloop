@@ -270,25 +270,12 @@ router.post('/mark-sync', auth, async (req, res) => {
 
 // ── GET /api/scrape/channels — return channel list (auth required) ────────
 router.get('/channels', auth, (req, res) => {
+  const { resolveAccountChannelList } = require('../utils/telegramChannels');
+  const acc1 = resolveAccountChannelList(1, process.env);
+  const acc2 = resolveAccountChannelList(2, process.env, { fallbackAcc2ToDefaults: true });
   res.json({
-    // Account 1 channels
-    channels: [
-      2121685058, 1460307412, 3854487392, 3649684713,
-      2676653332, 4234578006, 3619204173, 2785355990,
-      3374719986, 2271910467, 3927502894, 3354192797,
-      3579217190, 3952255152, 2640824484, 4355201143,
-      2252012526, 4372491493, 3881216988, 4430701213,
-    ],
-    // Account 2 channels — rare/high-quality content (25 channels)
-    channels2: [
-      3891693982, 3967038425, 4338151063, 3756853704,
-      2527964888, 3726186044, 3343698175, 3969393145,
-      3082945471, 3059521452, 3055056854, 2271910467,
-      2450674815, 3525397380, 1938120386, 2315546515,
-      2534024342, 2178445230, 3902323266, 3221104139,
-      3834971910, 3426472755, 1688511757, 3943432706,
-      3167107720,
-    ],
+    channels: acc1.ids,
+    channels2: acc2.ids,
   });
 });
 
