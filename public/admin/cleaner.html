@@ -7,280 +7,30 @@
   <link rel="stylesheet" href="/css/style.css">
   <style>
     @keyframes fadeUpIn {
-      from { opacity: 0; transform: translateY(20px); }
+      from { opacity: 0; transform: translateY(18px); }
       to   { opacity: 1; transform: translateY(0); }
     }
     @keyframes fadeIn {
       from { opacity: 0; }
       to   { opacity: 1; }
     }
-    @keyframes pulse-copied {
-      0%   { background: rgba(34,197,94,0.25); }
-      100% { background: transparent; }
-    }
 
-    .page-header { animation: fadeUpIn 0.4s cubic-bezier(0.2,0.8,0.2,1) both; }
-
-    /* ── Info banner ── */
+    .page-header { animation: fadeUpIn 0.4s cubic-bezier(0.2,0.8,0.2,1) both; margin-bottom: 22px; }
     .info-banner {
       background: linear-gradient(135deg, rgba(59,130,246,0.08), rgba(29,78,216,0.05));
-      border: 1px solid rgba(59,130,246,0.2);
+      border: 1px solid rgba(59,130,246,0.22);
       border-radius: 12px;
-      padding: 14px 18px;
-      margin-bottom: 28px;
+      padding: 13px 16px;
+      margin-bottom: 22px;
       display: flex;
       align-items: center;
       gap: 12px;
       font-size: 0.84rem;
-      color: rgba(255,255,255,0.7);
-      animation: fadeUpIn 0.45s cubic-bezier(0.2,0.8,0.2,1) 0.05s both;
+      color: rgba(255,255,255,0.75);
     }
     .info-banner svg { flex-shrink: 0; color: #60a5fa; }
 
-    /* ── Input card ── */
-    .input-card {
-      background: var(--bg2, #1c1c1c);
-      border: 1px solid var(--border, rgba(255,255,255,0.08));
-      border-radius: 16px;
-      padding: 24px;
-      margin-bottom: 20px;
-      animation: fadeUpIn 0.5s cubic-bezier(0.2,0.8,0.2,1) 0.08s both;
-    }
-
-    .section-label {
-      font-size: 0.7rem;
-      font-weight: 700;
-      color: var(--text2, rgba(255,255,255,0.4));
-      text-transform: uppercase;
-      letter-spacing: 0.12em;
-      margin-bottom: 10px;
-    }
-
-    /* ── Entry block ── */
-    .entry-block {
-      background: rgba(255,255,255,0.03);
-      border: 1px solid rgba(255,255,255,0.07);
-      border-radius: 12px;
-      padding: 16px;
-      margin-bottom: 14px;
-      position: relative;
-    }
-    .entry-block:last-child { margin-bottom: 0; }
-    .entry-block .remove-btn {
-      position: absolute;
-      top: 10px; right: 12px;
-      background: none; border: none;
-      color: rgba(255,255,255,0.3);
-      cursor: pointer;
-      font-size: 1.1rem;
-      line-height: 1;
-      padding: 2px 6px;
-      border-radius: 6px;
-      transition: color 0.15s, background 0.15s;
-    }
-    .entry-block .remove-btn:hover { color: #ef4444; background: rgba(239,68,68,0.1); }
-
-    .field-row { display: flex; gap: 10px; margin-bottom: 10px; }
-    .field-row:last-child { margin-bottom: 0; }
-
-    textarea, input[type="text"] {
-      width: 100%;
-      background: var(--bg3, #111);
-      border: 1px solid var(--border, rgba(255,255,255,0.1));
-      border-radius: 9px;
-      color: #fff;
-      padding: 10px 13px;
-      font-size: 0.84rem;
-      font-family: 'SF Mono', 'Fira Code', monospace;
-      resize: vertical;
-      transition: border-color 0.2s;
-      box-sizing: border-box;
-    }
-    textarea:focus, input[type="text"]:focus {
-      outline: none;
-      border-color: var(--primary, #e50914);
-      box-shadow: 0 0 0 3px rgba(229,9,20,0.12);
-    }
-    textarea { min-height: 60px; }
-
-    .field-label {
-      font-size: 0.72rem;
-      color: rgba(255,255,255,0.4);
-      margin-bottom: 5px;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-    }
-
-    /* ── Buttons ── */
-    .btn-add-entry {
-      background: rgba(255,255,255,0.05);
-      border: 1.5px dashed rgba(255,255,255,0.15);
-      border-radius: 11px;
-      color: rgba(255,255,255,0.5);
-      font-size: 0.84rem;
-      font-weight: 600;
-      padding: 11px 20px;
-      width: 100%;
-      cursor: pointer;
-      margin-top: 14px;
-      transition: border-color 0.2s, color 0.2s, background 0.2s;
-      display: flex; align-items: center; justify-content: center; gap: 8px;
-    }
-    .btn-add-entry:hover {
-      border-color: rgba(229,9,20,0.4);
-      color: rgba(229,9,20,0.8);
-      background: rgba(229,9,20,0.05);
-    }
-
-    .btn-clean {
-      background: var(--primary, #e50914);
-      color: #fff;
-      border: none;
-      border-radius: 11px;
-      font-size: 0.95rem;
-      font-weight: 700;
-      padding: 14px 32px;
-      cursor: pointer;
-      width: 100%;
-      margin-top: 20px;
-      transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
-      letter-spacing: 0.03em;
-    }
-    .btn-clean:hover:not(:disabled) {
-      background: #c8000f;
-      transform: translateY(-1px);
-      box-shadow: 0 6px 20px rgba(229,9,20,0.35);
-    }
-    .btn-clean:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    /* ── Output cards ── */
-    .output-section {
-      display: none;
-      animation: fadeIn 0.3s ease both;
-      margin-top: 24px;
-    }
-    .output-section.visible { display: block; }
-
-    .output-card {
-      background: var(--bg2, #1c1c1c);
-      border: 1px solid var(--border, rgba(255,255,255,0.08));
-      border-radius: 16px;
-      overflow: hidden;
-      margin-bottom: 16px;
-    }
-    .output-card-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 20px;
-      border-bottom: 1px solid rgba(255,255,255,0.06);
-      background: rgba(255,255,255,0.02);
-    }
-    .output-card-title {
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: rgba(255,255,255,0.7);
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .output-card-title svg { color: var(--primary, #e50914); }
-
-    .btn-copy {
-      background: rgba(255,255,255,0.07);
-      border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 8px;
-      color: rgba(255,255,255,0.65);
-      font-size: 0.75rem;
-      font-weight: 700;
-      padding: 6px 14px;
-      cursor: pointer;
-      transition: all 0.15s;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      letter-spacing: 0.04em;
-    }
-    .btn-copy:hover { background: rgba(255,255,255,0.12); color: #fff; }
-    .btn-copy.copied {
-      background: rgba(34,197,94,0.15);
-      border-color: rgba(34,197,94,0.3);
-      color: #4ade80;
-    }
-
-    pre.output-pre {
-      margin: 0;
-      padding: 18px 20px;
-      font-size: 0.8rem;
-      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-      white-space: pre-wrap;
-      word-break: break-word;
-      color: rgba(255,255,255,0.85);
-      line-height: 1.65;
-      max-height: 460px;
-      overflow-y: auto;
-    }
-    pre.output-pre.json-pre { color: #93c5fd; }
-
-    /* JSON syntax colouring */
-    .json-key   { color: #60a5fa; }
-    .json-str   { color: #86efac; }
-    .json-num   { color: #fda4af; }
-    .json-bool  { color: #fbbf24; }
-    .json-null  { color: rgba(255,255,255,0.4); }
-
-    /* ── Error state ── */
-    .error-banner {
-      background: rgba(239,68,68,0.1);
-      border: 1px solid rgba(239,68,68,0.3);
-      border-radius: 11px;
-      padding: 13px 16px;
-      color: #fca5a5;
-      font-size: 0.84rem;
-      margin-top: 16px;
-      display: none;
-    }
-    .error-banner.visible { display: block; }
-
-    /* ── Loading spinner ── */
-    .spinner {
-      display: inline-block;
-      width: 16px; height: 16px;
-      border: 2px solid rgba(255,255,255,0.3);
-      border-top-color: #fff;
-      border-radius: 50%;
-      animation: spin 0.6s linear infinite;
-      vertical-align: middle;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    /* ── Paste helper ── */
-    .paste-hint {
-      font-size: 0.72rem;
-      color: rgba(255,255,255,0.3);
-      margin-top: 5px;
-    }
-
-    /* ── Entry count badge ── */
-    .entry-count-badge {
-      background: rgba(229,9,20,0.15);
-      color: var(--primary, #e50914);
-      border: 1px solid rgba(229,9,20,0.3);
-      border-radius: 20px;
-      font-size: 0.65rem;
-      font-weight: 800;
-      padding: 2px 8px;
-      letter-spacing: 0.06em;
-    }
-
-    /* ── Paste mode ── */
-    .mode-tabs {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 20px;
-    }
+    .mode-tabs { display: flex; gap: 8px; margin-bottom: 18px; }
     .mode-tab {
       flex: 1;
       background: rgba(255,255,255,0.04);
@@ -288,52 +38,257 @@
       border-radius: 10px;
       padding: 10px 14px;
       text-align: center;
-      font-size: 0.8rem;
+      font-size: 0.82rem;
       font-weight: 700;
-      color: rgba(255,255,255,0.4);
+      color: rgba(255,255,255,0.45);
       cursor: pointer;
       transition: all 0.2s;
       user-select: none;
     }
     .mode-tab.active {
       border-color: var(--primary, #e50914);
-      background: rgba(229,9,20,0.08);
-      color: rgba(255,255,255,0.85);
+      background: rgba(229,9,20,0.09);
+      color: #fff;
     }
-
     .mode-panel { display: none; }
     .mode-panel.active { display: block; }
 
-    /* ── Bulk paste area ── */
-    .bulk-paste-area {
+    .cleaner-card {
+      background: var(--bg2, #18181f);
+      border: 1px solid var(--border, rgba(255,255,255,0.08));
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .section-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text2, rgba(255,255,255,0.45));
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 10px;
+    }
+
+    .cleaner-textarea, .cleaner-input {
+      width: 100%;
+      background: var(--bg3, #0d0d14);
+      border: 1px solid var(--border, rgba(255,255,255,0.1));
+      border-radius: 9px;
+      color: #fff;
+      padding: 11px 13px;
+      font-size: 0.84rem;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      resize: vertical;
+      box-sizing: border-box;
+    }
+    .cleaner-textarea:focus, .cleaner-input:focus {
+      outline: none;
+      border-color: var(--primary, #e50914);
+      box-shadow: 0 0 0 3px rgba(229,9,20,0.12);
+    }
+
+    .entry-block {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 12px;
+      padding: 15px;
+      margin-bottom: 12px;
       position: relative;
     }
-    .bulk-paste-area textarea {
-      min-height: 180px;
-      font-size: 0.8rem;
+    .entry-block .remove-btn {
+      position: absolute; top: 10px; right: 12px;
+      background: none; border: none; color: rgba(255,255,255,0.35);
+      cursor: pointer; font-size: 1rem; padding: 2px 7px; border-radius: 6px;
     }
-    .bulk-parse-hint {
-      font-size: 0.72rem;
-      color: rgba(255,255,255,0.3);
-      margin-top: 7px;
+    .entry-block .remove-btn:hover { color: #ef4444; background: rgba(239,68,68,0.1); }
+    .field-label { font-size: 0.72rem; color: rgba(255,255,255,0.45); margin-bottom: 5px; font-weight: 600; }
+
+    .toolbar-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; margin-top: 12px;
+    }
+    .toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .btn-ghost {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 9px;
+      color: rgba(255,255,255,0.85);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 9px 14px;
+      cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.15s;
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,0.11); border-color: rgba(255,255,255,0.25); }
+    .btn-clean {
+      background: var(--primary, #e50914);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      padding: 12px 24px;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.15s;
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    .btn-clean:hover:not(:disabled) { background: #c8000f; transform: translateY(-1px); }
+    .btn-clean:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-add-entry {
+      background: rgba(255,255,255,0.04);
+      border: 1.5px dashed rgba(255,255,255,0.16);
+      border-radius: 10px;
+      color: rgba(255,255,255,0.65);
+      font-size: 0.82rem; font-weight: 600;
+      padding: 10px 18px; width: 100%; cursor: pointer; margin-top: 10px;
+    }
+    .btn-add-entry:hover { border-color: rgba(229,9,20,0.45); color: #fff; }
+
+    .output-section { display: none; animation: fadeIn 0.25s ease both; margin-top: 22px; }
+    .output-section.visible { display: block; }
+
+    .meta-summary {
+      display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      margin-bottom: 14px;
+    }
+    .meta-pill {
+      padding: 4px 11px; border-radius: 99px; font-size: 0.74rem; font-weight: 700;
+      background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.28); color: #93c5fd;
+    }
+    .meta-pill.green {
+      background: rgba(34,197,94,0.12); border-color: rgba(34,197,94,0.3); color: #4ade80;
+    }
+
+    .output-card {
+      background: var(--bg2, #18181f);
+      border: 1px solid var(--border, rgba(255,255,255,0.08));
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    .output-card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 18px;
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+      background: rgba(255,255,255,0.02);
+      gap: 10px; flex-wrap: wrap;
+    }
+    .output-card-title {
+      font-size: 0.78rem; font-weight: 700; color: rgba(255,255,255,0.8);
+      text-transform: uppercase; letter-spacing: 0.08em;
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    .btn-copy {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 7px;
+      color: rgba(255,255,255,0.85);
+      font-size: 0.73rem;
+      font-weight: 700;
+      padding: 5px 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-copy:hover { background: rgba(255,255,255,0.14); color: #fff; }
+    .btn-copy.copied { background: rgba(34,197,94,0.18); border-color: rgba(34,197,94,0.35); color: #4ade80; }
+
+    .fn-individual-list {
+      padding: 10px 16px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      display: flex; flex-direction: column; gap: 6px;
+      background: rgba(0,0,0,0.18);
+    }
+    .fn-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 7px 10px; border-radius: 8px;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+    }
+    .fn-row code { flex: 1; font-size: 0.76rem; color: #e2e8f0; word-break: break-word; }
+
+    pre.output-pre {
+      margin: 0;
+      padding: 16px 18px;
+      font-size: 0.8rem;
+      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: rgba(255,255,255,0.9);
       line-height: 1.6;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    pre.output-pre.json-pre { color: #93c5fd; }
+    .json-key  { color: #60a5fa; }
+    .json-str  { color: #86efac; }
+    .json-num  { color: #fda4af; }
+    .json-bool { color: #fbbf24; }
+    .json-null { color: rgba(255,255,255,0.45); }
+
+    .connect-bar {
+      background: linear-gradient(135deg, rgba(16,185,129,0.09), rgba(59,130,246,0.08));
+      border: 1px solid rgba(16,185,129,0.28);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .connect-actions {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;
+    }
+    .btn-publish {
+      background: #10b981; color: #04130d; border: none; border-radius: 9px;
+      font-size: 0.82rem; font-weight: 800; padding: 9px 16px; cursor: pointer;
+    }
+    .btn-publish:hover:not(:disabled) { background: #34d399; }
+    .btn-publish:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .error-banner {
+      background: rgba(239,68,68,0.1);
+      border: 1px solid rgba(239,68,68,0.3);
+      border-radius: 10px;
+      padding: 12px 15px;
+      color: #fca5a5;
+      font-size: 0.83rem;
+      margin-top: 14px;
+      display: none;
+    }
+    .error-banner.visible { display: block; }
+    .publish-status {
+      margin-top: 10px; font-size: 0.82rem; line-height: 1.5; white-space: pre-wrap;
     }
   </style>
 </head>
 <body>
-  <div id="app">
-    <!-- Nav injected by layout -->
-    <div class="page-header" style="margin-bottom:28px;">
-      <div style="display:flex;align-items:center;gap:14px;">
-        <div style="width:42px;height:42px;border-radius:12px;background:rgba(229,9,20,0.12);display:flex;align-items:center;justify-content:center;">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e50914" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
-          </svg>
-        </div>
-        <div>
-          <h1 style="font-size:1.35rem;font-weight:800;margin:0 0 2px;">Filename Cleaner</h1>
-          <p style="font-size:0.8rem;color:rgba(255,255,255,0.4);margin:0;">XLOOP JSON Generator · 100% accurate output</p>
-        </div>
+<div class="admin-layout">
+  <aside class="admin-sidebar" id="adminSidebar">
+    <div class="admin-logo">
+      XLOOP Admin
+      <button class="sidebar-close-btn" onclick="closeMobileSidebar()" aria-label="Close menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button>
+    </div>
+    <nav class="admin-nav">
+      <a href="/admin/dashboard.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Dashboard</span></a>
+      <a href="/admin/add-movie.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>+ Add Movie</span></a>
+      <a href="/admin/add-series.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4V2m8 2V2M8 20v2m8-2v2M3 9h18"/></svg><span>+ Add Series</span></a>
+      <a href="/admin/add-manual.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>Smart Add</span></a>
+      <a href="/admin/cleaner.html" class="active"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.3L18 9.2l-4.1 1.9L12 15.4l-1.9-4.3L6 9.2l4.1-1.9z"/></svg><span>Filename Cleaner</span></a>
+      <a href="/admin/bulk-import.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><span>Bulk Import</span></a>
+      <a href="/admin/manager.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg><span>Content Manager</span></a>
+      <a href="/admin/fix-posters.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span>Fix Posters</span></a>
+      <a href="/admin/collection.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></svg><span>Collection Master</span></a>
+      <a href="/admin/scraper.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="m8 9 3 3-3 3m5 0h3"/></svg><span>Scraper</span></a>
+      <a href="/" target="_blank" style="margin-top:auto;border-top:1px solid var(--border);border-radius:0;padding-top:16px;"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>View Site ↗</span></a>
+      <a href="#" onclick="logout()" style="color:var(--red);"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M21 3v18"/></svg><span>Logout</span></a>
+    </nav>
+  </aside>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeMobileSidebar()" aria-hidden="true"></div>
+
+  <main class="admin-content">
+    <div style="display:flex;align-items:center;gap:12px;" class="page-header">
+      <button class="mobile-menu-btn" onclick="openMobileSidebar()" aria-label="Open menu"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <div>
+        <h1 class="admin-page-title" style="margin:0 0 3px;">Filename Cleaner &amp; XLOOP JSON Generator</h1>
+        <p style="font-size:0.82rem;color:rgba(255,255,255,0.48);margin:0;">Auto-paste raw releases → 100% accurate clean filenames + XLOOP JSON → direct Auto-Import or Portal fill</p>
       </div>
     </div>
 
@@ -341,367 +296,340 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
       </svg>
-      Paste raw movie filenames + download URLs. The cleaner strips release-group noise, reconstructs a clean filename, and generates XLOOP-ready JSON — ready to paste into the Admin Portal.
+      <span>Paste any Telegram post or raw filename list below — Auto-Paste cleans release-group clutter, keeps all video/audio/HDR/bitrate/subtitle specs without inventing metadata, builds XLOOP JSON, and connects straight to Quick Paste &amp; Add Movie/Series.</span>
     </div>
 
-    <!-- Mode tabs -->
     <div class="mode-tabs">
-      <div class="mode-tab active" data-tab="structured" onclick="switchTab('structured')">
-        <div>⚙ Structured</div>
-        <div style="font-size:0.68rem;font-weight:400;opacity:0.6;margin-top:2px;">One entry per card</div>
-      </div>
-      <div class="mode-tab" data-tab="bulk" onclick="switchTab('bulk')">
-        <div>⚡ Bulk Paste</div>
-        <div style="font-size:0.68rem;font-weight:400;opacity:0.6;margin-top:2px;">Paste message block</div>
+      <div class="mode-tab active" data-tab="bulk" onclick="switchTab('bulk')">⚡ Auto-Paste / Message Block</div>
+      <div class="mode-tab" data-tab="structured" onclick="switchTab('structured')">⚙ Structured Cards</div>
+    </div>
+
+    <!-- ── AUTO-PASTE / BULK MODE ── -->
+    <div class="mode-panel active" id="panel-bulk">
+      <div class="cleaner-card">
+        <div class="section-label">Paste Movie / Series Filenames, Sizes &amp; Download URLs</div>
+        <textarea id="bulk-input" class="cleaner-textarea" rows="8" placeholder="Paste full Telegram message or filenames + URLs here...&#10;&#10;Example:&#10;For Love of the Game (1999) 1080p JHS WEB-DL 8bit x264 [English (DDP 5.1 ~ 192Kbps)] ESub.mkv - [3.6 GB]&#10;https://gdflix.dev/file/uVmxUsprFNbvlrk"></textarea>
+        <div class="toolbar-row">
+          <div class="toolbar-left">
+            <button type="button" class="btn-ghost" onclick="clipboardAutoPaste()">📋 Auto-Paste Clipboard</button>
+            <button type="button" class="btn-ghost" onclick="clearAll()">Clear</button>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.78rem;color:rgba(255,255,255,0.7);cursor:pointer;margin:0;">
+              <input type="checkbox" id="autoCleanOnPaste" checked style="width:15px;height:15px;margin:0;">
+              Auto-clean on paste
+            </label>
+          </div>
+          <button type="button" class="btn-clean" id="btn-clean-bulk" onclick="runCleaner('bulk')">
+            <span id="btn-clean-label-bulk">✦ Clean &amp; Generate JSON</span>
+          </button>
+        </div>
       </div>
     </div>
 
     <!-- ── STRUCTURED MODE ── -->
-    <div class="mode-panel active" id="panel-structured">
-      <div class="input-card">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+    <div class="mode-panel" id="panel-structured">
+      <div class="cleaner-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
           <div class="section-label" style="margin:0;">File Entries</div>
-          <span class="entry-count-badge" id="entry-count">1 entry</span>
+          <span id="entry-count" class="meta-pill">1 entry</span>
         </div>
-
         <div id="entries-container"></div>
-
-        <button class="btn-add-entry" onclick="addEntry()">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Add Another File
-        </button>
-      </div>
-
-      <button class="btn-clean" id="btn-clean-structured" onclick="runCleaner('structured')">
-        <span id="btn-clean-label-structured">✦ Clean &amp; Generate JSON</span>
-      </button>
-    </div>
-
-    <!-- ── BULK PASTE MODE ── -->
-    <div class="mode-panel" id="panel-bulk">
-      <div class="input-card">
-        <div class="section-label">Paste Raw Message Block</div>
-        <div class="bulk-paste-area">
-          <textarea id="bulk-input" placeholder="Paste the full Telegram message here — filenames, sizes, and URLs all together.&#10;&#10;Example:&#10;For Love of the Game (1999) 1080p WEB-DL x264 [English DDP 5.1] ESub.mkv - [3.6 GB]&#10;https://gdflix.dev/file/abc123&#10;&#10;For Love of the Game (1999) 720p WEB-DL HEVC ESub.mkv - [1.2 GB]&#10;https://hubcloud.one/file/xyz456" style="min-height:200px;"></textarea>
-        </div>
-        <div class="bulk-parse-hint">
-          Each filename+URL pair is auto-detected. Sizes can be on the filename line or standalone.
-          Multiple URL lines after one filename are grouped as links for that file.
+        <button type="button" class="btn-add-entry" onclick="addEntry()">+ Add Another File Version</button>
+        <div style="margin-top:16px;text-align:right;">
+          <button type="button" class="btn-clean" id="btn-clean-structured" onclick="runCleaner('structured')">
+            <span id="btn-clean-label-structured">✦ Clean &amp; Generate JSON</span>
+          </button>
         </div>
       </div>
-      <button class="btn-clean" id="btn-clean-bulk" onclick="runCleaner('bulk')">
-        <span id="btn-clean-label-bulk">✦ Clean &amp; Generate JSON</span>
-      </button>
     </div>
 
-    <!-- ── Error ── -->
     <div class="error-banner" id="error-banner"></div>
 
-    <!-- ── Output ── -->
+    <!-- ── OUTPUTS ── -->
     <div class="output-section" id="output-section">
+      <div class="meta-summary" id="meta-summary"></div>
 
-      <!-- Cleaned filenames -->
+      <!-- Cleaned File Titles -->
       <div class="output-card">
         <div class="output-card-header">
-          <div class="output-card-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>
-            </svg>
-            Cleaned Filenames
+          <div class="output-card-title">Cleaned File Titles</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-copy" onclick="copySection('filenames', this)">Copy All Filenames</button>
+            <button type="button" class="btn-copy" onclick="copySection('both', this)">Copy Full Output</button>
           </div>
-          <button class="btn-copy" id="copy-filenames-btn" onclick="copyOutput('filenames')">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-            </svg>
-            COPY
-          </button>
         </div>
         <pre class="output-pre" id="output-filenames"></pre>
+        <div class="fn-individual-list" id="fn-individual-list"></div>
       </div>
 
-      <!-- JSON output -->
+      <!-- JSON -->
       <div class="output-card">
         <div class="output-card-header">
-          <div class="output-card-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
-            </svg>
-            XLOOP JSON
-          </div>
-          <button class="btn-copy" id="copy-json-btn" onclick="copyOutput('json')">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-            </svg>
-            COPY
-          </button>
+          <div class="output-card-title">JSON</div>
+          <button type="button" class="btn-copy" onclick="copySection('json', this)">Copy JSON</button>
         </div>
         <pre class="output-pre json-pre" id="output-json"></pre>
       </div>
 
-    </div><!-- /output-section -->
-  </div><!-- /app -->
+      <!-- Connect / Auto-Paste Integration -->
+      <div class="connect-bar">
+        <div class="section-label" style="margin:0 0 4px;color:#4ade80;">Connect to Auto-Paste &amp; XLOOP Admin Portal</div>
+        <div style="font-size:0.8rem;color:rgba(255,255,255,0.68);">Publish immediately with TMDB metadata or send the cleaned filenames &amp; XLOOP JSON straight to any Add/Manager form.</div>
+        <div class="connect-actions">
+          <button type="button" class="btn-publish" id="btn-publish-direct" onclick="publishDirectly()">⚡ Auto-Import &amp; Publish to Site</button>
+          <button type="button" class="btn-ghost" onclick="sendToTarget('/admin/add-movie.html?from=cleaner')">🎬 Send to Add Movie</button>
+          <button type="button" class="btn-ghost" onclick="sendToTarget('/admin/add-series.html?from=cleaner')">📺 Send to Add Series</button>
+          <button type="button" class="btn-ghost" onclick="sendToTarget('/admin/manager.html?from=cleaner')">🗂 Send to Content Manager</button>
+          <button type="button" class="btn-ghost" onclick="sendToTarget('/admin/add-manual.html?from=cleaner')">✎ Send to Smart Add</button>
+        </div>
+        <div id="publish-status" class="publish-status"></div>
+      </div>
+    </div>
+  </main>
+</div>
 
-  <script>
-    // ── State ──────────────────────────────────────────────────────────────────
-    let entryId = 0;
-    let _rawFilenames = [];
-    let _rawJson      = '';
+<div class="toast" id="toast">Message</div>
+<script src="/js/admin.js"></script>
+<script src="/js/cleaner-autopaste.js"></script>
+<script>
+  let entryId = 0;
+  let lastResult = null;
+  let lastRawText = '';
 
-    // ── Init ───────────────────────────────────────────────────────────────────
-    document.addEventListener('DOMContentLoaded', () => {
-      addEntry(); // start with one blank entry
-      injectNav();
+  document.addEventListener('DOMContentLoaded', async () => {
+    await checkAuth();
+    addEntry();
+
+    const bulkInput = document.getElementById('bulk-input');
+    bulkInput.addEventListener('paste', () => {
+      if (!document.getElementById('autoCleanOnPaste').checked) return;
+      setTimeout(() => runCleaner('bulk'), 30);
     });
+  });
 
-    // ── Nav injection (consistent with other admin pages) ─────────────────────
-    function injectNav() {
-      const navItems = [
-        { label: 'Dashboard',   href: '/admin/dashboard.html',   icon: '⊞' },
-        { label: 'Manager',     href: '/admin/manager.html',     icon: '🗂' },
-        { label: 'Scraper',     href: '/admin/scraper.html',     icon: '📡' },
-        { label: 'Orchestrator',href: '/admin/orchestrator.html',icon: '⚙' },
-        { label: 'Cleaner',     href: '/admin/cleaner.html',     icon: '✦', active: true },
-      ];
-      const nav = document.createElement('nav');
-      nav.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:28px;';
-      navItems.forEach(item => {
-        const a = document.createElement('a');
-        a.href = item.href;
-        a.textContent = `${item.icon} ${item.label}`;
-        a.style.cssText = `
-          display:inline-flex;align-items:center;gap:5px;
-          padding:7px 14px;border-radius:9px;font-size:0.78rem;font-weight:600;
-          text-decoration:none;transition:all 0.15s;
-          background:${item.active ? 'rgba(229,9,20,0.12)' : 'rgba(255,255,255,0.05)'};
-          border:1px solid ${item.active ? 'rgba(229,9,20,0.35)' : 'rgba(255,255,255,0.08)'};
-          color:${item.active ? '#e50914' : 'rgba(255,255,255,0.55)'};
-        `;
-        nav.appendChild(a);
+  function switchTab(tab) {
+    document.querySelectorAll('.mode-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+    document.querySelectorAll('.mode-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
+    hideError();
+  }
+
+  function addEntry() {
+    entryId++;
+    const c = document.getElementById('entries-container');
+    const div = document.createElement('div');
+    div.className = 'entry-block';
+    div.id = `entry-${entryId}`;
+    div.innerHTML = `
+      <button type="button" class="remove-btn" onclick="removeEntry(${entryId})" title="Remove">✕</button>
+      <div class="field-label">ENTRY ${entryId} — Raw Filename</div>
+      <textarea rows="2" class="cleaner-textarea" id="fn-${entryId}" placeholder="For.Love.of.the.Game.1999.1080p.JHS.WEB-DL.x264.English.DDP5.1.192Kbps.ESub.mkv"></textarea>
+      <div style="margin-top:8px;">
+        <div class="field-label">Exact File Size (optional)</div>
+        <input type="text" class="cleaner-input" id="sz-${entryId}" placeholder="3.6 GB">
+      </div>
+      <div style="margin-top:8px;">
+        <div class="field-label">Download URLs (one per line)</div>
+        <textarea rows="2" class="cleaner-textarea" id="urls-${entryId}" placeholder="https://gdflix.dev/file/uVmxUsprFNbvlrk"></textarea>
+      </div>
+    `;
+    c.appendChild(div);
+    updateEntryCount();
+  }
+
+  function removeEntry(id) {
+    document.getElementById(`entry-${id}`)?.remove();
+    updateEntryCount();
+  }
+
+  function updateEntryCount() {
+    const count = document.querySelectorAll('.entry-block').length;
+    document.getElementById('entry-count').textContent = `${count} entr${count === 1 ? 'y' : 'ies'}`;
+  }
+
+  function buildStructuredEntries() {
+    const entries = [];
+    document.querySelectorAll('.entry-block').forEach(block => {
+      const id = block.id.replace('entry-', '');
+      const fn = (document.getElementById(`fn-${id}`)?.value || '').trim();
+      const sz = (document.getElementById(`sz-${id}`)?.value || '').trim();
+      const urls = (document.getElementById(`urls-${id}`)?.value || '').split('\n').map(u => u.trim()).filter(Boolean);
+      if (fn) entries.push({ filename: fn, size: sz, urls });
+    });
+    return entries;
+  }
+
+  async function clipboardAutoPaste() {
+    const ta = document.getElementById('bulk-input');
+    await XloopCleaner.autoPasteClipboard(ta, () => runCleaner('bulk'));
+  }
+
+  function clearAll() {
+    document.getElementById('bulk-input').value = '';
+    document.getElementById('output-section').classList.remove('visible');
+    document.getElementById('publish-status').textContent = '';
+    lastResult = null;
+    lastRawText = '';
+    hideError();
+  }
+
+  async function runCleaner(mode) {
+    hideError();
+    document.getElementById('publish-status').textContent = '';
+
+    let payload;
+    if (mode === 'structured') {
+      const entries = buildStructuredEntries();
+      if (!entries.length) return showError('Add at least one file entry with a filename.');
+      payload = { entries };
+      lastRawText = entries.map(e => [e.filename + (e.size ? ` - [${e.size}]` : ''), ...e.urls].join('\n')).join('\n\n');
+    } else {
+      const rawText = document.getElementById('bulk-input').value.trim();
+      if (!rawText) return showError('Paste a message block or filename list first.');
+      payload = { rawText };
+      lastRawText = rawText;
+    }
+
+    setBtnLoading(mode, true);
+    try {
+      const data = await XloopCleaner.callCleanerApi(payload);
+      lastResult = data;
+      renderOutput(data);
+    } catch (err) {
+      showError(err.message || 'Cleaner failed');
+    } finally {
+      setBtnLoading(mode, false);
+    }
+  }
+
+  function renderOutput(data) {
+    const fns = data.cleanedFilenames || [];
+    const jsonArr = data.json || [];
+    const jsonStr = JSON.stringify(jsonArr, null, 2);
+
+    const summary = document.getElementById('meta-summary');
+    summary.innerHTML = [
+      data.title ? `<span class="meta-pill">Title: ${XloopCleaner.escapeHtml(data.title)}</span>` : '',
+      data.year ? `<span class="meta-pill">Year: ${XloopCleaner.escapeHtml(data.year)}</span>` : '',
+      `<span class="meta-pill green">${fns.length} version${fns.length === 1 ? '' : 's'} cleaned</span>`,
+      `<span class="meta-pill">${jsonArr.reduce((s, d) => s + (d.links?.length || 0), 0)} links</span>`,
+    ].filter(Boolean).join('');
+
+    document.getElementById('output-filenames').textContent = fns.join('\n');
+    document.getElementById('fn-individual-list').innerHTML = fns.map((fn, i) => `
+      <div class="fn-row">
+        <code>${XloopCleaner.escapeHtml(fn)}</code>
+        <button type="button" class="btn-copy" onclick="copyOneFn(${i}, this)">Copy Filename</button>
+      </div>
+    `).join('');
+
+    document.getElementById('output-json').innerHTML = syntaxHighlightJson(jsonStr);
+    document.getElementById('output-section').classList.add('visible');
+  }
+
+  function copyOneFn(idx, btn) {
+    const fn = lastResult?.cleanedFilenames?.[idx] || '';
+    XloopCleaner.copyText(fn, btn);
+  }
+
+  function copySection(which, btn) {
+    if (!lastResult) return;
+    let text = '';
+    if (which === 'filenames') text = (lastResult.cleanedFilenames || []).join('\n');
+    else if (which === 'json') text = JSON.stringify(lastResult.json || [], null, 2);
+    else text = lastResult.markdownOutput || '';
+    XloopCleaner.copyText(text, btn);
+  }
+
+  function sendToTarget(url) {
+    if (!lastResult) return showToast('Clean a release first!', true);
+    XloopCleaner.saveCleanerHandoff({
+      ...lastResult,
+      rawText: lastRawText,
+    });
+    window.location.href = url;
+  }
+
+  async function publishDirectly() {
+    if (!lastResult) return;
+    const statusEl = document.getElementById('publish-status');
+    const btn = document.getElementById('btn-publish-direct');
+    const pasteText = XloopCleaner.buildCleanedQuickPasteText(lastResult) || lastRawText;
+    if (!pasteText.trim()) {
+      statusEl.textContent = 'No cleaned entries + URLs ready to import.';
+      statusEl.style.color = '#f87171';
+      return;
+    }
+
+    btn.disabled = true;
+    statusEl.textContent = 'Publishing via Auto-Import & fetching TMDB metadata...';
+    statusEl.style.color = '#93c5fd';
+
+    try {
+      const data = await apiFetch('/api/import/bulk', {
+        method: 'POST',
+        body: JSON.stringify({
+          messages: [{ text: pasteText }],
+          tmdbKey: localStorage.getItem('tmdb_key') || '',
+          omdbKey: localStorage.getItem('omdb_key') || '',
+        }),
       });
-      document.getElementById('app').prepend(nav);
-    }
 
-    // ── Tab switch ─────────────────────────────────────────────────────────────
-    function switchTab(tab) {
-      document.querySelectorAll('.mode-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-      document.querySelectorAll('.mode-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
-      hideOutput();
-    }
-
-    // ── Entry management ──────────────────────────────────────────────────────
-    function addEntry() {
-      entryId++;
-      const container = document.getElementById('entries-container');
-      const block = document.createElement('div');
-      block.className = 'entry-block';
-      block.id = `entry-${entryId}`;
-      block.innerHTML = `
-        <button class="remove-btn" onclick="removeEntry(${entryId})" title="Remove entry">✕</button>
-        <div class="field-label" style="margin-bottom:8px;">ENTRY ${entryId}</div>
-        <div style="margin-bottom:10px;">
-          <div class="field-label">Filename</div>
-          <textarea rows="2" placeholder="e.g. For.Love.of.the.Game.1999.1080p.WEB-DL.x264.English.DDP5.1.ESub.mkv" id="fn-${entryId}"></textarea>
-        </div>
-        <div class="field-row">
-          <div style="flex:1;">
-            <div class="field-label">File Size <span style="opacity:0.5;">(optional)</span></div>
-            <input type="text" placeholder="e.g. 3.6 GB" id="sz-${entryId}">
-          </div>
-        </div>
-        <div style="margin-top:10px;">
-          <div class="field-label">Download URLs <span style="opacity:0.5;">(one per line)</span></div>
-          <textarea rows="3" placeholder="https://gdflix.dev/file/abc&#10;https://hubcloud.one/file/xyz" id="urls-${entryId}"></textarea>
-          <div class="paste-hint">Paste one URL per line</div>
-        </div>
-      `;
-      container.appendChild(block);
-      updateEntryCount();
-    }
-
-    function removeEntry(id) {
-      const el = document.getElementById(`entry-${id}`);
-      if (el) el.remove();
-      updateEntryCount();
-    }
-
-    function updateEntryCount() {
-      const count = document.querySelectorAll('.entry-block').length;
-      document.getElementById('entry-count').textContent = `${count} entr${count === 1 ? 'y' : 'ies'}`;
-    }
-
-    // ── Build entries payload (structured mode) ───────────────────────────────
-    function buildStructuredEntries() {
-      const blocks = document.querySelectorAll('.entry-block');
-      const entries = [];
-      blocks.forEach(block => {
-        const id  = block.id.replace('entry-', '');
-        const fn  = (document.getElementById(`fn-${id}`)   ?.value || '').trim();
-        const sz  = (document.getElementById(`sz-${id}`)   ?.value || '').trim();
-        const urlsRaw = (document.getElementById(`urls-${id}`)?.value || '');
-        const urls = urlsRaw.split('\n').map(u => u.trim()).filter(Boolean);
-        if (fn) entries.push({ filename: fn, size: sz, urls });
-      });
-      return entries;
-    }
-
-    // ── Parse bulk paste into entries ─────────────────────────────────────────
-    function parseBulkPaste(raw) {
-      const lines  = raw.split('\n').map(l => l.trim()).filter(Boolean);
-      const entries = [];
-      let currentFilename = '';
-      let currentSize     = '';
-      let currentUrls     = [];
-
-      const URL_RE  = /^https?:\/\//i;
-      const SIZE_RE = /\[?\s*(\d[\d,.]*\s*(?:GB|MB|TB|KB))\s*\]?/i;
-      // filename heuristics: contains mkv/mp4/avi/mov extension, or quality marker
-      const FILE_RE = /\.(?:mkv|mp4|avi|mov|ts|m2ts)\b|\b(?:1080p|720p|2160p|4K|UHD|WEB-DL|BluRay|REMUX|WEBRip)\b/i;
-
-      function flush() {
-        if (currentFilename) {
-          entries.push({ filename: currentFilename, size: currentSize, urls: [...currentUrls] });
-        }
-        currentFilename = '';
-        currentSize     = '';
-        currentUrls     = [];
-      }
-
-      for (const line of lines) {
-        if (URL_RE.test(line.replace(/^>\s*/, ''))) {
-          // URL line
-          currentUrls.push(line.replace(/^>\s*/, '').trim());
-        } else if (FILE_RE.test(line)) {
-          // Possibly a new filename line — flush previous if exists
-          flush();
-          // Try to split "Filename.mkv - [3.6 GB]" on the same line
-          const sizeMatch = line.match(SIZE_RE);
-          if (sizeMatch) {
-            currentSize    = sizeMatch[1].trim();
-            currentFilename = line.replace(sizeMatch[0], '').replace(/\s*-\s*$/, '').trim();
-          } else {
-            currentFilename = line;
-          }
-        } else {
-          // Could be a standalone size line like "[3.6 GB]"
-          const sizeMatch = line.match(SIZE_RE);
-          if (sizeMatch && !currentSize) {
-            currentSize = sizeMatch[1].trim();
-          }
-          // else: ignore (labels, channel names, etc.)
-        }
-      }
-      flush();
-      return entries;
-    }
-
-    // ── Main cleaner runner ───────────────────────────────────────────────────
-    async function runCleaner(mode) {
-      hideOutput();
-      hideError();
-
-      let entries = [];
-      if (mode === 'structured') {
-        entries = buildStructuredEntries();
-        if (!entries.length) return showError('Add at least one file entry with a filename.');
+      if (data.errors && data.errors.length) {
+        statusEl.textContent = `⚠ ${data.errors[0]}`;
+        statusEl.style.color = '#f87171';
+      } else if ((data.successCount || 0) > 0 || (data.updatedCount || 0) > 0) {
+        const filesSummary = (data.detectedFiles || []).map((f, i) =>
+          `${i + 1}. ${f.filename || f.title} — ${[f.quality, f.size, f.codec, f.hdr, f.language, f.audio, f.source].filter(Boolean).join(' · ')}`
+        ).join('\n');
+        statusEl.textContent = `✓ Published "${data.addedTitle || lastResult.title || 'title'}" successfully!\n${filesSummary}`;
+        statusEl.style.color = '#4ade80';
+        showToast('Published to site!');
+      } else if ((data.duplicateCount || 0) > 0) {
+        statusEl.textContent = 'Already exists in database — all links synced.';
+        statusEl.style.color = '#4ade80';
       } else {
-        const raw = document.getElementById('bulk-input').value.trim();
-        if (!raw) return showError('Paste a message block to clean.');
-        entries = parseBulkPaste(raw);
-        if (!entries.length) return showError('Could not detect any filename+URL pairs. Make sure filenames include the extension or resolution keyword.');
+        statusEl.textContent = `Skipped (${data.message || 'check links/title'}). Make sure download URLs are supported providers or paste via Add Movie.`;
+        statusEl.style.color = '#fbbf24';
       }
-
-      setBtnLoading(mode, true);
-
-      try {
-        const res = await fetch('/api/scrape/filename-cleaner', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entries }),
-        });
-
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-          throw new Error(err.error || `HTTP ${res.status}`);
-        }
-
-        const data = await res.json();
-        renderOutput(data);
-      } catch (err) {
-        showError(`Request failed: ${err.message}`);
-      } finally {
-        setBtnLoading(mode, false);
-      }
+    } catch (err) {
+      statusEl.textContent = `Error: ${err.message}`;
+      statusEl.style.color = '#f87171';
+    } finally {
+      btn.disabled = false;
     }
+  }
 
-    // ── Render output ─────────────────────────────────────────────────────────
-    function renderOutput({ cleanedFilenames, json }) {
-      _rawFilenames = cleanedFilenames || [];
-      _rawJson      = JSON.stringify(json || [], null, 2);
+  function syntaxHighlightJson(str) {
+    return str
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/("(?:[^"\\]|\\.)*")\s*:/g, '<span class="json-key">$1</span>:')
+      .replace(/:\s*("(?:[^"\\]|\\.)*")/g, ': <span class="json-str">$1</span>')
+      .replace(/:\s*(\d+\.?\d*)/g, ': <span class="json-num">$1</span>')
+      .replace(/:\s*(true|false)/g, ': <span class="json-bool">$1</span>')
+      .replace(/:\s*(null)/g, ': <span class="json-null">$1</span>');
+  }
 
-      document.getElementById('output-filenames').textContent = _rawFilenames.join('\n');
-      document.getElementById('output-json').innerHTML = syntaxHighlightJson(_rawJson);
-      document.getElementById('output-section').classList.add('visible');
-      document.getElementById('output-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
+  function hideError() {
+    const b = document.getElementById('error-banner');
+    b.textContent = '';
+    b.classList.remove('visible');
+  }
+  function showError(msg) {
+    const b = document.getElementById('error-banner');
+    b.textContent = `⚠ ${msg}`;
+    b.classList.add('visible');
+  }
+  function setBtnLoading(mode, loading) {
+    const btn = document.getElementById(`btn-clean-${mode}`);
+    const lbl = document.getElementById(`btn-clean-label-${mode}`);
+    btn.disabled = loading;
+    lbl.textContent = loading ? 'Cleaning…' : '✦ Clean & Generate JSON';
+  }
+</script>
 
-    // ── Minimal JSON syntax highlighter ──────────────────────────────────────
-    function syntaxHighlightJson(str) {
-      return str
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/("(?:[^"\\]|\\.)*")\s*:/g, '<span class="json-key">$1</span>:')
-        .replace(/:\s*("(?:[^"\\]|\\.)*")/g, ': <span class="json-str">$1</span>')
-        .replace(/:\s*(\d+\.?\d*)/g, ': <span class="json-num">$1</span>')
-        .replace(/:\s*(true|false)/g, ': <span class="json-bool">$1</span>')
-        .replace(/:\s*(null)/g, ': <span class="json-null">$1</span>');
-    }
-
-    // ── Copy buttons ──────────────────────────────────────────────────────────
-    function copyOutput(which) {
-      const text   = which === 'filenames' ? _rawFilenames.join('\n') : _rawJson;
-      const btnId  = which === 'filenames' ? 'copy-filenames-btn' : 'copy-json-btn';
-      const btn    = document.getElementById(btnId);
-
-      navigator.clipboard.writeText(text).then(() => {
-        btn.classList.add('copied');
-        btn.querySelector('svg').style.display = 'none';
-        const orig = btn.innerHTML;
-        btn.innerHTML = '✓ COPIED';
-        setTimeout(() => {
-          btn.innerHTML = orig;
-          btn.classList.remove('copied');
-          btn.querySelector('svg').style.display = '';
-        }, 1800);
-      }).catch(() => {
-        // fallback for older browsers
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.cssText = 'position:fixed;opacity:0;';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        btn.textContent = '✓ COPIED';
-        setTimeout(() => { btn.textContent = 'COPY'; }, 1800);
-      });
-    }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
-    function hideOutput() { document.getElementById('output-section').classList.remove('visible'); }
-    function hideError()  { const b = document.getElementById('error-banner'); b.textContent=''; b.classList.remove('visible'); }
-    function showError(msg) {
-      const b = document.getElementById('error-banner');
-      b.textContent = `⚠ ${msg}`;
-      b.classList.add('visible');
-    }
-
-    function setBtnLoading(mode, loading) {
-      const btn   = document.getElementById(`btn-clean-${mode}`);
-      const label = document.getElementById(`btn-clean-label-${mode}`);
-      btn.disabled = loading;
-      label.innerHTML = loading
-        ? '<span class="spinner"></span> Processing…'
-        : '✦ Clean &amp; Generate JSON';
-    }
-  </script>
+<!-- Vercel Web Analytics -->
+<script>
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

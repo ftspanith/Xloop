@@ -117,6 +117,7 @@
       <a href="/admin/add-movie.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>+ Add Movie</span></a>
       <a href="/admin/add-series.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4V2m8 2V2M8 20v2m8-2v2M3 9h18"/></svg><span>+ Add Series</span></a>
       <a href="/admin/add-manual.html" class="active"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>Smart Add</span></a>
+      <a href="/admin/cleaner.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.3L18 9.2l-4.1 1.9L12 15.4l-1.9-4.3L6 9.2l4.1-1.9z"/></svg><span>Filename Cleaner</span></a>
       <a href="/admin/bulk-import.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><span>Bulk Import</span></a>
       <a href="/admin/manager.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg><span>Content Manager</span></a>
       <a href="/admin/fix-posters.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span>Fix Posters</span></a>
@@ -162,9 +163,11 @@
     </div>
 
     <div class="action-bar">
-     <button class="btn-parse" onclick="parseInput()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Parse</button>
-     <button class="btn-submit" id="submitBtn" onclick="submitAll()" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Import All</button>
-     <button class="btn-clear" onclick="clearAll()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Clear</button>
+     <button class="btn-parse" type="button" onclick="autoPasteSmartAdd()">📋 Auto-Paste</button>
+     <button class="btn-parse" type="button" style="border-color:rgba(99,179,237,.35);color:#93c5fd;" onclick="cleanAndParseSmartAdd()">✦ Clean &amp; Parse</button>
+     <button class="btn-parse" type="button" onclick="parseInput()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Parse</button>
+     <button class="btn-submit" type="button" id="submitBtn" onclick="submitAll()" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Import All</button>
+     <button class="btn-clear" type="button" onclick="clearAll()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Clear</button>
     </div>
 
     <div id="resultBanner"></div>
@@ -213,47 +216,50 @@
 
 <div class="toast" id="toast">Message</div>
 <script src="/js/admin.js"></script>
+<script src="/js/cleaner-autopaste.js"></script>
 <script>
 // ─── State ───────────────────────────────────────────────────────────────────
 let groups = [];  // Array of { title, year, type, quality, size, codec, hdr, audio, language, season, episode, links:[] }
 
-// ─── Mobile sidebar ───────────────────────────────────────────────────────────
-
-// ─── Parser (mirrors server-side parseManualInput) ───────────────────────────
-const QUALITY_RE = /\b(4K|UHD|2160p|1080p|720p|480p|360p)\b/i;
-const CODEC_RE   = /\b(HEVC|H\.?265|x265|AVC|H\.?264|x264|AV1|VP9)\b/i;
-const HDR_RE     = /\b(DOLBY[\s.]?VISION|HDR10\+|HDR10|HDR|HLG|SDR)\b/i;
-const AUDIO_RE   = /\b(ATMOS|TRUEHD|DTS[:\s._-]?X|DTS[:\s._-]?HD[:\s._-]?MA|DTS[:\s._-]?HD|DTS|EAC[_\s.-]?3|DD[P+]|AC[_\s.-]?3|AAC|FLAC|MP3)\b/i;
+// ─── Parser (synced with server-side utils/parser.js via XloopFormats) ───────
+const QUALITY_RE = XloopFormats.QUALITY_RE;
+const CODEC_RE   = XloopFormats.CODEC_RE;
+const HDR_RE     = XloopFormats.HDR_RE;
+const AUDIO_RE   = XloopFormats.AUDIO_RE;
+const SOURCE_RE  = XloopFormats.SOURCE_RE;
 const SEASON_RE  = /S(\d{1,2})(?:E(\d{1,3}))?|Season\s*(\d+)/i;
 const YEAR_RE    = /(?<!\d)(19\d{2}|20\d{2})(?!\d)/;
-const SIZE_RE    = /(\d[\d,.]*\s*(?:GB|MB))/i;
-const LANG_TAGS  = { hindi:'Hindi', tamil:'Tamil', telugu:'Telugu', malayalam:'Malayalam', kannada:'Kannada', bengali:'Bengali', english:'English', japanese:'Japanese', korean:'Korean', chinese:'Chinese', french:'French', spanish:'Spanish', german:'German', arabic:'Arabic', dubbed:'Dubbed' };
+const SIZE_RE    = /(\d[\d,.]*\s*(?:TB|GB|MB|KB|TiB|GiB|MiB))/i;
+const LANG_TAGS  = { telugu:'Telugu', tel:'Telugu', tamil:'Tamil', tam:'Tamil', hindi:'Hindi', hin:'Hindi', malayalam:'Malayalam', mal:'Malayalam', kannada:'Kannada', kan:'Kannada', bengali:'Bengali', ben:'Bengali', english:'English', eng:'English', marathi:'Marathi', punjabi:'Punjabi', gujarati:'Gujarati', odia:'Odia', japanese:'Japanese', jpn:'Japanese', korean:'Korean', kor:'Korean', chinese:'Chinese', french:'French', spanish:'Spanish', german:'German', arabic:'Arabic', turkish:'Turkish', portuguese:'Portuguese', russian:'Russian', thai:'Thai', vietnamese:'Vietnamese', indonesian:'Indonesian', multi:'Multi', dual:'Dual', dubbed:'Dubbed' };
 
 function parseOneLine(line) {
   const raw = line.trim();
-  if (!raw) return null;
+  if (!raw || /^https?:\/\//i.test(raw)) return null;
 
-  const sizeM  = raw.match(SIZE_RE);
-  const qualM  = raw.match(QUALITY_RE);
-  const codecM = raw.match(CODEC_RE);
-  const hdrM   = raw.match(HDR_RE);
-  const audioM = raw.match(AUDIO_RE);
-  const seasonM= raw.match(SEASON_RE);
-  const yearM  = raw.match(YEAR_RE);
+  const sizeM    = raw.match(SIZE_RE);
+  const chanM    = raw.match(XloopFormats.CHANNEL_RE);
+  const seasonM  = raw.match(SEASON_RE);
+  const yearM    = raw.match(YEAR_RE);
 
-  const size    = sizeM  ? sizeM[1].replace(/\s/,'')    : '';
-  const quality = qualM  ? qualM[1].toUpperCase()       : 'HD';
-  const codec   = codecM ? normCodec(codecM[1])         : 'Other';
-  const hdr     = hdrM   ? normHDR(hdrM[1])             : null;
-  const audio   = audioM ? normAudio(audioM[1])         : null;
+  const size    = sizeM  ? sizeM[1].replace(/\s/,'').replace(/iB$/i, 'B') : '';
+  const quality = XloopFormats.normQuality(raw);
+  const codec   = XloopFormats.normCodec(raw);
+  const hdr     = XloopFormats.normHDR(raw);
+  const audioBase = XloopFormats.normAudio(raw);
+  const audio   = audioBase && chanM && !audioBase.includes(chanM[1]) ? `${audioBase} ${chanM[1]}` : audioBase;
+  const source  = XloopFormats.normSource(raw);
+  const bitMatch = raw.match(XloopFormats.BITDEPTH_RE);
+  const bitDepth = bitMatch ? `${bitMatch[1]}-bit` : null;
   const season  = seasonM ? parseInt(seasonM[1]||seasonM[3]) : null;
   const episode = seasonM ? (seasonM[2] ? parseInt(seasonM[2]) : null) : null;
   const year    = yearM  ? parseInt(yearM[1])            : null;
 
   // Language detection
-  const rl = raw.toLowerCase();
-  const langs = Object.entries(LANG_TAGS).filter(([k]) => rl.includes(k)).map(([,v]) => v);
-  const language = langs.filter(l => l !== 'Dubbed').join(', ') || '';
+  const langs = [];
+  for (const [k, v] of Object.entries(LANG_TAGS)) {
+    if (new RegExp(`\\b${k}\\b`, 'i').test(raw) && !langs.includes(v)) langs.push(v);
+  }
+  const language = langs.filter(l => !['Dubbed','Multi','Dual'].includes(l)).join(', ') || '';
 
   // Type detection
   let type = 'movie';
@@ -267,72 +273,89 @@ function parseOneLine(line) {
     .replace(CODEC_RE,  '')
     .replace(AUDIO_RE,  '')
     .replace(HDR_RE,    '')
+    .replace(SOURCE_RE, '')
+    .replace(XloopFormats.BITDEPTH_RE, '')
+    .replace(XloopFormats.FPS_RE, '')
     .replace(SEASON_RE, '')
     .replace(/\[(.*?)\]|\{(.*?)\}|\((.*?)\)/g, '')
     .replace(YEAR_RE,   '')
-    .replace(/\b(BluRay|WEB-?DL|WEBRip|DVDRip|HDTV|Remux|Extended|Directors\.?Cut)\b/gi,'')
-    .replace(/\b(mkv|mp4|avi|ts|m2ts)\b/gi, '')
+    .replace(/\b(AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|AHA|HMAX|HOTSTAR|SONY|APPLETV|ESub|MSub|IMAX|Open\s*Matte|Remastered|Extended|Theatrical|Directors\.?Cut|Hybrid|Unrated|Uncut|HQ|DS4K|REPACK|PROPER)\b/gi,'')
+    .replace(/\b(mkv|mp4|avi|ts|m2ts|mov|webm|iso)\b/gi, '')
     .replace(/[._\-]+/g,' ')
     .replace(/\s{2,}/g,' ')
     .trim();
 
-  return { title, year, quality, size, codec, hdr, audio, language, season, episode, type, raw };
+  return { title, year, quality, size, codec, hdr, audio, audioChannels: chanM ? chanM[1] : null, bitDepth, source, language, season, episode, type, raw };
 }
 
-function normCodec(s) {
-  s = s.toUpperCase();
-  if (/HEVC|H.?265|X265/.test(s)) return 'HEVC';
-  if (/AVC|H.?264|X264/.test(s))  return 'H.264';
-  if (/AV1/.test(s)) return 'AV1';
-  return s;
-}
-function normHDR(s) {
-  s = s.toUpperCase().replace(/\s/,'');
-  if (/DOLBYVISION|DV/.test(s)) return 'Dolby Vision';
-  if (/HDR10\+/.test(s))        return 'HDR10+';
-  if (/HDR10/.test(s))          return 'HDR10';
-  if (/HDR/.test(s))            return 'HDR';
-  return s;
-}
-function normAudio(s) {
-  s = s.toUpperCase();
-  if (/ATMOS/.test(s))         return 'Atmos';
-  if (/TRUEHD/.test(s))        return 'TrueHD';
-  if (/DTS.X/.test(s))         return 'DTS:X';
-  if (/DTS.HD.MA/.test(s))     return 'DTS-HD MA';
-  if (/DTS.HD/.test(s))        return 'DTS-HD';
-  if (/^DTS/.test(s))          return 'DTS';
-  if (/EAC.?3|DD[P+]/.test(s)) return 'EAC3';
-  if (/AC.?3/.test(s))         return 'DD';
-  if (/AAC/.test(s))           return 'AAC';
-  if (/FLAC/.test(s))          return 'FLAC';
-  return s;
-}
+function normCodec(s) { return XloopFormats.normCodec(s); }
+function normHDR(s)   { return XloopFormats.normHDR(s); }
+function normAudio(s) { return XloopFormats.normAudio(s); }
 
-// ─── Parse all lines ──────────────────────────────────────────────────────────
+// ─── Parse all lines (also pairs inline/next-line URLs automatically!) ────────
 function parseInput() {
   const lines = document.getElementById('pasteInput').value.split('\n').map(l=>l.trim()).filter(Boolean);
   const globalUrl = document.getElementById('globalUrl').value.trim();
 
   if (!lines.length) { showToast('Nothing to parse', true); return; }
 
-  const parsed = lines.map(parseOneLine).filter(Boolean);
-  if (!parsed.length) { showToast('Could not parse any filenames', true); return; }
-
-  // Group by normalized title + type + season
-  // Each parsed line becomes a separate link slot (allowing same title, different quality)
   const groupMap = {};
-  for (const p of parsed) {
+  let lastEntry = null;
+  for (const line of lines) {
+    if (/^[>\u2022•\-*]*\s*https?:\/\//i.test(line)) {
+      const url = line.replace(/^[>\u2022•\-*]+\s*/, '').trim();
+      if (lastEntry) {
+        if (!lastEntry.urls) lastEntry.urls = [];
+        if (!lastEntry.urls.includes(url)) lastEntry.urls.push(url);
+        if (!lastEntry.url) lastEntry.url = url;
+      }
+      continue;
+    }
+    const p = parseOneLine(line);
+    if (!p || !p.title) continue;
     const key = `${p.title.toLowerCase()}__${p.type}__${p.season??''}`;
     if (!groupMap[key]) groupMap[key] = { title: p.title, year: p.year, type: p.type, season: p.season, episode: p.episode, links:[] };
-    // Each distinct filename becomes a link slot carrying its own quality/audio/codec/size
-    const linkEntry = { url: globalUrl || '', quality: p.quality, size: p.size, codec: p.codec, hdr: p.hdr, audio: p.audio, filename: p.raw };
+    const linkEntry = {
+      url: globalUrl || '',
+      urls: globalUrl ? [globalUrl] : [],
+      quality: p.quality,
+      size: p.size,
+      codec: p.codec,
+      hdr: p.hdr,
+      audio: p.audio,
+      audioChannels: p.audioChannels,
+      bitDepth: p.bitDepth,
+      source: p.source,
+      language: p.language,
+      filename: p.raw,
+    };
     groupMap[key].links.push(linkEntry);
+    lastEntry = linkEntry;
   }
 
   groups = Object.values(groupMap);
+  if (!groups.length) { showToast('Could not parse any filenames', true); return; }
   renderPreview();
   document.getElementById('submitBtn').disabled = groups.length === 0;
+}
+
+async function autoPasteSmartAdd() {
+  const ta = document.getElementById('pasteInput');
+  await XloopCleaner.autoPasteClipboard(ta, () => cleanAndParseSmartAdd());
+}
+
+async function cleanAndParseSmartAdd() {
+  const ta = document.getElementById('pasteInput');
+  const raw = ta.value.trim();
+  if (!raw) return showToast('Paste filenames + URLs first', true);
+  try {
+    const data = await XloopCleaner.callCleanerApi({ rawText: raw });
+    if (data.cleanedFilenames && data.cleanedFilenames.length) {
+      const cleanedText = XloopCleaner.buildCleanedQuickPasteText(data);
+      if (cleanedText) ta.value = cleanedText;
+    }
+  } catch (_) {}
+  parseInput();
 }
 
 // ─── Render preview ───────────────────────────────────────────────────────────
@@ -399,7 +422,7 @@ async function submitAll() {
   // each link carrying its own quality/codec/hdr/audio from the parsed line
   const entries = groups.flatMap(g =>
     g.links
-      .filter(l => l.url)
+      .filter(l => l.url || (l.urls && l.urls.length))
       .map(l => ({
         title: g.title, year: g.year, type: g.type,
         quality: l.quality || 'HD',
@@ -407,10 +430,13 @@ async function submitAll() {
         codec: l.codec || 'Other',
         hdr: l.hdr || null,
         audio: l.audio || null,
+        audioChannels: l.audioChannels || null,
+        bitDepth: l.bitDepth || null,
+        source: l.source || '',
         language: l.language || '',
         season: g.season, episode: g.episode,
         filename: l.filename || '',
-        links: [{ url: l.url }],
+        links: (l.urls && l.urls.length ? l.urls : [l.url]).filter(Boolean).map(url => ({ url })),
       }))
   );
 
@@ -463,6 +489,21 @@ function clearAll() {
 
 (async function init() {
   await checkAuth();
+  const pasteEl = document.getElementById('pasteInput');
+  if (pasteEl) {
+    pasteEl.addEventListener('paste', () => {
+      setTimeout(() => cleanAndParseSmartAdd(), 30);
+    });
+  }
+  const handoff = XloopCleaner.consumeCleanerHandoff();
+  if (handoff) {
+    const txt = XloopCleaner.buildCleanedQuickPasteText(handoff) || handoff.rawText || '';
+    if (txt && pasteEl) {
+      pasteEl.value = txt;
+      parseInput();
+      showToast(`Loaded ${handoff.cleanedFilenames?.length || 0} cleaned item(s) from Filename Cleaner!`);
+    }
+  }
 })();
 </script>
 

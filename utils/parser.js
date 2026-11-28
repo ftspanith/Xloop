@@ -567,25 +567,35 @@ function detectLanguage(str) {
 // ─── CODEC ───────────────────────────────────────────────────────────────────
 function detectCodec(fn) {
   const s = String(fn || '').toUpperCase();
-  if (/(?:\bAV1\b|AOMEDIA VIDEO 1)/.test(s)) return 'AV1';
+  if (/(?:\bVVC\b|\bH[ ._-]?266\b|\bX266\b|\bH266\b)/.test(s)) return 'VVC';
+  if (/(?:\bAV1\b|AOMEDIA[._\s]VIDEO[._\s]1)/.test(s)) return 'AV1';
   if (/(?:\bVP9\b|V\.P9)/.test(s)) return 'VP9';
   if (/(?:\bVP8\b|V\.P8)/.test(s)) return 'VP8';
-  if (/(?:HEVC|H[ ._-]?265|X265|\bH265\b)/.test(s)) return 'HEVC';
-  if (/(?:\bAVC\b|H[ ._-]?264|X264|\bH264\b)/.test(s)) return 'H.264';
-  if (/(?:MPEG[ ._-]?2|\bMPG2\b)/.test(s)) return 'MPEG-2';
-  if (/(?:MPEG[ ._-]?4|\bMP4V\b)/.test(s)) return 'MPEG-4';
+  // HEVC / H.265 — all common aliases
+  if (/(?:\bHEVC\b|H[ ._-]?265|X265|\bH265\b|\b265\b(?=\.(?:MKV|MP4|AVI|MOV|M4V|TS)|\s|$))/.test(s)) return 'HEVC';
+  // AVC / H.264 — canonical storage name is H.264 (cleaner/UI can display AVC)
+  if (/(?:\bAVC\b|H[ ._-]?264|X264|\bH264\b|\b264\b(?=\.(?:MKV|MP4|AVI|MOV|M4V|TS)|\s|$))/.test(s)) return 'H.264';
+  // MPEG variants
+  if (/(?:MPEG[ ._-]?2|\bMPG2\b|\bMPEG2\b|\bM2V\b)/.test(s)) return 'MPEG-2';
+  if (/(?:MPEG[ ._-]?4|\bMP4V\b|\bMPEG4\b)/.test(s)) return 'MPEG-4';
+  // Mastering / legacy codecs
   if (/\bXVID\b/.test(s)) return 'Xvid';
   if (/\bDIVX\b/.test(s)) return 'DivX';
   if (/\bPRORES(?:\s?(?:422|4444)(?:\s?HQ)?)?\b/.test(s)) return 'ProRes';
   if (/\bTHEORA\b/.test(s)) return 'Theora';
-  if (/(?:\bVC[ ._-]?1\b|WMV3)/.test(s)) return 'VC-1';
+  if (/(?:\bVC[ ._-]?1\b|\bWMV[39]\b)/.test(s)) return 'VC-1';
+  if (/\bWMV\b/.test(s)) return 'WMV';
+  if (/\bRV[34]\d\b/.test(s)) return 'RealVideo';
+  if (/\bCINEFORM\b|\bCFHD\b/.test(s)) return 'CineForm';
+  if (/\bDNXH[RD]\b/.test(s)) return 'DNxHR';
+  if (/\bHAP\b/.test(s)) return 'HAP';
   return 'Other';
 }
 
 // ─── CONTAINER / FILE FORMAT ─────────────────────────────────────────────────
 function detectContainer(filename) {
   const s = String(filename || '').toUpperCase();
-  const ext = s.match(/\.(MKV|MP4|M4V|WEBM|AVI|MOV|M4P|MPEG|MPG|TS|M2TS|WMV|FLV|OGV|3GP)(?:$|[?#\s])/);
+  const ext = s.match(/\.(MKV|MP4|M4V|WEBM|AVI|MOV|M4P|MPEG|MPG|TS|M2TS|WMV|FLV|OGV|3GP|ISO)(?:$|[?#\s])/);
   if (ext) {
     const formats = { M4V: 'MP4', M4P: 'MP4', MPG: 'MPEG', M2TS: 'M2TS' };
     return formats[ext[1]] || ext[1];
@@ -595,7 +605,7 @@ function detectContainer(filename) {
   return null;
 }
 
-// ─── HDR ─────────────────────────────────────────────────────────────────────
+// ─── HDR / BIT DEPTH / CHANNELS ──────────────────────────────────────────────
 function detectBitDepth(fn) {
   const s = String(fn || '').toUpperCase();
   const m = s.match(/(?:\b(8|10|12|14|16)\s*[- ]?BIT\b|\b(8|10|12|14|16)BIT\b)/);
@@ -603,30 +613,51 @@ function detectBitDepth(fn) {
 }
 
 function detectAudioChannels(fn) {
-  const s = String(fn || '').toUpperCase();
+  const raw = String(fn || '').toUpperCase();
+  // Strip trailing container extension so extensions never interfere, then normalize codec-attached underscore channels (e.g. DD+5_1_192Kbps -> 5.1)
+  const s = raw
+    .replace(/\.(?:MKV|MP4|M4V|WEBM|AVI|MOV|TS|M2TS|ISO)$/i, '')
+    .replace(/(?<=(?:DD[P+]?|DDPA|EAC3|AC3|DTS|AAC|FLAC|OPUS|TRUEHD|L?PCM|ATMOS)[.\s_\-]*\d)_([01])(?=\b|_)/g, '.$1');
   // Check immersive layouts before shorter prefixes (e.g. 5.1.2 before 5.1).
-  const m = s.match(/(?<!\d)(11\.1\.8|9\.1\.8|9\.1\.6|9\.1\.4|7\.2\.4|7\.2\.2|7\.1\.8|7\.1\.6|7\.1\.4|7\.1\.2|5\.2\.4|5\.1\.6|5\.1\.4|5\.1\.2|3\.1\.2|7\.2|5\.2|7\.1|6\.1|5\.1|4\.1|4\.0|3\.1|3\.0|2\.1|2\.0|1\.0)(?!\d)/);
+  const m = s.match(/(?<!\d)(11\.1\.8|9\.1\.8|9\.1\.6|9\.1\.4|7\.2\.4|7\.2\.2|7\.1\.8|7\.1\.6|7\.1\.4|7\.1\.2|5\.2\.4|5\.1\.6|5\.1\.4|5\.1\.2|3\.1\.2|7\.2|5\.2|7\.1|7\.0|6\.1|6\.0|5\.1|5\.0|4\.1|4\.0|3\.1|3\.0|2\.1|2\.0|1\.0)(?!\d)/);
   if (m) return m[1];
+  if (/\b8CH\b/.test(s)) return '7.1';
+  if (/\b6CH\b/.test(s)) return '5.1';
   if (/\b(?:STEREO|2CH)\b/.test(s)) return '2.0';
   if (/\b(?:MONO|1CH)\b/.test(s)) return '1.0';
   return null;
 }
 
 function detectHDR(fn) {
-  const s=(fn||'').toUpperCase();
-  if (/DOLBY\s*VISION|\bDOVI\b|\.DV\.|\bDV\b/.test(s)) return 'Dolby Vision';
-  if (/HDR10\+|HDR10P/.test(s))               return 'HDR10+';
-  if (/HDR10/.test(s))                         return 'HDR10';
-  if (/\bHDR\b/.test(s))                       return 'HDR';
-  if (/HLG/.test(s))                           return 'HLG';
-  if (/\bSDR\b/.test(s))                       return 'SDR';
+  const s = String(fn || '').toUpperCase();
+  const hasDV = /\bDOLBY[\s._-]*VISION\b|\bDOVI\b|(?:^|[.\s_\-+|(\[])DV(?=$|[.\s_\-+|)\]])/.test(s);
+  const hasHDR10Plus = /HDR10\+|HDR10P(?:LUS)?\b/.test(s);
+  const hasHDR10 = !hasHDR10Plus && /\bHDR10\b/.test(s);
+  const hasHDR = !hasHDR10Plus && !hasHDR10 && /\b(?:HDR|PQ)\b(?!\d)/.test(s);
+  const hasHLG = /\bHLG\b/.test(s);
+  const hasSDR = /\bSDR\b/.test(s);
+
+  if (hasDV && hasHDR10Plus) return 'Dolby Vision + HDR10+';
+  if (hasDV && hasHDR10)     return 'Dolby Vision + HDR10';
+  if (hasDV && hasHDR)       return 'Dolby Vision + HDR';
+  if (hasDV)                 return 'Dolby Vision';
+  if (hasHDR10Plus)          return 'HDR10+';
+  if (hasHDR10)              return 'HDR10';
+  if (hasHDR)                return 'HDR';
+  if (hasHLG)                return 'HLG';
+  if (hasSDR)                return 'SDR';
   return null;
 }
 
 // ─── SOURCE ───────────────────────────────────────────────────────────────────
+function stripMediaExtension(fn) {
+  return String(fn || '').replace(/\.(?:MKV|MP4|M4V|WEBM|AVI|MOV|M4P|MPEG|MPG|TS|M2TS|WMV|FLV|OGV|3GP|ISO|ZIP|RAR|7Z)(?:$|[?#\s])/gi, '');
+}
+
 function detectSource(fn) {
-  const s = String(fn || '').toUpperCase();
+  const s = stripMediaExtension(fn).toUpperCase();
   // Most specific disc/source labels must win when multiple tags are present.
+  // Keep REMUX as 'REMUX' here for existing pipeline & video-format-detection contract.
   if (/\bREMUX\b/.test(s)) return 'REMUX';
   if (/\b(?:BLU[.\s_-]?RAY|BLURAY|BDRIP|BRRIP|BD[ ._-]?(?:25|50)|BDMV)\b/.test(s)) return 'BluRay';
   if (/\bDVD[.\s_-]?9\b/.test(s)) return 'DVD9';
@@ -634,23 +665,46 @@ function detectSource(fn) {
   if (/\bWEB[.\s_-]?DL\b|\bWEBDL\b/.test(s)) return 'WEB-DL';
   if (/\bWEB[.\s_-]?RIP\b|\bWEBRIP\b/.test(s)) return 'WEBRip';
   if (/\bHDTV\b/.test(s)) return 'HDTV';
+  if (/\bPDTV\b/.test(s)) return 'PDTV';
+  if (/\bDSAT\b|\bSAT[._\s-]?RIP\b|\bSATRIP\b/.test(s)) return 'SATRip';
   if (/\bHDRIP\b|\bHD[.\s_-]?RIP\b/.test(s)) return 'HDRip';
   if (/\bDVDRIP\b|\bDVD\b/.test(s)) return 'DVD';
-  if (/\b(?:CAMRIP|HDCAM|CAM)\b/.test(s)) return 'CAM';
+  if (/\bDVDSCR\b|\bDVD[._-]?SCR\b/.test(s)) return 'DVDScr';
+  if (/\bHDCAM\b/.test(s)) return 'HDCAM';
+  if (/\b(?:CAMRIP|CAM)\b/.test(s)) return 'CAM';
+  if (/\bHDTS\b/.test(s)) return 'HDTS';
+  if (/\b(?:TELESYNC|TS)\b/.test(s)) return 'TS';
+  if (/\b(?:TELECINE|TC)\b/.test(s)) return 'TC';
+  if (/\bR5\b/.test(s)) return 'R5';
+  if (/\bVHS[._\s-]?RIP\b|\bVHSRIP\b/.test(s)) return 'VHSRip';
+  if (/\bPPV\b/.test(s)) return 'PPV';
   return null;
+}
+
+// Preserves combined disc + remux labels (e.g. "BluRay REMUX") for cleaner & JSON generator
+function detectDetailedSource(fn) {
+  const s = stripMediaExtension(fn).toUpperCase();
+  const isBluRay = /\b(?:BLU[.\s_-]?RAY|BLURAY|BDRIP|BRRIP|BD[ ._-]?(?:25|50)|BDMV)\b|\bBD(?=\s*[-._]?\s*REMUX\b)/.test(s);
+  const isDVD = /\b(?:DVD[.\s_-]?9|DVD[.\s_-]?5|DVDRIP|DVD)\b/.test(s);
+  const isRemux = /\bREMUX\b/.test(s);
+  if (isRemux && isBluRay) return 'BluRay REMUX';
+  if (isRemux && isDVD)    return 'DVD REMUX';
+  if (isRemux)             return 'REMUX';
+  return detectSource(fn);
 }
 
 // ─── AUDIO ───────────────────────────────────────────────────────────────────
 // Detects audio codec/format from a filename or message text.
 // Returns a short label string or null.
 function extractAudio(fn) {
-  const s = String(fn || '').toUpperCase();
-  const hasAtmos = /DOLBY[\s._-]*ATMOS|\bATMOS\b/.test(s);
+  const s = stripMediaExtension(fn).toUpperCase();
+  const hasDDPA = /\bDDP[.\s_-]*A(?:TMOS)?(?=\d|[.\s_\-+)]|$)/.test(s);
+  const hasAtmos = hasDDPA || /DOLBY[\s._-]*ATMOS|\bATMOS\b/.test(s);
   let codec = null;
 
   // Match the most specific names first so family labels do not hide subtypes.
   if (/TRUEHD/.test(s)) codec = 'TrueHD';
-  else if (/DTS[.\s_-]?X\b/.test(s)) codec = 'DTS:X';
+  else if (/DTS[:.\s_-]?X\b/.test(s)) codec = 'DTS:X';
   else if (/DTS[.\s_-]?HD[.\s_-]?(?:MA|MASTER[.\s_-]*AUDIO)\b/.test(s)) codec = 'DTS-HD MA';
   else if (/DTS[.\s_-]?HD[.\s_-]?(?:HRA|HR|HIGH[.\s_-]*RESOLUTION[.\s_-]*AUDIO)\b/.test(s)) codec = 'DTS-HD HRA';
   else if (/DTS[.\s_-]?HD\b/.test(s)) codec = 'DTS-HD';
@@ -659,8 +713,9 @@ function extractAudio(fn) {
   else if (/DTS[.\s_-]?EXPRESS\b/.test(s)) codec = 'DTS Express';
   else if (/DOLBY[.\s_-]*DIGITAL[.\s_-]*EX|\bDD[.\s_-]*EX\b/.test(s)) codec = 'DD-EX';
   else if (/E[.\s_-]?AC[.\s_-]?3[.\s_-]*JOC\b|\bDDP[.\s_-]*JOC\b|DOLBY[.\s_-]*DIGITAL[.\s_-]*PLUS[.\s_-]*JOC/.test(s)) codec = 'EAC3 JOC';
-  else if (/E[.\s_-]?AC[.\s_-]?3|\bDDP(?:\+|\d+(?:\.\d+)?)?|\bDD\+|DOLBY[.\s_-]*DIGITAL[.\s_-]*PLUS/.test(s)) codec = 'EAC3';
-  else if (/\bAC[.\s_-]?3\b|\bDD(?=\d|[.\s_-]|$)|\bDOLBY[.\s_-]*DIGITAL\b/.test(s)) codec = 'DD';
+  else if (hasDDPA || /E[.\s_-]?AC[.\s_-]?3|\bDDP(?:\+|\d+(?:[._]\d+)?)?|\bDD\+|DOLBY[.\s_-]*DIGITAL[.\s_-]*PLUS/.test(s)) codec = 'EAC3';
+  else if (/\bDTS\b/.test(s)) codec = 'DTS';
+  else if (/\bAC[.\s_-]?3\b|\bDD(?=\d|[.\s_\-+)]|$)|\bDOLBY[.\s_-]*DIGITAL\b/.test(s)) codec = 'DD';
   else if (/\bAC[.\s_-]?4\b/.test(s)) codec = 'AC4';
   else if (/\bMPEG[.\s_-]*H(?:\s*3D)?\b/.test(s)) codec = 'MPEG-H';
   else if (/\bAURO[.\s_-]?3D\b/.test(s)) codec = 'Auro-3D';
@@ -687,6 +742,18 @@ function extractAudio(fn) {
 
   if (hasAtmos) return codec ? codec + ' Atmos' : 'Atmos';
   return codec;
+}
+
+// Extract explicit audio bitrate when provided (e.g. "192Kbps", "640 kbps", "128 kb/s", "DDP5.1.640k")
+// Never guesses or invents a bitrate when missing.
+function extractAudioBitrate(fn) {
+  const s = stripMediaExtension(fn);
+  const explicit = s.match(/(?<![A-Z0-9])(\d{2,5})\s*(?:kbps|kb\/s|kbit\/s)(?![A-Z0-9])/i);
+  if (explicit) return `${explicit[1]}Kbps`;
+  // Shorthand like "DDP5.1.640k" or "DDP 5.1 192k" (never match 2K/4K/8K)
+  const shortK = s.match(/(?:AAC|DDP[A+]?|DD\+|DD|AC3|EAC3|DTS(?:[:.\s_-]?HD[.\s_-]?(?:MA|HRA)?)?|FLAC|MP3|OPUS|LPCM|PCM|TRUEHD|ATMOS|[1-9]\.[01])[.\s_\-(~]+(\d{2,5})k(?![a-z0-9])/i);
+  if (shortK && Number(shortK[1]) >= 32) return `${shortK[1]}Kbps`;
+  return null;
 }
 
 // ─── SIZE → MB ───────────────────────────────────────────────────────────────
@@ -771,7 +838,7 @@ function cleanTitleForApi(title, year = null) {
   // Pre-clean dots/underscores like pipeline_full does
   if (/[._]/.test(rawClean)) {
     const spaced = rawClean.replace(/[._]/g, ' ');
-    const TECH_TOKEN_RE = /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4K|UHD|WEB[-\s]?DL|WEBRip|BluRay|BDRip|HDRip|REMUX|HEVC|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|AV1|VP9|VP8|AVC|DVDRip|DVDScr|DVDBD|DVD5|DVD9|\bDVD\b|AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|TK|SS|AHA|ARTL|HMAX|HOTSTAR|CRKL|PCOK|DPLS|DDPd?|AAC|DTS|FLAC|DD5|DD2|HDR|SDR|DV|HLG)\b/i;
+    const TECH_TOKEN_RE = /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4K|UHD|WEB[-\s]?DL|WEBDL|WEBRip|Blu[-\s]?Ray|BDRip|BRRip|HDRip|HDTV|PDTV|SATRip|REMUX|VVC|HEVC|x266|x265|x264|H265|H264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|AV1|AVC|DVDRip|DVDScr|DVDBD|DVD5|DVD9|BD50|BD25|BDMV|\bDVD\b|AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|TK|SS|AHA|ARTL|HMAX|HOTSTAR|CRKL|PCOK|DPLS|SONY|ETVWIN|DS4K|HQ|IMAX|Open\s*Matte|(?:60|120|144|240)FPS|(?:8|10|12|14|16)\s*-?\s*bit|DDPA|DDP[A+]?|E[-\s]?AC[-\s]?3|AC[-\s]?3|AC4|TrueHD|AAC|DTS|FLAC|Opus|LPCM|PCM|DD5|DD2|HDR10\+|HDR10P|HDR10|HDR|SDR|DoVi|DV|HLG|ESubs?|MSubs?)\b/i;
     const techMatch = TECH_TOKEN_RE.exec(spaced);
     if (techMatch && techMatch.index > 3) rawClean = spaced.substring(0, techMatch.index);
     else rawClean = spaced;
@@ -794,25 +861,28 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\b(?:www\.)?[a-zA-Z0-9-]+\.(?:com|org|net|in|co|me|sbs|xyz|cc|to|tv|site|link|info)\b/gi, '')
     .replace(/\b(?:www|sbs|telugumv)\b/gi, '')
     // ── Strip leading @channel handles first ──────────────────────────────
-    .replace(/^@[A-Za-z0-9_]+\s*/g, '')
+    .replace(/^@[A-Za-z0-9_]+\s*(?:[-–—:]\s*)?/g, '')
     // ── Strip Hoichoi/brand watermark suffixes ────────────────────────
     .replace(/\s*(HOiCHOi|Hoichoi)\s*(RAW|Unlimited|Original)\s*[A-Za-z0-9]*\s*$/i, '')
     .replace(/\s*(JoyMaa|JanaSeksPyaar|PodMereUreJabo|RoserGolla|MosirJANA|LiCKW33D|PodMere[A-Za-z]+)\s*$/i, '')
     // ── Language words ────────────────────────────────────────────────
-    .replace(/\b(telugu|tamil|hindi|malayalam|kannada|bengali|english|marathi|japanese|korean|chinese|arabic|turkish|spanish|french|german|punjabi|dual|multi)\b/gi,'')
+    .replace(/\b(telugu|tamil|hindi|malayalam|kannada|bengali|english|marathi|japanese|korean|chinese|arabic|turkish|spanish|french|german|punjabi|gujarati|odia|assamese|bhojpuri|urdu|nepali|sinhala|portuguese|russian|italian|thai|vietnamese|indonesian|malay|filipino|persian|dual|multi)\b/gi,'')
     // ── Resolution / quality ─────────────────────────────────────────
-    .replace(/\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4[Kk]|UHD|WEB[\s._-]*DL|WEB[\s._-]*RIP|HDRip|HDTV|BluRay|BD[\s._-]*Rip|WEBRip|HEVC|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|H\.265|H\.264|H[\s._-]*265|H[\s._-]*264|MPEG[\s._-]?[24]|AVC|HDR|HDR10P|DV|Remux|HLG|SDR|AV1|FLAC|AAC|DDP|DTS|Atmos|DD5|DD2|DVD[\s._-]*Rip|DVD[\s._-]*Scr|DVDBD|DVD5|DVD9|\bDVD\b)\b/gi,'')
-    // ── Edition / Cut variants ────────────────────────────────────────
-    .replace(/\b(IMAX|Remastered|Anniversary|Director.?s?\s*Cut|Extended\s*Cut|Special\s*Edition|Theatrical\s*Cut|Uncut|Unrated|Open\s*Matte|Hybrid|Fan\s*Edit|Edition)\b/gi,'')
+    .replace(/\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|8[Kk]|4[Kk]|2[Kk]|QHD|UHD|WEB[\s._-]*DL|WEBDL|WEB[\s._-]*RIP|HDRip|HDTV|PDTV|SATRip|Blu[\s._-]*Ray|BD[\s._-]*Rip|BRRip|BD50|BD25|BDMV|WEBRip|VVC|HEVC|x266|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|WMV|H\.?266|H\.?265|H\.?264|AVC|HDR10\+|HDR10P|HDR10|HDR|DoVi|DV|Remux|HLG|SDR|PQ|AV1|FLAC|Opus|LPCM|PCM|AAC(?:-LC)?|HE-?AAC(?:\s*v2)?|E-?AC-?3(?:\s*JOC)?|DDPA|DDP\+?|DTS(?::?X|-?HD(?:\s*MA|\s*HRA)?|-?ES|-?LBR)?|Atmos|TrueHD|AC-?3|AC-?4|MPEG-?H|Auro-?3D|DD5|DD2|DVD[\s._-]*Rip|DVD[\s._-]*Scr|DVDBD|DVD5|DVD9|\bDVD\b|HDCAM|HDTS|CamRip|\bCAM\b|VHSRip)\b/gi,'')
+    // ── Edition / Cut / Video Variants ────────────────────────────────
+    .replace(/\b(IMAX|Open\s*Matte|(?:60|120|144|240)\s*FPS|(?:8|10|12|14|16)\s*-?\s*bit|DS4K|HQ|3D|HSBS|SBS|Remastered|Anniversary|Director.?s?\s*Cut|Extended\s*Cut|Special\s*Edition|Theatrical\s*Cut|Uncut|Unrated|Hybrid|Fan\s*Edit|AI\s*Upscaled?|Upscaled?|Edition|ESubs?|MSubs?)\b/gi,'')
     // ── Streaming platform codes & brand phrases ─────────────────
     .replace(/\b(?:Amazon\s*Prime(?:\s*Video)?|Prime\s*Video|Netflix(?:\s*Original)?|Disney\+?\s*(?:Hotstar|Plus)?|Jio\s*(?:Hotstar|Cinema)|Sony\s*LIV|Apple\s*TV\+?)\b/gi, '')
-    .replace(/\b(AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|AHA|ARTL|HMAX|CRKL|PCOK|DPLS|HOTSTAR|APPLETV|TVNZ|SS|TK|SLV|VOOT|ETVWIN)\b/gi,'')
+    .replace(/\b(AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|AHA|ARTL|HMAX|HOTSTAR|APPLETV|TVNZ|SS|TK|SLV|VOOT|ETVWIN|CRKL|PCOK|DPLS|BCORE|iT|MA)\b/gi,'')
     // ── Release group tags (never strip when at position 0 — protects real titles like "Sigma") ──
     .replace(/(?<=.)\b(Rahul4K|JeRi|TK\s*\d+\s*\d+|AAC\s*\d+\s*\d+|ATV|ETV|JIOHS|DE3PM|DUDU|iP0|iP[12]|JHS|MSD4K|MKV4U|MKV4K|DHD|YTS|YIFY|RARBG|PSA|FGT|NTG|EVO|ION10|CMRG|FLUX|TEPES|SiGMA|ROCCaT|SPARKS|VEXT|ULTRAHDCLUB|SMURF|OFT|mkvcage|AGAT|MZABI|MRTRJ|MRN|TOMMY|GalaxyTV|Pahe|HONE|QxR|BRRip|R4RBG|SALT\s+AND\s+STARDUST)\b/gi,'')
-    .replace(/(?<=.)\b(ManoramaMax|EtvWin|NaMovies|TamilBlasters|Isaimini|Kuttymovies|TamilRockers|Movierulz|HDHub4u|Filmyzilla|Cinemavilla|Tamilgun|ConradsHome|4X4RYA|SNXT|MMAX|AWS|AVMA|LIONS|APTV|4KDVS|HiDt|SPHD|FraMeSToR|ALiEN|Malli4U|Malli4UOfficial|Official2|Official|TeluguDrives|MoviesWorld|LGP|ANToNi|CBR|VBR|BDMV|LUMiX|OutKast|BlackSpider|PrimeFix|SKST|DarQ|ZoroSenpai)\b/gi,'')
-    // ── Audio codec + channel format: DDP5.1, AAC 2.0, DD 5 1, etc ─────────────
-    .replace(/\b(AAC|DDP|DD\+?|DD|AC3|DTS|FLAC)\s*[._]?\s*\d\s*[._]?\s*\d\b/gi,'')
-    .replace(/\b(AAC|DDP|DD\+?|DD|AC3|DTS|FLAC)\b/gi,'')
+    .replace(/(?<=.)\b(ManoramaMax|EtvWin|NaMovies|TamilBlasters|Isaimini|Kuttymovies|TamilRockers|Movierulz|HDHub4u|Filmyzilla|Cinemavilla|Tamilgun|ConradsHome|4X4RYA|SNXT|MMAX|AWS|AVMA|LIONS|APTV|4KDVS|HiDt|SPHD|FraMeSToR|ALiEN|Malli4U|Malli4UOfficial|Official2|Official|TeluguDrives|MoviesWorld|LGP|ANToNi|CBR|VBR|BDMV|LUMiX|OutKast|BlackSpider|PrimeFix|SKST|DarQ|ZoroSenpai|SP1EG3L|Friday4KPopcorn|Ospreay|KyoGo|OGGY|DDH|MRX|PR_NB|YAWNTiC-IvY|playHD-IvY|playBD-IvY|CiNEPHiLES|ST4LY|UNiTYhub)\b/gi,'')
+    // ── Audio codec + channel / bitrate format ────────────────────────
+    .replace(/\b(AAC|DDPA?|DD\+?|DD|AC3|DTS|FLAC|OPUS|TRUEHD)\s*[._]?\s*\d\s*[._]?\s*\d\b/gi,'')
+    .replace(/\b(AAC|DDPA?|DD\+?|DD|AC3|DTS|FLAC|OPUS|TRUEHD)\b/gi,'')
+    .replace(/\b\d{2,5}\s*(?:kbps|kb\/s|kbit\/s)\b/gi, '')
+    // ── Bracketed language/track/group suffixes at tail ───────────────
+    .replace(/\[(?:[^\]]*(?:Tel|Tam|Hin|Mal|Kan|Eng|Ben|Pun|Kor|Jpn|Multi|Dual|DDP|AAC|DTS|TrueHD|FPS|kbps|ESub|MSub)[^\]]*)\]/gi, '')
     // ── Stray audio/video channel numbers: "5 1", "2 0", "7 1" after codec strip ──
     .replace(/\b[2-9]\s+[01]\b/g, '')
     .replace(/\bH\s*26[45]\b/gi,'')
@@ -1731,11 +1801,48 @@ function splitMultiTitleMessage(rawText) {
 }
 
 
+// Extract meaningful release/video variant flags without inventing anything.
+function extractVideoVariants(fn) {
+  const s = stripMediaExtension(fn);
+  const fpsM = s.match(/\b(60|120|144|240)\s*FPS\b/i);
+  const is3D = /\b(?:3D|HSBS|FSBS)\b/i.test(s);
+  const isOpenMatte = /\bOPEN[\s._-]*MATTE\b/i.test(s);
+  const isIMAX = /\bIMAX\b/i.test(s);
+  const isHybrid = /\bHYBRID\b/i.test(s);
+  const isRemastered = /\bREMASTERED\b/i.test(s);
+  const isExtended = /\bEXTENDED(?:\s+CUT)?\b/i.test(s);
+  const isDirectorsCut = /\bDIRECTOR.?S?\s*CUT\b/i.test(s);
+  const isUnrated = /\bUNRATED\b/i.test(s);
+  const isUncut = /\bUNCUT\b/i.test(s);
+  const isRepack = /\b(?:RE[\s._-]?PACK|RE[\s._-]?RIP|RERIP)\b/i.test(s);
+  const isProper = /\bPROPER\b/i.test(s);
+  const hasESub = /\bE[.\-_]?SUBS?\b/i.test(s);
+  const hasMSub = /\bM[.\-_]?SUBS?\b/i.test(s);
+  const bitDepth = detectBitDepth(s);
+  return {
+    bitDepth,
+    fps: fpsM ? `${fpsM[1]}FPS` : null,
+    is3D,
+    isOpenMatte,
+    isIMAX,
+    isHybrid,
+    isRemastered,
+    isExtended,
+    isDirectorsCut,
+    isUnrated,
+    isUncut,
+    isRepack,
+    isProper,
+    subtitles: hasMSub ? 'MSub' : hasESub ? 'ESub' : null,
+  };
+}
+
 module.exports = {
   splitMultiTitleMessage,
   parseMessageBlock,classifyUrl,stripEmojis,cleanTitleForApi,normalizeQuality,
   extractSize,toMB,detectHost,detectLanguage,detectAllLanguages,detectContentType,
-  extractSeasonEpisode,detectCodec,detectContainer,detectHDR,detectBitDepth,detectAudioChannels,extractAudio,detectSource,isJunkTitle,isGenericTitleCandidate,isMetadataLine,
+  extractSeasonEpisode,detectCodec,detectContainer,detectHDR,detectBitDepth,detectAudioChannels,extractAudio,extractAudioBitrate,detectSource,detectDetailedSource,extractVideoVariants,
+  isJunkTitle,isGenericTitleCandidate,isMetadataLine,
   normalizeLanguageList,classifyLanguages,detectReleaseMetadata,extractAspectRatio,extractRuntime,extractCertification,extractMediaMetadata,
   extractTitleFromStreamingUrl, normalizeGdflixUrl, isKnownProviderHost,
   extractYear, extractYearCandidates,
@@ -1744,58 +1851,61 @@ module.exports = {
 
 // ─── MANUAL INPUT PARSER ────────────────────────────────────────────────────
 // Parses a single raw filename/paste line into a structured entry.
-// Returns { title, year, quality, size, codec, hdr, audio, language, season, episode, type }
+// Returns { title, year, quality, size, codec, hdr, audio, audioBitrate, language, season, episode, type, ... }
 function parseManualInput(line) {
   if (!line || !line.trim()) return null;
   const raw = line.trim();
 
-  // Extract size  e.g. 1.2GB, 800MB, 1,200 MB
-  // Reuse the canonical extractor so manual and quick-paste sizes stay consistent.
   const size = extractSize(raw);
-
-  // Extract quality
   const quality = normalizeQuality(raw) || 'HD';
-
-  // Extract codec, HDR, audio from filename
   const codec = detectCodec(raw) || 'Other';
   const container = detectContainer(raw) || null;
-  const hdr   = detectHDR(raw)   || null;
+  const hdr = detectHDR(raw) || null;
   const audio = extractAudio(raw) || null;
+  const audioBitrate = extractAudioBitrate(raw) || null;
   const source = detectSource(raw) || null;
+  const detailedSource = detectDetailedSource(raw) || source;
   const audioChannels = detectAudioChannels(raw) || null;
+  const bitDepth = detectBitDepth(raw) || null;
+  const variants = extractVideoVariants(raw);
 
-  // Extract season / episode
   const { season, episode } = extractSeasonEpisode(raw);
+  const langList = detectAllLanguages(raw).filter(l => l && l !== 'Multi');
+  const languageInfo = classifyLanguages(langList, raw);
+  const language = langList.join(', ') || '';
 
-  // Extract language
-  const language = detectAllLanguages(raw).filter(l => l !== 'Multi').join(', ') || '';
+  const year = extractYear([raw]);
 
-  // Extract year  (4-digit between 1900-2099, not part of resolution like 1080)
-  const yearMatch = raw.match(/(?<!\d)(19\d{2}|20\d{2})(?!\d)/);
-  const year = yearMatch ? parseInt(yearMatch[1]) : null;
-
-  // Detect type from filename cues
   let type = 'movie';
   if (season != null || /\bS\d{1,2}\b|\bSeason\b|\bEpisode\b|\bE\d{2,}\b/i.test(raw)) type = 'series';
   if (/\banime\b/i.test(raw)) type = 'anime';
 
-  // Strip all noise to get title
-  let title = raw
-    .replace(/(\d[\d,.]*\s*(?:GB|MB))/gi, '')     // size
-    .replace(/\b(4K|UHD|4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|HD|SD)\b/gi, '')  // quality
-    .replace(/\b(HEVC|H\.?265|x265|AVC|H\.?264|x264|AV1|VP9)\b/gi, '') // codec
-    .replace(/\b(TRUEHD|DTS[-.\s]?HD|DTS[-.\s]?X|DTS|ATMOS|EAC3|AC3|AAC|FLAC|MP3|DD[P+]?)\b/gi, '') // audio
-    .replace(/\b(HDR10\+?|DOLBY[\s.]?VISION|HLG|SDR|HDR)\b/gi, '') // hdr
-    .replace(/S\d{1,2}E\d{1,3}|Season\s*\d+|Episode\s*\d+/gi, '') // season/ep
-    .replace(/\[(.*?)\]|\{(.*?)\}|\((.*?)\)/g, '')  // bracketed tags
-    .replace(/(?<!\d)(19\d{2}|20\d{2})(?!\d)/g, '') // year
-    .replace(/[._\-]+/g, ' ')                        // dots/underscores
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  const title = cleanTitleForApi(raw, year) || raw.replace(/\.(?:mkv|mp4|avi|mov|m2ts|ts)$/i, '').trim();
 
-  // Remove source and edition markers from the manually parsed title.
-  title = title.replace(/\s*(BluRay|WEB-?DL|WEBRip|DVDRip|DVD[ ._-]?[59]|DVD|HDTV|Blu-?Ray|Remux|REMUX|Extended|Theatrical|Directors\.?Cut)\s*/gi, ' ').trim();
-  title = cleanTitleForApi(title) || title;
-
-  return { title, year, quality, size, codec, container, hdr, audio, audioChannels, source, language, season, episode, type, raw };
+  return {
+    title,
+    year,
+    quality,
+    size,
+    codec,
+    container,
+    hdr,
+    audio,
+    audioBitrate,
+    audioChannels,
+    bitDepth,
+    source,
+    detailedSource,
+    language,
+    languageType: languageInfo.languageType,
+    season,
+    episode,
+    type,
+    isIMAX: variants.isIMAX,
+    fps: variants.fps,
+    isRepack: variants.isRepack,
+    releaseType: variants.isRepack ? 'Repack' : variants.isProper ? 'Proper' : 'Original',
+    subtitles: variants.subtitles,
+    raw,
+  };
 }

@@ -17,6 +17,7 @@ const pages = [
   "public/admin/add-movie.html",
   "public/admin/add-series.html",
   "public/admin/bulk-import.html",
+  "public/admin/cleaner.html",
   "public/admin/collection.html",
   "public/admin/dashboard.html",
   "public/admin/fix-posters.html",

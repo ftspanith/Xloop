@@ -238,6 +238,7 @@ function normalizeAudioDisplayLabel(value) {
   const raw = String(value || '').trim();
   if (!raw) return '';
   return raw
+    .replace(/\bDDPA\b/ig, 'DDP Atmos')
     .replace(/E[.\s_-]?AC[.\s_-]?3/ig, 'DDP')
     .replace(/\bDDP\+?/ig, 'DDP')
     .replace(/\bDD\+|\bDD[.\s_-]+PLUS/ig, 'DDP')
@@ -250,11 +251,14 @@ function normalizeAudioDisplayLabel(value) {
 
 function detectAudioChannelsForDisplay(download) {
   const stored = String(download?.audioChannels || '').trim();
-  const layouts = /^(?:11\.1\.8|9\.1\.8|9\.1\.6|9\.1\.4|7\.2\.4|7\.2\.2|7\.1\.8|7\.1\.6|7\.1\.4|7\.1\.2|5\.2\.4|5\.1\.6|5\.1\.4|5\.1\.2|3\.1\.2|7\.2|5\.2|7\.1|6\.1|5\.1|4\.1|4\.0|3\.1|3\.0|2\.1|2\.0|1\.0)$/;
+  const layouts = /^(?:11\.1\.8|9\.1\.8|9\.1\.6|9\.1\.4|7\.2\.4|7\.2\.2|7\.1\.8|7\.1\.6|7\.1\.4|7\.1\.2|5\.2\.4|5\.1\.6|5\.1\.4|5\.1\.2|3\.1\.2|7\.2|5\.2|7\.1|7\.0|6\.1|6\.0|5\.1|5\.0|4\.1|4\.0|3\.1|3\.0|2\.1|2\.0|1\.0)$/;
   if (layouts.test(stored)) return stored;
-  const technicalText = [download?.filename || '', download?.tags || ''].join(' ');
-  const match = technicalText.match(/(?<!\d)(11\.1\.8|9\.1\.8|9\.1\.6|9\.1\.4|7\.2\.4|7\.2\.2|7\.1\.8|7\.1\.6|7\.1\.4|7\.1\.2|5\.2\.4|5\.1\.6|5\.1\.4|5\.1\.2|3\.1\.2|7\.2|5\.2|7\.1|6\.1|5\.1|4\.1|4\.0|3\.1|3\.0|2\.1|2\.0|1\.0)(?!\d)/i);
+  const technicalText = [download?.filename || '', download?.tags || ''].join(' ')
+    .replace(/(?<=(?:DD[P+]?|DDPA|EAC3|AC3|DTS|AAC|FLAC|OPUS|TRUEHD|L?PCM|ATMOS)[.\s_\-]*\d)_([01])(?=\b|_)/ig, '.$1');
+  const match = technicalText.match(/(?<!\d)(11\.1\.8|9\.1\.8|9\.1\.6|9\.1\.4|7\.2\.4|7\.2\.2|7\.1\.8|7\.1\.6|7\.1\.4|7\.1\.2|5\.2\.4|5\.1\.6|5\.1\.4|5\.1\.2|3\.1\.2|7\.2|5\.2|7\.1|7\.0|6\.1|6\.0|5\.1|5\.0|4\.1|4\.0|3\.1|3\.0|2\.1|2\.0|1\.0)(?!\d)/i);
   if (match) return match[1];
+  if (/\b8CH\b/i.test(technicalText)) return '7.1';
+  if (/\b6CH\b/i.test(technicalText)) return '5.1';
   if (/\b(?:STEREO|2CH)\b/i.test(technicalText)) return '2.0';
   if (/\b(?:MONO|1CH)\b/i.test(technicalText)) return '1.0';
   return '';
@@ -303,7 +307,8 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   const toMB = s => { if (!s) return 0; const n = parseFloat(s); return /GB/i.test(s) ? n*1024 : (n||0); };
 
   function normalizeSourceLabel(value) {
-    const s = String(value || '').toUpperCase();
+    const s = String(value || '').toUpperCase()
+      .replace(/\.(?:MKV|MP4|M4V|WEBM|AVI|MOV|TS|M2TS|ISO)$/i, '');
     if (/\bREMUX\b/.test(s)) return 'REMUX';
     if (/\b(?:BLU[.\s_-]?RAY|BLURAY|BDRIP|BRRIP|BD[ ._-]?(?:25|50)|BDMV)\b/.test(s)) return 'BluRay';
     if (/\bDVD[.\s_-]?9\b/.test(s)) return 'DVD9';
@@ -311,9 +316,19 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     if (/\bWEB[.\s_-]?DL\b|\bWEBDL\b/.test(s)) return 'WEB-DL';
     if (/\bWEB[.\s_-]?RIP\b|\bWEBRIP\b/.test(s)) return 'WEBRip';
     if (/\bHDTV\b/.test(s)) return 'HDTV';
+    if (/\bPDTV\b/.test(s)) return 'PDTV';
+    if (/\bDSAT\b|\bSAT[._\s-]?RIP\b|\bSATRIP\b/.test(s)) return 'SATRip';
     if (/\bHDRIP\b|\bHD[.\s_-]?RIP\b/.test(s)) return 'HDRip';
     if (/\bDVDRIP\b|\bDVD\b/.test(s)) return 'DVD';
-    if (/\b(?:CAMRIP|HDCAM|CAM)\b/.test(s)) return 'CAM';
+    if (/\bDVDSCR\b|\bDVD[._-]?SCR\b/.test(s)) return 'DVDScr';
+    if (/\bHDCAM\b/.test(s)) return 'HDCAM';
+    if (/\b(?:CAMRIP|CAM)\b/.test(s)) return 'CAM';
+    if (/\bHDTS\b/.test(s)) return 'HDTS';
+    if (/\b(?:TELESYNC|TS)\b/.test(s)) return 'TS';
+    if (/\b(?:TELECINE|TC)\b/.test(s)) return 'TC';
+    if (/\bR5\b/.test(s)) return 'R5';
+    if (/\bVHS[._\s-]?RIP\b|\bVHSRIP\b/.test(s)) return 'VHSRip';
+    if (/\bPPV\b/.test(s)) return 'PPV';
     return '';
   }
 
@@ -334,21 +349,32 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
 
     let res = dl.quality || 'HD';
     // Override from filename if filename has explicit quality token
-    if (/2160p|\b4k\b|\buhd\b/i.test(fn) || /\b4k\b/i.test(tags)) res = '4K';
-    else if (/1080p/i.test(fn)) res = '1080p';
+    if (/4320p|\b8k\b/i.test(fn) || /\b8k\b/i.test(tags)) res = '8K';
+    else if (/2160p|\b4k\b|\buhd\b/i.test(fn) || /\b4k\b/i.test(tags)) res = '4K';
+    else if (/1440p|\b2k\b|\bqhd\b/i.test(fn)) res = '1440p';
+    else if (/1080p|\bBD[._-]?(?:50|25)\b|\bBDMV\b/i.test(fn)) res = '1080p';
     else if (/720p/i.test(fn))  res = '720p';
+    else if (/576p/i.test(fn))  res = '576p';
+    else if (/540p/i.test(fn))  res = '540p';
     else if (/480p/i.test(fn))  res = '480p';
     else if (/360p/i.test(fn))  res = '360p';
+    else if (/240p/i.test(fn))  res = '240p';
     // dl.quality already set above as fallback when filename has no quality
 
     // HDR: DB-stored field first, then detect from filename
     let hdr = dl.hdr || '';
     if (!hdr) {
-      if (/dolby.?vision|\.dv\b|dovi/i.test(fn)) hdr = 'DV';
-      else if (/ dv /i.test(fn))   hdr = 'DV';
-      else if (/hdr10\+/i.test(fn)) hdr = 'HDR10+';
-      else if (/hdr10\b/i.test(fn)) hdr = 'HDR10';
-      else if (/\bhdr\b/i.test(fn)) hdr = 'HDR';
+      const hasDV = /\bdolby[\s._-]*vision\b|\bdovi\b|(?:^|[.\s_\-+|(\[])dv(?=$|[.\s_\-+|)\]])/i.test(fn);
+      const hasHDR10P = /hdr10\+|hdr10p/i.test(fn);
+      const hasHDR10 = !hasHDR10P && /\bhdr10\b/i.test(fn);
+      const hasHDR = !hasHDR10P && !hasHDR10 && /\bhdr\b/i.test(fn);
+      if (hasDV && hasHDR10P) hdr = 'Dolby Vision + HDR10+';
+      else if (hasDV && hasHDR10) hdr = 'Dolby Vision + HDR10';
+      else if (hasDV) hdr = 'DV';
+      else if (hasHDR10P) hdr = 'HDR10+';
+      else if (hasHDR10) hdr = 'HDR10';
+      else if (hasHDR) hdr = 'HDR';
+      else if (/\bhlg\b/i.test(fn)) hdr = 'HLG';
       else if (/\bsdr\b/i.test(fn)) hdr = 'SDR';
     }
 
@@ -356,9 +382,18 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     let codec = dl.codec || '';
     if (!codec || codec === 'Other') {
       codec = '';
-      if      (/\bav1\b/i.test(fn))             codec = 'AV1';
-      else if (/hevc|h\.265|x265/i.test(fn))    codec = 'HEVC';
-      else if (/\bavc\b|h\.264|x264/i.test(fn)) codec = 'AVC';
+      if      (/\bvvc\b|h\.?266|x266/i.test(fn)) codec = 'VVC';
+      else if (/\bav1\b/i.test(fn))             codec = 'AV1';
+      else if (/\bvp9\b/i.test(fn))             codec = 'VP9';
+      else if (/\bvp8\b/i.test(fn))             codec = 'VP8';
+      else if (/hevc|h\.?265|x265/i.test(fn))   codec = 'HEVC';
+      else if (/\bavc\b|h\.?264|x264/i.test(fn)) codec = 'AVC';
+      else if (/\bprores\b/i.test(fn))          codec = 'ProRes';
+      else if (/\bvc[._-]?1\b/i.test(fn))       codec = 'VC-1';
+      else if (/\bmpeg[._-]?2\b/i.test(fn))     codec = 'MPEG-2';
+      else if (/\bmpeg[._-]?4\b/i.test(fn))     codec = 'MPEG-4';
+      else if (/\bxvid\b/i.test(fn))            codec = 'Xvid';
+      else if (/\bdivx\b/i.test(fn))            codec = 'DivX';
     }
     // Normalize stored codec values
     if (codec && /hevc|h\.265|x265/i.test(codec))      codec = 'HEVC';
@@ -371,8 +406,9 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     // Audio: preserve stored metadata first, then recognize common release-codec aliases.
     let audio = dl.audio || '';
     if (!audio) {
+      const hasDDPA = /\bddp[.\s_-]*a(?:tmos)?(?=\d|[.\s_\-+)]|$)/i.test(fn);
       if (/truehd/i.test(fn)) audio = /\batmos\b/i.test(fn) ? 'TrueHD Atmos' : 'TrueHD';
-      else if (/dts[.\s_-]?x\b/i.test(fn)) audio = 'DTS:X';
+      else if (/dts[:.\s_-]?x\b/i.test(fn)) audio = 'DTS:X';
       else if (/dts[.\s_-]?hd[.\s_-]?ma\b|dts[.\s_-]?hd[.\s_-]?master[.\s_-]*audio\b/i.test(fn)) audio = 'DTS-HD MA';
       else if (/dts[.\s_-]?hd[.\s_-]?(?:hra|hr)\b|dts[.\s_-]?hd[.\s_-]*high[.\s_-]*resolution[.\s_-]*audio\b/i.test(fn)) audio = 'DTS-HD HRA';
       else if (/dts[.\s_-]?hd\b/i.test(fn)) audio = 'DTS-HD';
@@ -381,8 +417,9 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
       else if (/dts[.\s_-]?express\b/i.test(fn)) audio = 'DTS Express';
       else if (/dolby[.\s_-]*digital[.\s_-]*ex|\bdd[.\s_-]*ex\b/i.test(fn)) audio = 'DD-EX';
       else if (/e[.\s_-]?ac[.\s_-]?3[.\s_-]*joc\b|\bddp[.\s_-]*joc\b/i.test(fn)) audio = 'EAC3 JOC';
-      else if (/e[.\s_-]?ac[.\s_-]?3|\bddp\+?|\bdd\+|dolby[.\s_-]*digital[.\s_-]*plus/i.test(fn)) audio = /\batmos\b/i.test(fn) ? 'DDP Atmos' : 'DDP';
-      else if (/\bac[.\s_-]?3\b|\bdd5[.\s_-]?1|\bdd\b|dolby[.\s_-]*digital/i.test(fn)) audio = 'DD';
+      else if (hasDDPA || /e[.\s_-]?ac[.\s_-]?3|\bddp\+?|\bdd\+|dolby[.\s_-]*digital[.\s_-]*plus/i.test(fn)) audio = (hasDDPA || /\batmos\b/i.test(fn)) ? 'DDP Atmos' : 'DDP';
+      else if (/\bdts\b/i.test(fn)) audio = 'DTS';
+      else if (/\bac[.\s_-]?3\b|\bdd(?=\d|[.\s_\-+)]|$)|dolby[.\s_-]*digital/i.test(fn)) audio = 'DD';
       else if (/\bac[.\s_-]?4\b/i.test(fn)) audio = 'AC4';
       else if (/\bmpeg[.\s_-]*h(?:[.\s_-]*3d)?\b/i.test(fn)) audio = 'MPEG-H';
       else if (/\bauro[.\s_-]?3d\b/i.test(fn)) audio = 'Auro-3D';
@@ -440,7 +477,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   const rows = [];
   const seenUrls = new Set();
   const HOST_RANK = {
-    'GDFlix':0,'HubCloud':1,'FilePress':2,'DTFlix':3,'TMBCloud':4,
+    'GDFlix':0,'GDFLix':0,'HubCloud':1,'FilePress':2,'DTFlix':3,'TMBCloud':4,
     'DriveNext':5,'FileBee':6,'BuzzHeavier':7,'PixelDrain':8,
     'StreamTape':9,'MixDrop':10,'DoodStream':11,'1Fichier':12,'CatBox':13,
     'Direct':14,'Download':99
@@ -594,10 +631,15 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
 
   // ─ HDR badge palette ─────────────────────────────────────────────────────
   const HDR_COLORS = {
+    'Dolby Vision + HDR10+':{bg:'rgba(168,85,247,0.18)', border:'rgba(168,85,247,0.45)', text:'#c084fc'},
+    'Dolby Vision + HDR10': {bg:'rgba(168,85,247,0.16)', border:'rgba(168,85,247,0.42)', text:'#c084fc'},
+    'Dolby Vision + HDR':   {bg:'rgba(168,85,247,0.15)', border:'rgba(168,85,247,0.4)',  text:'#c084fc'},
+    'Dolby Vision':         {bg:'rgba(168,85,247,0.15)', border:'rgba(168,85,247,0.4)',  text:'#c084fc'},
     'DV':    {bg:'rgba(168,85,247,0.15)',  border:'rgba(168,85,247,0.4)',  text:'#c084fc'},
     'HDR10+':{bg:'rgba(245,158,11,0.15)',  border:'rgba(245,158,11,0.4)',  text:'#fbbf24'},
     'HDR10': {bg:'rgba(59,130,246,0.15)',  border:'rgba(59,130,246,0.4)',  text:'#60a5fa'},
     'HDR':   {bg:'rgba(59,130,246,0.10)',  border:'rgba(59,130,246,0.3)',  text:'#93c5fd'},
+    'HLG':   {bg:'rgba(16,185,129,0.12)',  border:'rgba(16,185,129,0.35)', text:'#34d399'},
     'SDR':   {bg:'rgba(107,114,128,0.15)', border:'rgba(107,114,128,0.4)', text:'#9ca3af'},
   };
 

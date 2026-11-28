@@ -85,8 +85,9 @@ function createWideCard(item, type, index = 0) {
   // Bottom info dynamic badges
   let badgesHtml = '';
   
-  if (item.codecs && item.codecs.length > 0) {
-    badgesHtml += item.codecs.map(c => `<span class="c-badge c-badge-glass c-codec">${c}</span>`).join('');
+  const visibleWideCodecs = getVisibleVideoCodecs(item);
+  if (visibleWideCodecs.length > 0) {
+    badgesHtml += visibleWideCodecs.map(c => `<span class="c-badge c-badge-glass c-codec">${c}</span>`).join('');
   }
   
   if (item.languages && item.languages.length > 0) {

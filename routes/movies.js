@@ -350,7 +350,12 @@ router.get('/:id', async (req, res) => {
 // ── POST /api/movies ──────────────────────────────────────────────────────────
 router.post('/', auth, async (req, res) => {
   try {
-    const movie = await Movie.create(req.body);
+    const payload = { ...(req.body || {}) };
+    if (Array.isArray(payload.downloads) && payload.downloads.length) {
+      const { recomputeAggregates } = require('../pipeline_full');
+      if (typeof recomputeAggregates === 'function') recomputeAggregates(payload);
+    }
+    const movie = await Movie.create(payload);
     res.status(201).json(movie);
   } catch (err) {
     res.status(400).json({ message: err.message });

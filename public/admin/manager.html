@@ -224,6 +224,17 @@
     @media (max-width: 380px) {
       .movie-grid { grid-template-columns: 1fr !important; }
     }
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; z-index: 9999;
+      background: #1a1d27; border: 1px solid rgba(255,255,255,0.12);
+      color: #fff; padding: 12px 18px; border-radius: 10px;
+      font-size: 0.85rem; font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      opacity: 0; pointer-events: none; transform: translateY(10px);
+      transition: all 0.25s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.error { border-color: rgba(239,68,68,0.5); background: #2a1216; color: #fca5a5; }
   </style>
 </head>
 <body>
@@ -526,7 +537,9 @@
   </div>
 </div>
 
+<div class="toast" id="toast"></div>
 <script src="/js/admin.js"></script>
+<script src="/js/cleaner-autopaste.js"></script>
 <script>
 //  Globals 
 let token = localStorage.getItem('xloop_admin_token') || '';
@@ -988,17 +1001,25 @@ function detectHostJS(url) {
   const normalized = normalizeGdflixUrl(url);
   let hostname = '';
   try { hostname = new URL(normalized).hostname.toLowerCase(); } catch (_) {}
-  if (hostname === 'gdflix.dev') return 'GDFlix';
+  if (hostname === 'gdflix.dev' || /gdflix|gdtot|extralink|neolinks|gtlinks/i.test(url)) return 'GDFlix';
   if (hostname === 'hubcloud.one' || /hubcloud|drivehub/i.test(url)) return 'HubCloud';
   if (/gdlink/i.test(url)) return 'GDLink';
   if (/tmbcloud/i.test(url)) return 'TMBCloud';
+  if (/dtflix|dotflix/i.test(url)) return 'DTFlix';
+  if (/drivenext/i.test(url)) return 'DriveNext';
+  if (/filebee/i.test(url)) return 'FileBee';
+  if (/buzzheavier/i.test(url)) return 'BuzzHeavier';
   if (/terabox/i.test(url)) return 'TeraBox';
   if (/gofile/i.test(url)) return 'GoFile';
   if (/pixeldrain/i.test(url)) return 'PixelDrain';
   if (/drive\.google/i.test(url)) return 'Google Drive';
   if (/1fichier/i.test(url)) return '1Fichier';
-  if (/filepress/i.test(url)) return 'FilePress';
+  if (/filepress|fpgo/i.test(url)) return 'FilePress';
   if (/streamtape/i.test(url)) return 'StreamTape';
+  if (/mixdrop/i.test(url)) return 'MixDrop';
+  if (/doodstream|dood\./i.test(url)) return 'DoodStream';
+  if (/catbox/i.test(url)) return 'CatBox';
+  if (/krakenfiles/i.test(url)) return 'KrakenFiles';
   return 'Download';
 }
 
@@ -1060,6 +1081,42 @@ async function deleteMovie() {
 
 //  Init 
 addLinkRow();
+
+function applyCleanerToManager(data) {
+  if (!data) return;
+  if (data.title && !document.getElementById('add-title').value.trim()) {
+    document.getElementById('add-title').value = data.title;
+  }
+  if (data.year && !document.getElementById('add-year').value.trim()) {
+    document.getElementById('add-year').value = data.year;
+  }
+  const items = Array.isArray(data.json) ? data.json : [];
+  const fns = Array.isArray(data.cleanedFilenames) ? data.cleanedFilenames : [];
+  if (items.length) {
+    const container = document.getElementById('links-container');
+    container.innerHTML = '';
+    items.forEach((item, idx) => {
+      const fn = fns[idx] || '';
+      const lang = item.language || '';
+      const sz = item.size || '';
+      (item.links || []).forEach(lk => {
+        if (lk && lk.url) addLinkRow(lk.url, fn, sz, lang);
+      });
+    });
+    if (!container.children.length) addLinkRow();
+  }
+}
+
+(function wireManagerCleaner() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('from') === 'cleaner') switchTab('add');
+  if (typeof XloopCleaner !== 'undefined') {
+    XloopCleaner.wireQuickPasteCleaner({
+      onApplyCleaned: applyCleanerToManager,
+      onApplyJson: applyCleanerToManager,
+    });
+  }
+})();
 
   // ── Mobile sidebar ────────────────────────────────────────
 </script>

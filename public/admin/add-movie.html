@@ -15,6 +15,7 @@
       <a href="/admin/add-movie.html" class="active"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>+ Add Movie</span></a>
       <a href="/admin/add-series.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4V2m8 2V2M8 20v2m8-2v2M3 9h18"/></svg><span>+ Add Series</span></a>
       <a href="/admin/add-manual.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>Smart Add</span></a>
+      <a href="/admin/cleaner.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.3L18 9.2l-4.1 1.9L12 15.4l-1.9-4.3L6 9.2l4.1-1.9z"/></svg><span>Filename Cleaner</span></a>
       <a href="/admin/bulk-import.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><span>Bulk Import</span></a>
       <a href="/admin/manager.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg><span>Content Manager</span></a>
       <a href="/admin/fix-posters.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span>Fix Posters</span></a>
@@ -82,9 +83,14 @@
           <div class="form-group">
             <label class="form-label">Quality</label>
             <select id="quality" class="form-select">
+              <option value="8K">8K</option>
               <option value="4K">4K</option>
+              <option value="1440p">1440p</option>
               <option value="1080p" selected>1080p</option>
               <option value="720p">720p</option>
+              <option value="480p">480p</option>
+              <option value="360p">360p</option>
+              <option value="SD">SD</option>
               <option value="CAM">CAM</option>
             </select>
           </div>
@@ -130,8 +136,40 @@
   
   <div class="toast" id="toast">Message here</div>
   <script src="/js/admin.js"></script>
+  <script src="/js/cleaner-autopaste.js"></script>
   <script>
     checkAuth();
+
+    function applyCleanerToMovieForm(data) {
+      if (!data) return;
+      if (data.title && !document.getElementById('title').value.trim()) {
+        document.getElementById('title').value = data.title;
+      }
+      if (data.year && !document.getElementById('year').value.trim()) {
+        document.getElementById('year').value = data.year;
+      }
+      const items = Array.isArray(data.json) ? data.json : [];
+      if (items.length) {
+        const order = ['8K', '4K', '1440p', '1080p', '720p', '480p', '360p', 'SD', 'CAM'];
+        const bestQ = order.find(q => items.some(item => item.quality === q));
+        if (bestQ && document.querySelector(`#quality option[value="${bestQ}"]`)) {
+          document.getElementById('quality').value = bestQ;
+        }
+        const fns = Array.isArray(data.cleanedFilenames) ? data.cleanedFilenames : [];
+        const withFilenames = items.map((entry, idx) => ({
+          ...entry,
+          ...(fns[idx] ? { filename: fns[idx] } : {}),
+        }));
+        document.getElementById('downloadsJson').value = JSON.stringify(withFilenames, null, 2);
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      XloopCleaner.wireQuickPasteCleaner({
+        onApplyCleaned: applyCleanerToMovieForm,
+        onApplyJson: applyCleanerToMovieForm,
+      });
+    });
     
     // Toggle logic
     let isFeatured = false;

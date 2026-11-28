@@ -59,11 +59,12 @@ function sourceScore(value) {
   if (/\bbd[._-]?(50|25)\b|\bbdmv\b/.test(s)) return 34;
   if (/web.?dl/.test(s)) return 31;
   if (/web.?rip/.test(s)) return 25;
-  if (/hdtv/.test(s)) return 18;
+  if (/hdtv|pdtv|satrip/.test(s)) return 18;
   if (/dvd.?9/.test(s)) return 16;
   if (/dvd.?5|\bdvd\b/.test(s)) return 14;
   if (/hdrip|hd.?rip/.test(s)) return 12;
-  if (/\bcam\b|hdcam|camrip/.test(s)) return 2;
+  if (/dvdscr|r5|ppv/.test(s)) return 8;
+  if (/\bcam\b|hdcam|camrip|\bhdts\b|\bts\b|\btc\b/.test(s)) return 2;
   // v2: Telegram-specific rip groups mapped to their quality tier
   // --- WEB-DL quality rip groups ---
   if (/\b(telly|techy|teamdr|hdhub|moviesmod|filmy4wap|fztvseries|south-?dubs|south-?indian-?hub)\b/.test(s)) return 28;
@@ -87,6 +88,7 @@ function resolutionScore(value) {
 // v2: Added VP9 (5), VP8 (3), ProRes (8), VC-1 (2)
 function codecScore(value) {
   const s = String(value || '').toLowerCase();
+  if (/vvc|h\.?266|x266/.test(s))       return 10;
   if (/av1/.test(s))                     return 10;
   if (/prores/.test(s))                  return 8;  // ProRes is high-quality mastering
   if (/hevc|h\.265|x265/.test(s))        return 7;
@@ -94,26 +96,26 @@ function codecScore(value) {
   if (/vp9/.test(s))                     return 5;  // VP9 WEB-DL quality comparable to x264
   if (/vp8/.test(s))                     return 3;
   if (/mpeg[._-]?[24]|xvid|divx/.test(s)) return 2;
-  if (/vc[._-]?1|wmv3/.test(s))         return 2;
+  if (/vc[._-]?1|wmv/.test(s))           return 2;
   return 0;
 }
 
 // ─── HDR Score (max 10, was 7) ────────────────────────────────────────────────
-// v2: Combined DV+HDR10 is additive; both flags scored
+// v2: Combined DV+HDR10 / DV+HDR10+ is additive; both flags scored
 function hdrScore(value) {
   const s = String(value || '').toLowerCase();
   let score = 0;
   const hasDV   = /dolby.?vision|\bdovi\b|\.dv\.|\bdv\b/.test(s);
-  const hasHDR10Plus = /hdr10\+?p/.test(s) || /hdr10\+/.test(s);
-  const hasHDR10 = /hdr10(?!\+)/.test(s);
-  const hasHDR   = /\bhdr\b/.test(s);
+  const hasHDR10Plus = /hdr10\+|hdr10p/.test(s);
+  const hasHDR10 = !hasHDR10Plus && /hdr10/.test(s);
+  const hasHDR   = !hasHDR10Plus && !hasHDR10 && /\b(?:hdr|pq)\b/.test(s);
   const hasHLG   = /hlg/.test(s);
   if (hasDV)        score += 7;
   if (hasHDR10Plus) score += 6;
   else if (hasHDR10) score += 5;
   else if (hasHDR)   score += 4;
   if (hasHLG)        score += 2;
-  // Combined DV+HDR10 bonus (dual-layer disc)
+  // Combined DV+HDR10/HDR10+ bonus (dual-layer disc/stream)
   if (hasDV && (hasHDR10 || hasHDR10Plus)) score += 1;
   return Math.min(score, 10);
 }
@@ -122,11 +124,11 @@ function hdrScore(value) {
 function audioScore(value) {
   const s = String(value || '').toLowerCase();
   let score = 0;
-  if (/truehd|dts.?hd|dts.?x/.test(s)) score += 7;
-  else if (/ddp|e.?ac.?3|ac.?3|dts/.test(s)) score += 5;
+  if (/truehd|dts.?hd|dts[.:]?x/.test(s)) score += 7;
+  else if (/ddpa?|e.?ac.?3|ac.?3|dts/.test(s)) score += 5;
   else if (/aac|flac|alac|lpcm|pcm/.test(s)) score += 3;
   else if (/mp3|vorbis|opus/.test(s)) score += 2;
-  if (/atmos/.test(s)) score += 3;
+  if (/atmos|\bddpa\b/.test(s)) score += 3;
   if (/7\.1/.test(s)) score += 2;
   else if (/5\.1/.test(s)) score += 1;
   if (/\bdt:?x\b/.test(s)) score += 1; // DTS:X bonus (immersive)

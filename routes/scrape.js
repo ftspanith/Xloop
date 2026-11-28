@@ -17,6 +17,7 @@ const {
   telegramMessageText,
 } = require('../utils/telegram-ingestion');
 const { buildMissingMetadataUpdate } = require('../utils/extractedLinkMerge');
+const { cleanEntries, cleanRawText } = require('../utils/filenameCleaner');
 const {
   classifyUrl,
   normalizeQuality,
@@ -1299,94 +1300,19 @@ router.get('/json-search-links', auth, async (req, res) => {
 });
 
 // ── POST /api/scrape/filename-cleaner ──────────────────────────────────────
-// Input:  { entries: [{ filename, size?, urls: ['https://...'] }] }
-// Output: { cleanedFilenames: ['...'], json: [ { quality, size, language, ... } ] }
-//
-// Rules (must match user spec exactly):
-//  - Cleaned filename order: Title (Year) Quality Source HDR [Language Audio] ESub Codec.mkv
-//  - JSON schema: quality, size, language, source, hdr (omit if absent), codec, audio,
-//    links:[{ host, url, isFast }]
-//  - isFast: always false unless caller says otherwise
-//  - host names from detectHost(): 'GDFLix', 'HubCloud', 'TMBCloud' (note capital L on GDFLix)
-//  - No invented metadata, no omitted versions/links
+// Input:  { rawText: "..." }  OR  { entries: [{ filename, size?, urls: ['https://...'] }] }
+// Output: { title, year, contentType, cleanedFilenames: ['...'], json: [...], markdownOutput }
 router.post('/filename-cleaner', auth, (req, res) => {
   try {
+    const rawText = typeof req.body?.rawText === 'string' ? req.body.rawText.trim() : '';
     const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
-    if (!entries.length) return res.status(400).json({ error: 'entries array is required' });
 
-    const cleanedFilenames = [];
-    const jsonOutput       = [];
-
-    for (const entry of entries) {
-      const raw      = (entry.filename || '').trim();
-      const rawSize  = (entry.size || '').trim();
-      const urls     = Array.isArray(entry.urls) ? entry.urls.map(u => (u || '').trim()).filter(Boolean) : [];
-      if (!raw) continue;
-
-      // ── Detect all metadata ───────────────────────────────────────────────
-      const title    = cleanTitleForApi(raw) || raw.split(/[\.\s_-]/)[0] || raw;
-      const year     = extractYear([raw]) || null;
-      const quality  = normalizeQuality(raw) || 'HD';
-      const source   = detectSource(raw) || '';
-      const hdr      = detectHDR(raw) || '';
-      const codec    = detectCodec(raw) || 'x264';
-      const audio    = extractAudio(raw) || '';
-      const channels = detectAudioChannels(raw) || '';
-      const size     = rawSize || extractSize(raw) || '';
-
-      // ── Language: if multi → 'MULTi', else first detected language ────────
-      const langList = detectAllLanguages(raw).filter(l => l && l !== 'Multi');
-      const { languageType } = classifyLanguages(langList, raw);
-      const language = languageType === 'Multi' ? 'MULTi' : (langList[0] || 'English');
-
-      // ── ESub: preserve from raw filename ─────────────────────────────────
-      const hasESub = /\b[Ee][Ss][Uu][Bb][Ss]?\b/.test(raw);
-
-      // ── Build cleaned audio string (codec + channels + bitrate) ──────────
-      // e.g. "DDP 5.1 192Kbps" — extractAudio already returns full string
-      let audioStr = audio;
-      if (channels && audio && !audio.includes(channels.trim())) {
-        audioStr = `${audio} ${channels}`.trim();
-      }
-
-      // ── Reconstruct cleaned filename ──────────────────────────────────────
-      // Order: Title (Year) Quality Source HDR [Language Audio] ESub Codec.mkv
-      const parts = [];
-      parts.push(title);
-      if (year) parts.push(`(${year})`);
-      if (quality) parts.push(quality);
-      if (source) parts.push(source);
-      if (hdr) parts.push(hdr);
-      if (language && audioStr) parts.push(`[${language} (${audioStr})]`);
-      else if (language) parts.push(`[${language}]`);
-      if (hasESub) parts.push('ESub');
-      parts.push(codec);
-      const cleanedFilename = parts.join(' ') + '.mkv';
-      cleanedFilenames.push(cleanedFilename);
-
-      // ── Build links array ─────────────────────────────────────────────────
-      const links = urls.map(url => {
-        // detectHost returns 'GDFlix' — capitalise the L to 'GDFLix' per spec
-        const rawHost = detectHost(url) || classifyUrl(url) || 'Direct';
-        const host = rawHost === 'GDFlix' ? 'GDFLix' : rawHost;
-        return { host, url, isFast: false };
-      });
-
-      // ── Build JSON entry (omit hdr key entirely if no HDR found) ─────────
-      const jsonEntry = {
-        quality,
-        size,
-        language,
-        source,
-        ...(hdr ? { hdr } : {}),
-        codec,
-        audio: audioStr || audio,
-        links,
-      };
-      jsonOutput.push(jsonEntry);
+    if (!rawText && !entries.length) {
+      return res.status(400).json({ error: 'Provide rawText or entries array' });
     }
 
-    return res.json({ cleanedFilenames, json: jsonOutput });
+    const result = rawText ? cleanRawText(rawText) : cleanEntries(entries);
+    return res.json(result);
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
