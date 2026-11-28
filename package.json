@@ -56,6 +56,11 @@
 
     "normalize:links": "node scripts/normalize-links.js",
 
+    "tg:session": "node scripts/create-telegram-session.js --account=2",
+    "tg:session:acc1": "node scripts/create-telegram-session.js --account=1",
+    "tg:verify": "node scripts/create-telegram-session.js --verify --account=1",
+    "tg:verify:acc2": "node scripts/create-telegram-session.js --verify --account=2",
+
     "share": "node share.js",
     "disable-sharing": "node scripts/disable-sharing.js",
     "enable-sharing": "node scripts/enable-sharing.js",
