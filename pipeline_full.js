@@ -1491,6 +1491,7 @@ async function main(opts = {}) {
     retryWrites:              true,
   };
   let mongoConnected = false;
+  let intentionalDisconnect = false;
   if (mongoose.connection.readyState === 1) {
     mongoConnected = true;
     ok('MongoDB already connected');
@@ -1507,9 +1508,11 @@ async function main(opts = {}) {
     }
     if (!mongoConnected) { fail('Could not connect to MongoDB after 5 attempts. Aborting.'); throw new Error('MongoDB connection failed'); }
     mongoose.connection.on('disconnected', async () => {
+      if (intentionalDisconnect) return;
       warn('MongoDB disconnected mid-run — attempting reconnect...');
       for (let i = 1; i <= 5; i++) {
-        try { await sleep(i * 3000); await mongoose.connect(process.env.MONGODB_URI, MONGO_OPTS); log('MongoDB reconnected.'); break; }
+        if (intentionalDisconnect) return;
+        try { await sleep(i * 3000); if (intentionalDisconnect) return; await mongoose.connect(process.env.MONGODB_URI, MONGO_OPTS); log('MongoDB reconnected.'); break; }
         catch(_) { warn(`Reconnect attempt ${i}/5 failed`); }
       }
     });
@@ -1709,6 +1712,7 @@ async function main(opts = {}) {
 
   await phaseImport(allEntries, RESUME, IS_STOP_REQUESTED);
   ok('Import complete');
+  intentionalDisconnect = true;
   try { await mongoose.disconnect(); } catch(_) {}
 
   // STEP 5: Heal
@@ -1728,7 +1732,9 @@ async function main(opts = {}) {
 
 // ── When run directly from CLI ────────────────────────────────────────────────
 if (IS_MAIN) {
-  main().catch(e => { fail(`Pipeline failed: ${e.message}`); process.exit(1); });
+  main()
+    .then(() => process.exit(0))
+    .catch(e => { fail(`Pipeline failed: ${e.message}`); process.exit(1); });
 }
 
 // ── When require()'d by orchestrator route ────────────────────────────────────
