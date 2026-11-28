@@ -127,6 +127,7 @@
       if (/filepress|fpgo/.test(u)) return 'FilePress';
       if (/dtflix|dotflix/.test(u)) return 'DTFlix';
       if (/drivenext/.test(u)) return 'DriveNext';
+      if (/appdrive/.test(u)) return 'AppDrive';
       if (/filebee/.test(u)) return 'FileBee';
       if (/pixeldrain/.test(u)) return 'PixelDrain';
       if (/buzzheavier/.test(u)) return 'BuzzHeavier';

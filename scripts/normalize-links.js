@@ -12,11 +12,18 @@ const IS_DRY_RUN = process.argv.includes('--dry-run');
 
 const GDFLIX_RE   = /^https?:\/\/(?:[^/]+\.)?(?:gdflix\.(?:dev|to|one|link|net|dad|cfd|io|xyz)|gdlink\.dev)/i;
 const HUBCLOUD_RE = /^https?:\/\/(?:[^/]+\.)?(?:hubcloud\.(?:foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best)|drivehub\.(?:dev|to|in|online))/i;
+const FILEPRESS_RE = /^https?:\/\/(?:[^/]+\.)?(?:filepress|fpgo|filebee)\.[a-z]{2,}/i;
 
 function normalizeUrl(url) {
   if (!url) return url;
   try {
     const parsed = new URL(String(url).trim());
+    if (FILEPRESS_RE.test(parsed.toString())) {
+      parsed.protocol = 'https:';
+      parsed.hostname = 'rt.filepress.baby';
+      parsed.port = '';
+      return parsed.toString();
+    }
     if (GDFLIX_RE.test(parsed.toString())) {
       parsed.protocol = 'https:';
       parsed.hostname = 'gdflix.dev';
@@ -47,7 +54,7 @@ async function run() {
         const oldUrl = String(link.url || '');
         const n = normalizeUrl(oldUrl);
         const newHost = detectHost(n);
-        const isFast = /gdflix|hubcloud|gdlink|tmbcloud/i.test(n);
+        const isFast = /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(n);
         if (n !== oldUrl || (link.host || 'Download') !== newHost || (isFast && !link.isFast)) {
           link.url = n;
           link.host = newHost;

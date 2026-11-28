@@ -86,7 +86,7 @@ function normalizeUrl(url) {
 }
 
 // Only accept these as valid bypassed direct URLs (reliable cloud hosts only)
-const DIRECT_HOST_RE = /gdflix|hubcloud|tmbcloud|1fichier|filemoon|streamtape|pixeldrain|krakenfiles|buzzheavier|doodstream|mixdrop/i;
+const DIRECT_HOST_RE = /gdflix|hubcloud|tmbcloud|filepress|filebee|drivenext|appdrive|1fichier|filemoon|streamtape|pixeldrain|krakenfiles|buzzheavier|doodstream|mixdrop/i;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // BYPASS ENGINE  (ported from bypass_bot.js — bypassSofturl)
@@ -874,7 +874,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         sourceDate: item.date || '',
         fileYear: item.fileYear || extractYear([filename]) || null,
         season: correctSeason, episode: correctEpisode,
-        links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink|tmbcloud/i.test(finalUrl) }],
+        links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(finalUrl) }],
       };
 
       if (dbRec) {

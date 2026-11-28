@@ -139,7 +139,7 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     duration: rawEntry.duration || mediaMeta.duration || '',
     certification: rawEntry.certification || mediaMeta.certification || '',
     bypassedUrl: rawEntry.bypassedUrl ? normalizeTelegramUrl(rawEntry.bypassedUrl) : '',
-    isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee|filepress|dtflix/i.test(normalizedUrl),
+    isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee|filepress|drivenext|appdrive|dtflix/i.test(normalizedUrl),
     sourceAccount: resolvedSourceAccount,
     uploadBatch: batchId || rawEntry.uploadBatch || '',
   };
@@ -1043,7 +1043,7 @@ async function getJsonMessages() {
 }
 
 // ── Shared shortener filter — used by both json-search-links and collection-links-fuzzy ──
-const SHORTENER_FILTER_RE = /fpgo\.xyz|filepress\.|bit\.ly|tinyurl\.com|gplinks\.co|vplink\.in|dtflix\.ink|dd-stream\.vercel\.app|driveleech\.|linkshost\.|shareus\.|ouo\.io|adf\.ly|youtu\.be|youtube\.com|t\.me|instafily\.|link\.sharechat/i;
+const SHORTENER_FILTER_RE = /gdtot\.|extralink\.|neolinks\.|gtlinks\.|bit\.ly|tinyurl\.com|gplinks\.co|vplink\.in|dtflix\.ink|dd-stream\.vercel\.app|driveleech\.|linkshost\.|shareus\.|ouo\.io|adf\.ly|youtu\.be|youtube\.com|t\.me|instafily\.|link\.sharechat/i;
 const SHORTENER_RE = SHORTENER_FILTER_RE;
 
 const COLLECTION_LINK_SELECT = 'title rawTitle year messageYear yearCandidates quality size filename fileYear language languageType languageCount host url bypassedUrl isSeries season episode contentType codec hdr audio source container bitDepth audioChannels audioTracks isRepack releaseType isIMAX aspectRatio runtimeMinutes duration certification sourceAccount';

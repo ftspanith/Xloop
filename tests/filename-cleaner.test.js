@@ -158,20 +158,35 @@ describe('Filename Cleaner — languages, hosts, zero invented metadata & schema
     assert.equal(Object.prototype.hasOwnProperty.call(noLang.jsonEntry, 'hdr'), false);
   });
 
-  it('normalizes hosts accurately and treats gdtot/extralink/neolinks/gtlinks as Shortlink', () => {
+  it('normalizes hosts accurately and treats gdtot/extralink/neolinks/gtlinks as Shortlink while normalizing FilePress/FileBee to rt.filepress.baby', () => {
     assert.equal(normalizeCleanerHost('https://gdflix.dev/file/abc'), 'GDFLix');
     assert.equal(normalizeCleanerHost('https://hubcloud.one/file/xyz'), 'HubCloud');
+    assert.equal(normalizeCleanerHost('https://rt.filepress.baby/file/abc'), 'FilePress');
+    assert.equal(normalizeCleanerHost('https://filebee.xyz/file/abc'), 'FileBee');
+    assert.equal(normalizeCleanerHost('https://drivenext.store/dl/abc'), 'DriveNext');
+    assert.equal(normalizeCleanerHost('https://appdrive.info/file/abc'), 'AppDrive');
     assert.equal(normalizeCleanerHost('https://gdtot.dad/file/9221563668'), 'Shortlink');
     assert.equal(normalizeCleanerHost('https://extralink.cfd/file/n8VrWpHCCyHJmQi'), 'Shortlink');
     assert.equal(normalizeCleanerHost('https://neolinks.sbs/file/27974897'), 'Shortlink');
     assert.equal(normalizeCleanerHost('https://gtlinks.me/IN7yg'), 'Shortlink');
     const r = cleanEntry({
       filename: 'Dune.2021.1080p.WEB-DL.HEVC.mkv',
-      urls: ['https://gdflix.dev/file/abc', 'https://hubcloud.one/file/xyz'],
+      urls: [
+        'https://gdflix.dev/file/abc',
+        'https://hubcloud.one/file/xyz',
+        'https://new3.filepress.wiki/file/fp1',
+        'https://filebee.xyz/file/fb1',
+        'https://drivenext.store/dl/dn1',
+        'https://appdrive.info/file/ad1',
+      ],
     });
     assert.deepEqual(r.jsonEntry.links, [
       { host: 'GDFLix', url: 'https://gdflix.dev/file/abc', isFast: false },
       { host: 'HubCloud', url: 'https://hubcloud.one/file/xyz', isFast: false },
+      { host: 'FilePress', url: 'https://rt.filepress.baby/file/fp1', isFast: false },
+      { host: 'FileBee', url: 'https://rt.filepress.baby/file/fb1', isFast: false },
+      { host: 'DriveNext', url: 'https://drivenext.store/dl/dn1', isFast: false },
+      { host: 'AppDrive', url: 'https://appdrive.info/file/ad1', isFast: false },
     ]);
   });
 

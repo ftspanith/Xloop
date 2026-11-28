@@ -99,6 +99,10 @@ const PROVIDER_FAMILIES = {
   gdflix: 'GDFlix', gdlink: 'GDFlix',
   hubcloud: 'HubCloud', drivehub: 'HubCloud',
   tmbcloud: 'TMBCloud',
+  filepress: 'FilePress', fpgo: 'FilePress',
+  filebee: 'FileBee',
+  drivenext: 'DriveNext',
+  appdrive: 'AppDrive',
 };
 
 function getProviderDomain(value) {
@@ -144,6 +148,9 @@ const KNOWN_PROVIDER_DOMAINS = new Set([
   'hubcloud.me', 'hubcloud.best',
   'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
   'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.lol',
+  'filepress.baby',
+  'drivenext.store',
+  'appdrive.info', 'appdrive.pro', 'appdrive.me', 'appdrive.fit',
 ]);
 
 function normalizeGdflixUrl(value) {
@@ -151,7 +158,10 @@ function normalizeGdflixUrl(value) {
     const parsed = new URL(String(value || '').trim());
     const provider = getProviderDomain(parsed.hostname);
     if (!provider) return value;
-    if (KNOWN_PROVIDER_DOMAINS.has(provider.domain)) {
+    if (provider.brand === 'filepress' || provider.brand === 'fpgo' || provider.brand === 'filebee') {
+      // Canonical live base domain for all FilePress / FPGo / FileBee links
+      parsed.hostname = 'rt.filepress.baby';
+    } else if (KNOWN_PROVIDER_DOMAINS.has(provider.domain)) {
       parsed.hostname = provider.domain;
     } else if (provider.brand === 'gdflix' || provider.brand === 'gdlink') {
       parsed.hostname = 'gdflix.dev';
@@ -172,11 +182,11 @@ const DIRECT_RE = [
   /gdflix\.(dev|to|one|link|net|dad|cfd|io)/i, /gdlink\.dev/i,
   /hubcloud\.(foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best)/i,
   /drivehub\.(dev|to|in|online)/i,
-  /filepress\.(store|wiki|in|me|xyz)/i, /fpgo\.xyz/i,
+  /filepress\./i, /fpgo\./i,
   /dtflix\.ink/i, /dotflix\.wtf/i,
   /tmbcloud\.(dev|online|lol)/i,
   /files\.catbox\.moe/i,
-  /filebee\.xyz/i,
+  /filebee\./i, /drivenext\./i, /appdrive\./i,
   /streamtape\.(com|co)/i, /mixdrop\.(co|to|ag)/i,
   /dood\.(la|so|pm|to|watch|re)/i, /buzzheavier\.com/i,
   /pixeldrain\.com\/u\//i, /1fichier\.com/i,
@@ -226,11 +236,12 @@ function classifyUrl(url) {
   if (SHORTLINK_RE.some(r=>r.test(url))) return 'Shortlink';
   if (/gdflix\.|gdlink\.dev/i.test(url))              return 'GDFlix';
   if (/hubcloud\.|drivehub\./i.test(url))           return 'HubCloud';
-  if (/filepress\.|fpgo\.xyz/i.test(url))           return 'FilePress';
+  if (/filepress\.|fpgo\./i.test(url))              return 'FilePress';
   if (/tmbcloud\./i.test(url))                      return 'TMBCloud';
   if (/drivenext\./i.test(url))                     return 'DriveNext';
+  if (/appdrive\./i.test(url))                      return 'AppDrive';
   if (/dtflix\.ink|dotflix\.wtf/i.test(url))        return 'DTFlix';
-  if (/filebee\.xyz/i.test(url))                    return 'FileBee';
+  if (/filebee\./i.test(url))                       return 'FileBee';
   if (/streamtape\.(com|co)/i.test(url))            return 'StreamTape';
   if (/mixdrop\.(co|to|ag)/i.test(url))             return 'MixDrop';
   if (/dood\.(la|so|pm|to|watch|re)/i.test(url))   return 'DoodStream';
@@ -1189,7 +1200,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     .replace(/^[A-Z0-9 _\-]{1,15}:\s*(https?:\/\/)/gim,'$1')
     // Telegram exports often omit schemes; provider subdomains and TLDs rotate.
     .replace(
-      /(?<![A-Z0-9/:@.-])((?:[A-Z0-9-]+\.)*(?:gdflix|gdlink|gdtot|extralink|neolinks|gtlinks|hubcloud|drivehub|tmbcloud)\.[A-Z]{2,}(?:\.[A-Z]{2,})?)(?::\d+)?(\/[^\s<>"']*)?/gi,
+      /(?<![A-Z0-9/:@.-])((?:[A-Z0-9-]+\.)*(?:gdflix|gdlink|gdtot|extralink|neolinks|gtlinks|hubcloud|drivehub|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive)\.[A-Z]{2,}(?:\.[A-Z]{2,})?)(?::\d+)?(\/[^\s<>"']*)?/gi,
       (match, host, path = '') => 'https://' + host + path
     )
     .replace(/(?<![:/])\b(dtflix\.ink\/\S*)/gi,'https://$1')
@@ -1711,7 +1722,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
       season:fs,episode:fe,fileYear,links:[]
     };
     if (!fileMap[key].links.find(l=>l.url===pair.url)) {
-      fileMap[key].links.push({host:detectHost(pair.url),url:normalizeGdflixUrl(pair.url),isFast:/gdflix|hubcloud|gdlink|tmbcloud/i.test(pair.url)});
+      fileMap[key].links.push({host:detectHost(pair.url),url:normalizeGdflixUrl(pair.url),isFast:/gdflix|hubcloud|gdlink|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive/i.test(pair.url)});
     }
   }
 

@@ -602,7 +602,7 @@ router.post('/import-batch', auth, async (req, res) => {
             sourceDate: item.date || '',
             season: correctSeason, episode: correctEpisode,
             fileYear: item.fileYear || extractYear([filename]) || null,
-            links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink|tmbcloud/i.test(finalUrl) }],
+            links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(finalUrl) }],
           };
 
           if (dbRec) {

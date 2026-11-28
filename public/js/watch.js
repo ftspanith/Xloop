@@ -478,9 +478,9 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   const seenUrls = new Set();
   const HOST_RANK = {
     'GDFlix':0,'GDFLix':0,'HubCloud':1,'FilePress':2,'DTFlix':3,'TMBCloud':4,
-    'DriveNext':5,'FileBee':6,'BuzzHeavier':7,'PixelDrain':8,
-    'StreamTape':9,'MixDrop':10,'DoodStream':11,'1Fichier':12,'CatBox':13,
-    'Direct':14,'Download':99
+    'DriveNext':5,'FileBee':6,'AppDrive':7,'BuzzHeavier':8,'PixelDrain':9,
+    'StreamTape':10,'MixDrop':11,'DoodStream':12,'1Fichier':13,'CatBox':14,
+    'Direct':15,'Download':99
   };
 
   rawDownloads.forEach(dl => {
@@ -504,7 +504,10 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
           const hn = new URL(url).hostname.toLowerCase();
           if (/gdflix/.test(hn))      hostLabel = 'GDFlix';
           else if (/hubcloud/.test(hn)) hostLabel = 'HubCloud';
-          else if (/filepress/.test(hn)) hostLabel = 'FilePress';
+          else if (/filepress|fpgo/.test(hn)) hostLabel = 'FilePress';
+          else if (/filebee/.test(hn)) hostLabel = 'FileBee';
+          else if (/drivenext/.test(hn)) hostLabel = 'DriveNext';
+          else if (/appdrive/.test(hn)) hostLabel = 'AppDrive';
           else if (/drivehub/.test(hn)) hostLabel = 'DriveHub';
           else if (/pixeldrain/.test(hn)) hostLabel = 'PixelDrain';
           else if (/streamtape/.test(hn)) hostLabel = 'StreamTape';

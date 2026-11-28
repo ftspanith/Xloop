@@ -52,6 +52,13 @@ function normalizeGdflixUrl(value) {
     const parsed = new URL(String(value).trim());
     let host = parsed.hostname.toLowerCase();
     if (host.endsWith('.')) host = host.slice(0, -1);
+    const filepressDomains = ['filepress.', 'fpgo.', 'filebee.'];
+    if (filepressDomains.some(prefix => host.includes('.' + prefix) || host.startsWith(prefix))) {
+      parsed.protocol = 'https:';
+      parsed.hostname = 'rt.filepress.baby';
+      parsed.port = '';
+      return parsed.toString();
+    }
     const gdflixDomains = ['gdflix.dev', 'gdflix.to', 'gdflix.one', 'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.io', 'gdflix.xyz', 'gdlink.dev'];
     const hubcloudDomains = ['hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx', 'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in', 'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev', 'hubcloud.me', 'hubcloud.best', 'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online'];
     const matches = domains => domains.some(domain => host === domain || host.endsWith('.' + domain));
@@ -542,7 +549,7 @@ router.post('/bulk', auth, async (req, res) => {
         // 1. Check if the URL already exists anywhere in this movie
         newDl.links = (newDl.links || []).map(link => {
           const nUrl = normalizeGdflixUrl(link.url);
-          return { ...link, url: nUrl, host: detectHost(nUrl), isFast: /gdflix|hubcloud|gdlink|tmbcloud/i.test(nUrl) };
+          return { ...link, url: nUrl, host: detectHost(nUrl), isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(nUrl) };
         });
         const newUrl = newDl.links[0]?.url;
         const hasUrl = hasDownloadUrl(existing.downloads, newUrl);
@@ -925,7 +932,7 @@ router.post('/manual-add', auth, async (req, res) => {
         audioChannels: link.audioChannels || '',
         isRepack: !!link.isRepack,
         releaseType: link.releaseType || (link.isRepack ? 'Repack' : 'Original'),
-        links: url ? [{ host: detectHost(url), url, isFast: /gdflix\.dev|hubcloud|gdlink/i.test(url) }] : [],
+        links: url ? [{ host: detectHost(url), url, isFast: /gdflix\.dev|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(url) }] : [],
       };
     }).filter(download => download.links.length);
 
@@ -1290,7 +1297,7 @@ router.post('/manual-batch', auth, async (req, res) => {
             releaseType: item.releaseType || (item.isRepack ? 'Repack' : 'Original'),
             season,
             episode,
-            links: [{ host: detectHost(url), url, isFast: /gdflix\.dev|hubcloud|gdlink/i.test(url) }],
+            links: [{ host: detectHost(url), url, isFast: /gdflix\.dev|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(url) }],
           });
         }
       }
@@ -1411,7 +1418,7 @@ router.post('/normalize-links-batch', auth, async (req, res) => {
           const oldUrl = String(link.url || '');
           const newUrl = normalizeGdflixUrl(oldUrl);
           const newHost = detectHost(newUrl);
-          const newIsFast = /gdflix|hubcloud|gdlink|tmbcloud/i.test(newUrl);
+          const newIsFast = /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(newUrl);
           if (newUrl !== oldUrl || newHost !== (link.host || '') || newIsFast !== !!link.isFast) {
             link.url = newUrl;
             link.host = newHost;

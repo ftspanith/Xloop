@@ -27,16 +27,25 @@ const HOST_PRIORITY = [
   'DTFlix',       // 5th
   'FileBee',      // 6th
   'DriveNext',    // 7th
-  'PixelDrain',   // 8th: direct, no redirect
-  'BuzzHeavier',  // 9th
-  'CatBox',       // 10th
+  'AppDrive',     // 8th
+  'PixelDrain',   // 9th: direct, no redirect
+  'BuzzHeavier',  // 10th
+  'CatBox',       // 11th
 ];
 
 // Numeric priority score for each provider (for sorting when multiple slots same provider)
 const PROVIDER_SLOT_SCORES = Object.fromEntries(HOST_PRIORITY.map((h, i) => [h, HOST_PRIORITY.length - i]));
 
 // ─── Allowed provider families (strict security contract) ─────────────────────
-const ALLOWED_PROVIDERS = new Set(['GDFlix', 'HubCloud', 'TMBCloud']);
+const ALLOWED_PROVIDERS = new Set([
+  'GDFlix',
+  'HubCloud',
+  'TMBCloud',
+  'FilePress',
+  'FileBee',
+  'DriveNext',
+  'AppDrive',
+]);
 
 function isAllowedTelegramDownloadUrl(value) {
   let parsed;
@@ -222,7 +231,7 @@ function extractTelegramLinks(inputMessages, account = '1') {
             url,
             bypassedUrl:    null,
             sourceAccount:  String(message.sourceAccount || account || '1'),
-            isFast:         /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee|filepress|dtflix/i.test(url),
+            isFast:         /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee|filepress|drivenext|appdrive|dtflix/i.test(url),
             imdbId:         parsed.imdbId || null,
             tmdbIdHint:     parsed.tmdbIdHint || null,
             date:           message.date || message.date_unixtime || null,

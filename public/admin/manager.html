@@ -991,7 +991,7 @@ function addNewDownload() {
   if (!/^https?:\/\//i.test(rawUrl)) return showStatus('edit-status', 'Enter a valid http(s) URL.', 'error');
   const url = normalizeGdflixUrl(rawUrl);
   if (!editMovieData.downloads) editMovieData.downloads = [];
-  editMovieData.downloads.push({ filename, size, quality, language, links: [{ host: detectHostJS(url), url, isFast: /gdflix|hubcloud|gdlink|tmbcloud/i.test(url) }] });
+  editMovieData.downloads.push({ filename, size, quality, language, links: [{ host: detectHostJS(url), url, isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(url) }] });
   // Clear fields
   ['new-link-url','new-link-filename','new-link-size','new-link-lang'].forEach(id => document.getElementById(id).value='');
   openEdit(editMovieData);
@@ -1008,6 +1008,7 @@ function detectHostJS(url) {
   if (/tmbcloud/i.test(url)) return 'TMBCloud';
   if (/dtflix|dotflix/i.test(url)) return 'DTFlix';
   if (/drivenext/i.test(url)) return 'DriveNext';
+  if (/appdrive/i.test(url)) return 'AppDrive';
   if (/filebee/i.test(url)) return 'FileBee';
   if (/buzzheavier/i.test(url)) return 'BuzzHeavier';
   if (/terabox/i.test(url)) return 'TeraBox';

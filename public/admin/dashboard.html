@@ -1068,7 +1068,10 @@
     if (_SHORT_RE.some(r=>r.test(url)))  return 'Shortlink';
     if (/gdflix\.|gdlink\.dev/i.test(url))            return 'GDFlix';
     if (/hubcloud\.|drivehub\./i.test(url))           return 'HubCloud';
-    if (/filepress\.|fpgo\.xyz/i.test(url))           return 'FilePress';
+    if (/filepress\.|fpgo\./i.test(url))              return 'FilePress';
+    if (/filebee\./i.test(url))                       return 'FileBee';
+    if (/drivenext\./i.test(url))                     return 'DriveNext';
+    if (/appdrive\./i.test(url))                      return 'AppDrive';
     if (/dtflix\.ink|dotflix\.wtf/i.test(url))        return 'DTFlix';
     if (/tmbcloud\./i.test(url))                      return 'TMBCloud';
     if (/\/(file|download|d|dl|f)\/[a-zA-Z0-9_\-]{4,}/i.test(url)) return 'Direct';
@@ -1131,7 +1134,7 @@
     const seenUrls = new Set();
     let skipped = 0;
     const URL_RE = /https?:\/\/\S+/gi;
-    const HOST_PRIORITY = ['GDFlix','HubCloud','FilePress','DTFlix','TMBCloud','Direct','Download','Shortlink'];
+    const HOST_PRIORITY = ['GDFlix','HubCloud','TMBCloud','FilePress','FileBee','DriveNext','AppDrive','DTFlix','Direct','Download','Shortlink'];
     for (const msg of messages) {
       let rawText = '';
       if (typeof msg.text === 'string') rawText = msg.text;
@@ -1172,7 +1175,7 @@
           filename: fnLine||'',
           host: urlType==='Shortlink'?'Shortlink':urlType,
           url: clean, bypassedUrl: null,
-          isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(clean),
+          isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee|filepress|drivenext|appdrive/i.test(clean),
         };
         seenUrls.add(clean);
         if (urlType === 'Shortlink') shortlinks.push(entry);

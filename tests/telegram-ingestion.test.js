@@ -53,13 +53,20 @@ test('returns a safe empty extraction for malformed message arrays', () => {
 });
 
 
-test('allowlist keeps only GDFlix, HubCloud and TMBCloud provider domains', () => {
+test('allowlist keeps GDFlix, HubCloud, TMBCloud, FilePress, FileBee, DriveNext and AppDrive cloud domains', () => {
   const allowed = [
     'https://gdflix.dev/file/abc',
     'https://new5.gdflix.io/file/abc',
     'https://hubcloud.foo/file/abc',
     'https://drivehub.online/file/abc',
     'https://tmbcloud.dev/file/abc',
+    'https://rt.filepress.baby/file/abc',
+    'https://filepress.in/file/abc',
+    'https://fpgo.xyz/file/697055137587707fbf5b6726',
+    'https://filebee.xyz/file/692bc110ab1e76e289ad0b50',
+    'https://drivenext.store/dl/6z5l79f',
+    'https://appdrive.info/file/eXOYFDPMzr',
+    'https://appdrive.fit/file/AaqMvbmImr',
   ];
   for (const url of allowed) assert.equal(isAllowedTelegramDownloadUrl(url), true, url);
 });
@@ -80,7 +87,6 @@ test('allowlist rejects website links, other direct hosts and shorteners', () =>
   const rejected = [
     'https://example.com/watch/movie',
     'https://example.com/download/movie.mkv',
-    'https://filepress.in/file/abc',
     'https://dtflix.ink/file/abc',
     'https://streamtape.com/v/abc',
     'https://not-a-provider.example/path?next=https://gdflix.dev/file/abc',
@@ -88,7 +94,7 @@ test('allowlist rejects website links, other direct hosts and shorteners', () =>
   for (const url of rejected) assert.equal(isAllowedTelegramDownloadUrl(url), false, url);
 });
 
-test('shared Telegram extraction retains approved providers and rejects all other hosts', () => {
+test('shared Telegram extraction retains approved cloud providers and rejects all other hosts', () => {
   const message = {
     channel_id: '123',
     id: 99,
@@ -103,22 +109,35 @@ test('shared Telegram extraction retains approved providers and rejects all othe
       'https://tmbcloud.dev/file/three',
       'FilePress',
       'https://filepress.in/file/four',
+      'FileBee',
+      'https://filebee.xyz/file/five',
+      'DriveNext',
+      'https://drivenext.store/dl/six',
+      'AppDrive',
+      'https://appdrive.info/file/seven',
       'Website',
-      'https://example.com/download/five.mkv',
+      'https://example.com/download/eight.mkv',
+      'Shortener',
+      'https://gdtot.dad/file/nine',
     ].join('\n'),
   };
   const result = extractTelegramLinks([message], '1');
-  assert.deepEqual(new Set(result.links.map((link) => link.host)), new Set(['GDFlix', 'HubCloud', 'TMBCloud']));
-  assert.equal(result.links.length, 3);
+  assert.deepEqual(new Set(result.links.map((link) => link.host)), new Set(['GDFlix', 'HubCloud', 'TMBCloud', 'FilePress', 'DriveNext', 'AppDrive']));
+  assert.equal(result.links.length, 7);
   assert.equal(result.stats.rejectedLinks, 2);
 });
 
 
-test('allowlist and normalizer accept provider subdomains on rotated TLDs', () => {
+test('allowlist and normalizer handle rotated TLDs and rt.filepress.baby base domain', () => {
   const examples = [
     ['https://edge.gdflix.xyz/file/abc', 'GDFlix', 'https://gdflix.dev/file/abc'],
     ['https://mirror.hubcloud.app/file/abc', 'HubCloud', 'https://hubcloud.one/file/abc'],
     ['https://cdn.tmbcloud.cloud/file/abc', 'TMBCloud', 'https://tmbcloud.dev/file/abc'],
+    ['https://new3.filepress.wiki/file/69f369712fa72da218e6e55f', 'FilePress', 'https://rt.filepress.baby/file/69f369712fa72da218e6e55f'],
+    ['https://fpgo.xyz/file/697055137587707fbf5b6726', 'FilePress', 'https://rt.filepress.baby/file/697055137587707fbf5b6726'],
+    ['https://filebee.xyz/file/692bc110ab1e76e289ad0b50', 'FileBee', 'https://rt.filepress.baby/file/692bc110ab1e76e289ad0b50'],
+    ['https://www.drivenext.store/dl/6z5l79f', 'DriveNext', 'https://drivenext.store/dl/6z5l79f'],
+    ['https://sub.appdrive.info/file/eXOYFDPMzr', 'AppDrive', 'https://appdrive.info/file/eXOYFDPMzr'],
   ];
   for (const [url, host, normalized] of examples) {
     assert.equal(isAllowedTelegramDownloadUrl(url), true, url);

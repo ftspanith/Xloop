@@ -50,8 +50,8 @@ const {
 // ── Download relevance indicators ────────────────────────────
 const DOWNLOAD_PATTERNS = [
   /\.(mkv|mp4|avi|mov|m2ts|ts|wmv|iso)\b/i,
-  /\b(gdflix|hubcloud|tmbcloud|gdlink|gdtot|extralink|neolinks|gtlinks|drivehub|filepress|gplinks|nowshort|shorturl|aroralinks)\b/i,
-  /(?:gdflix|hubcloud|tmbcloud|gdlink|gdtot)\.[a-z]{2,}/i,
+  /\b(gdflix|hubcloud|tmbcloud|gdlink|gdtot|extralink|neolinks|gtlinks|drivehub|filepress|fpgo|filebee|drivenext|appdrive|gplinks|nowshort|shorturl|aroralinks)\b/i,
+  /(?:gdflix|hubcloud|tmbcloud|gdlink|filepress|fpgo|filebee|drivenext|appdrive|gdtot)\.[a-z]{2,}/i,
   /https?:\/\/[^\s]+/,
   /[\[(]\d+\.?\d*\s?(?:GB|MB|GiB|MiB)[\])]/i,
   /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|8K|4K|2K|QHD|UHD|BluRay|BD50|BD25|BDMV|WEB[-.]?DL|WEBRip|DVDRip|REMUX|REPACK|HEVC|x265|x264|AV1|H\.264|H\.265)\b/i,

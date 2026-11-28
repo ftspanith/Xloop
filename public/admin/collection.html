@@ -739,8 +739,8 @@
   // Group raw ExtractedLink entries into Download-like objects for the output builder
   // ── Cloud host whitelist — only include direct cloud storage links ──────────
   // fpgo.xyz / FilePress are shorteners/redirectors, not cloud storage. Filter them out.
-  const CM_CLOUD_REGEX = /gdflix\.dev|gdlink\.dev|hubcloud\.|drivehub\.|katdrive\.|drivebot\.|send\.cm|krakenfiles\.|1drv\.|mega\.nz|mediafire\.com|gofile\.io|pixeldrain\.com/i;
-  const CM_SHORTENER_REGEX = /gdtot\.|extralink\.|neolinks\.|gtlinks\.|fpgo\.xyz|filepress\.|bit\.ly|tinyurl\.com|t\.co|youtu\.be|youtube\.com|t\.me|instafily\.|link\.sharechat|gplinks\.co|vplink\.in|dtflix\.ink|dd-stream\.vercel\.app|driveleech\.|linkshost\.|shareus\.|shorturl\.at|ouo\.io|adf\.ly|linkshub\./i;
+  const CM_CLOUD_REGEX = /gdflix\.dev|gdlink\.dev|hubcloud\.|filepress\.|fpgo\.|filebee\.|drivenext\.|appdrive\.|drivehub\.|katdrive\.|drivebot\.|send\.cm|krakenfiles\.|1drv\.|mega\.nz|mediafire\.com|gofile\.io|pixeldrain\.com/i;
+  const CM_SHORTENER_REGEX = /gdtot\.|extralink\.|neolinks\.|gtlinks\.|bit\.ly|tinyurl\.com|t\.co|youtu\.be|youtube\.com|t\.me|instafily\.|link\.sharechat|gplinks\.co|vplink\.in|dtflix\.ink|dd-stream\.vercel\.app|driveleech\.|linkshost\.|shareus\.|shorturl\.at|ouo\.io|adf\.ly|linkshub\./i;
 
   function cmIsCloudLink(url) {
     if (!url) return false;
