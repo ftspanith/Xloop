@@ -189,7 +189,7 @@ async function runScraper() {
   log(`Running: node scrape_api.js ${scrapeArgs.join(' ')}`);
 
   return new Promise((resolve, reject) => {
-    const child = spawn('node', [SCRAPE_SCRIPT, ...scrapeArgs], {
+    const child = spawn(process.execPath, [SCRAPE_SCRIPT, ...scrapeArgs], {
       cwd: __dirname,
       stdio: 'inherit',
       env: { ...process.env },
