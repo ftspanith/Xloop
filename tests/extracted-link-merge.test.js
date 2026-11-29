@@ -83,3 +83,34 @@ test('promotes Single to Dual/Multi and fills the original date only when it is 
     languageCount: 2,
   });
 });
+
+test('replaces stale corrupted bitrate/URL-hash sizes without touching valid file sizes', () => {
+  assert.deepEqual(
+    buildMissingMetadataUpdate(
+      { size: '7395KB', filename: 'Gargi.2022.Tamil.2160p.SS.WEB-DL.DD+5.1.Atmos.H.264-JeRi.mkv' },
+      { size: '7.08GB', filename: 'Gargi.2022.Tamil.2160p.SS.WEB-DL.DD+5.1.Atmos.H.264-JeRi.mkv' }
+    ),
+    { size: '7.08GB' }
+  );
+  assert.deepEqual(
+    buildMissingMetadataUpdate(
+      { size: '6.10Mb', filename: 'Boy.Kills.World.2024.1080p.AMZN.WEB-DL.Tamil.DD+2.0.H.264-JeRi.mkv' },
+      { size: '4.71GB', filename: 'Boy.Kills.World.2024.1080p.AMZN.WEB-DL.Tamil.DD+2.0.H.264-JeRi.mkv' }
+    ),
+    { size: '4.71GB' }
+  );
+  assert.deepEqual(
+    buildMissingMetadataUpdate(
+      { size: '448KB', filename: 'Patriot.2026.MULTi.2160p.Z5.WEB-DL.DD+5.1.Atmos.H.265-JeRi.mkv' },
+      { size: '', filename: 'Patriot.2026.MULTi.2160p.Z5.WEB-DL.DD+5.1.Atmos.H.265-JeRi.mkv' }
+    ),
+    { size: '' }
+  );
+  assert.deepEqual(
+    buildMissingMetadataUpdate(
+      { size: '76.33KB', filename: 'Missing.2.2017.TUBI.WEB-DL-4kHdHub.Com.en [76.33 KB]' },
+      { size: '', filename: 'Missing.2.2017.TUBI.WEB-DL-4kHdHub.Com.en [76.33 KB]' }
+    ),
+    {}
+  );
+});

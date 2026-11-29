@@ -22,6 +22,7 @@ const {
   classifyUrl,
   normalizeQuality,
   extractSize,
+  sanitizeExtractedSize,
   detectCodec,
   detectHDR,
   extractAudio,
@@ -112,7 +113,7 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
       ? rawEntry.yearCandidates.map(Number).filter(y => Number.isInteger(y) && y >= 1900 && y <= 2099).slice(0, 12)
       : [],
     quality,
-    size: String(rawEntry.size || (filename ? extractSize(filename) : '') || '').trim(),
+    size: String(sanitizeExtractedSize(rawEntry.size, filename, rawTitle) || (filename ? extractSize(filename) : '') || '').trim(),
     language,
     languageType: rawEntry.languageType || langInfo.languageType || '',
     languageCount: safeNum(rawEntry.languageCount) ?? langInfo.languageCount ?? 0,

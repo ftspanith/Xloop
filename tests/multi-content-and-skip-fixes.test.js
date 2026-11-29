@@ -585,3 +585,95 @@ test('accurately distinguishes series, anime movies, guarded titles, Unicode rel
     'Your Name'
   );
 });
+
+test('ignores bitrates and URL hashes during size extraction while recovering real GB/MB sizes across MediaInfo boxes', () => {
+  const { extractSize, sanitizeExtractedSize, parseMessageBlock } = require('../utils/parser');
+  const { extractExactSize } = require('../utils/filenameCleaner');
+
+  // 1. Bitrates and channel-glued abbreviations are ignored in favor of true GB/MB sizes
+  assert.equal(extractSize('┌ Video : 2160p H.264 ~7395Kb/s'), '');
+  assert.equal(extractSize('34.5 Mbps'), '');
+  assert.equal(extractSize('DD5.1 448 kb-s - DTS 5.1 1 510 kb-s'), '');
+  assert.equal(extractSize('Avatar.The.Way.of.Water.2022.1080p.DDP.5.1.192Kb.H.264.mkv'), '');
+  assert.equal(extractSize('Avatar.The.Way.of.Water.2022.1080p.DDP.5.1.192Kb.H.264.mkv [40.35GB]'), '40.35GB');
+  assert.equal(
+    extractSize('Scam 1992 S01 2160p (Hindi 448 kb/s) + (Tamil 256 kb/s) [42.81GB]'),
+    '42.81GB'
+  );
+  assert.equal(extractExactSize('Movie.2160p.7395Kb/s.mkv - [7.08 GB]'), '7.08 GB');
+  assert.equal(extractSize('https://gdflix.dev/pack/9MBoJQsY9M'), '');
+  assert.equal(extractSize('Missing.2.2017.WEB-DL.en [76.33 KB]'), '76.33KB');
+
+  // 2. Gargi (2022) & JeRiRipZ MediaInfo box with interleaved t.me links and ~Mb/s bitrates
+  const gargi = parseMessageBlock([
+    '📁 Gargi.2022.Tamil.2160p.SS.WEB-DL.DD+5.1.Atmos.H.264-JeRi.mkv',
+    '┌ Video : 2160p H.264 ~7395Kb/s',
+    '├ Audio : தமிழ் ATMOS 448Kb/s',
+    '├ Duration : 02h 17m 04s',
+    '├ Size : 7.08  GB',
+    '└ User : Nasreen',
+    'https://gdflix.dev/file/SjkKiO4UGgJta3T',
+  ].join('\n'));
+  assert.equal(gargi?.downloads?.[0]?.size, '7.08GB');
+
+  const bkw = parseMessageBlock([
+    '📁 Boy.Kills.World.2024.1080p.AMZN.WEB-DL.Tamil.DD+2.0.H.264-JeRi.mkv',
+    '┌ Video : 1080p H.264 ~6.10 Mb/s',
+    'https://t.me/JeRiRipZ',
+    '├ Audio : Tamil DD+2.0 224Kb/s',
+    'https://t.me/JeRiRipZ',
+    '├ Duration : 01h 50m 35s',
+    'https://t.me/JeRiRipZ',
+    '├ Size : 4.71  GB',
+    'https://t.me/JeRiRipZ',
+    '└ User : ŦĦΔŁΔƤΔŦĦ¥',
+    'https://t.me/JeRiRipZ',
+    'https://gdflix.dev/file/HXACVZ4f65H1sg4',
+    'https://katb.in/izesibafovo',
+  ].join('\n'));
+  assert.equal(bkw?.downloads?.length, 1);
+  assert.equal(bkw?.downloads?.[0]?.size, '4.71GB');
+
+  const iNobody = parseMessageBlock([
+    '📁 I.Nobody.2026.1080p.JioHotStar.WEB-DL.Malayalam.DD+5.1.H.265-JeRi.mkv',
+    '',
+    '┌ Video : 1080p H.265 ~3.39 Mb/s',
+    'https://t.me/JeRiRipZ',
+    '├ Audio : Malayalam DD+5.1 192Kb/s',
+    'https://t.me/JeRiRipZ',
+    '├ Duration : 02h 46m 12s',
+    'https://t.me/JeRiRipZ',
+    '├ Size : 3.94  GB',
+    'https://t.me/JeRiRipZ',
+    '└ User : Slender',
+    'https://gdflix.dev/file/GCnVt6PpzsIg3h3',
+    'https://katb.in/otemuqifepa',
+  ].join('\n'));
+  assert.equal(iNobody?.downloads?.length, 1);
+  assert.equal(iNobody?.downloads?.[0]?.size, '3.94GB');
+
+  const lassie = parseMessageBlock('Lassie.(1954).S16.480p.AMZN.WEB-DL.AAC.H.264-LioN\nhttps://gdflix.dev/pack/9MBoJQsY9M');
+  assert.equal(lassie?.downloads?.[0]?.size, '');
+
+  // 3. sanitizeExtractedSize repairs stale MongoDB ExtractedLink values
+  assert.equal(
+    sanitizeExtractedSize('1.192KB', 'Avatar.2022.1080p.DDP.5.1.192Kb.mkv [40.35GB]'),
+    '40.35GB'
+  );
+  assert.equal(
+    sanitizeExtractedSize('7395KB', 'Gargi.2022.Tamil.2160p.SS.WEB-DL.DD+5.1.Atmos.H.264-JeRi.mkv'),
+    ''
+  );
+  assert.equal(
+    sanitizeExtractedSize('6.10Mb', 'Boy.Kills.World.2024.1080p.mkv'),
+    ''
+  );
+  assert.equal(
+    sanitizeExtractedSize('9MB', 'Lassie.S16.480p.WEB-DL.mkv'),
+    ''
+  );
+  assert.equal(
+    sanitizeExtractedSize('76.33KB', 'Missing.2.2017.WEB-DL.en [76.33 KB]'),
+    '76.33KB'
+  );
+});

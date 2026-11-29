@@ -58,18 +58,88 @@ function normalizeQuality(str) {
 // ─── SIZE ────────────────────────────────────────────────────────────────────
 function extractSize(str) {
   if (str == null) return '';
-  const value = String(str).replace(/[\u00a0]/g, ' ');
+  // Strip URLs before scanning so random link hashes ("9MBoJQsY9M") never look like file sizes.
+  const value = String(str).replace(/[\u00a0]/g, ' ').replace(/https?:\/\/\S+/gi, ' ');
   // Decimal/binary units, comma decimals, grouped thousands, and spaced
   // thousands (some Telegram captions use "1 200 MB").
-  const match = value.match(/(?:^|[^\d])((?:\d{1,3}(?:[ ,]\d{3})+|\d+)(?:[.,]\d+)?)\s*(TB|GB|MB|KB|TiB|GiB|MiB|KiB)\b/i);
-  if (!match) return '';
-  let amount = match[1].replace(/\s/g, '');
-  if (amount.includes(',')) {
-    if (!amount.includes('.') && /,\d{1,2}$/.test(amount)) amount = amount.replace(',', '.');
-    else amount = amount.replace(/,/g, '');
+  // Negative lookbehind prevents splitting inside multi-digit integers; channel glues ("DDP.5.1.192Kb")
+  // are rejected in the loop below, while preserving dot-separated release sizes ("Movie.1080p.5.75GB.mkv").
+  const SIZE_RE = /(?<!\d)((?:\d{1,3}(?:[ ,]\d{3})+|\d+)(?:[.,]\d+)?)\s*(TB|GB|MB|KB|TiB|GiB|MiB|KiB)\b(?!\s*(?:\/s|-s|ps|its?|s\b))/gi;
+  const BITRATE_BEFORE_K_RE = /(?:~|\b(?:DDP?|DD\+|AC-?3|EAC-?3|DTS(?:-?HD)?|AAC(?:-LC)?|TrueHD|FLAC|Atmos|Opus|H\.?26[456]|HEVC|AVC|x26[456]|Video\s*:|Audio\s*:)\b[^\n]{0,50})$/i;
+  let best = '';
+  let bestScore = -1;
+  for (const match of value.matchAll(SIZE_RE)) {
+    const rawAmt = match[1];
+    const rawUnit = match[2];
+    const upperUnit = rawUnit.toUpperCase().replace(/IB$/, 'B');
+    const prefix = value.slice(Math.max(0, match.index - 50), match.index);
+    const hasExplicitSizeLabel = /(?:^|[\s|├└┌┠─:])(?:File\s*)?Size\s*[:=\-]\s*$/i.test(prefix);
+
+    // Reject channel+dot glues ("DDP.5.1.192Kb" -> "1.192", "DDP.5.1 448 kb")
+    if (/(?<!\d)[1257]\.$/.test(prefix) && (/^[01][.,]\d{2,3}$/.test(rawAmt) || /^\d\s+\d{3}$/.test(rawAmt))) {
+      continue;
+    }
+    if (/^\d\s+\d{3}$/.test(rawAmt) && /\b(?:DDP?|AAC|AC3|DTS|TrueHD|Atmos)\b/i.test(prefix)) {
+      continue;
+    }
+    // Reject abbreviated bitrates without /s (e.g. "~7395Kb", "DDP.5.1.192Kb", "448Kb", "~6.10 Mb")
+    if (upperUnit === 'KB' && !hasExplicitSizeLabel && BITRATE_BEFORE_K_RE.test(prefix)) {
+      continue;
+    }
+
+    let amount = rawAmt.replace(/\s/g, '');
+    if (amount.includes(',')) {
+      if (!amount.includes('.') && /,\d{1,2}$/.test(amount)) amount = amount.replace(',', '.');
+      else amount = amount.replace(/,/g, '');
+    }
+    const candidate = amount + upperUnit;
+    // Rank explicit "Size :" labels > TB/GB/MB file sizes > valid non-bitrate KB
+    const score = (hasExplicitSizeLabel ? 10 : 0) + (upperUnit === 'KB' ? 1 : 3);
+    if (score > bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
   }
-  const unit = match[2].toUpperCase().replace(/IB$/, 'B');
-  return amount + unit;
+  return best;
+}
+
+/**
+ * Guard stored MongoDB/JSON size values against stale bitrate or URL-hash bugs
+ * (e.g. "7395KB", "448KB", "1.192KB", "6.10Mb", "9MB") by re-extracting from
+ * filename/rawTitle when a stored size is corrupted or suspicious for a video file.
+ */
+function sanitizeExtractedSize(storedSize, filename = '', rawTitle = '') {
+  const raw = String(storedSize || '').replace(/\u00a0/g, ' ').trim();
+  const reExtracted = extractSize(filename) || extractSize(rawTitle) || '';
+  if (!raw) return reExtracted;
+
+  const normalizedStored = raw.replace(/\s+/g, '');
+  if (/\b(?:kbps|mbps|gbps|kb\/s|mb\/s|kb-s)\b/i.test(normalizedStored)) return reExtracted;
+  // Mixed-case "6.10Mb" / "34.5Mb" / "7395Kb" from earlier un-normalized fallback regexes
+  if (/[0-9][KMG]b$/i.test(normalizedStored) && !/[0-9](?:TB|GB|MB|KB)$/i.test(normalizedStored) || /[0-9](?:Kb|Mb|Gb|Tb)$/.test(normalizedStored)) {
+    return reExtracted;
+  }
+
+  const ctx = [filename, rawTitle].filter(Boolean).join(' ');
+  const isSubtitle = /\.(?:srt|ass|vtt|sub)\b|\bsubs?(?:titles?)?\b/i.test(ctx);
+  const isTinyMedia = /\.(?:mp3|flac|aac|ac3|eac3|m4a|wav)\b|\b(?:audio|ost|soundtrack|glimpse|sample|trailer|teaser)\b/i.test(ctx);
+  const isFullVideoRelease = /\.(?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar|tar|7z)\b|\b(?:4320p|2160p|1440p|1080p|720p|4K|UHD|BluRay|REMUX|WEB[-\s]?DL|WEBRip|S\d{1,2})\b/i.test(ctx);
+
+  // If the stored size is KB on a non-subtitle release, only trust it if extractSize(filename) agrees
+  if (!isSubtitle && /[0-9]KB$/i.test(normalizedStored)) {
+    if (reExtracted && reExtracted.toUpperCase() === normalizedStored.toUpperCase()) return reExtracted;
+    return reExtracted && !/KB$/i.test(reExtracted) ? reExtracted : '';
+  }
+
+  // Sub-40MB stored value on a 720p/1080p/4K full release (e.g. URL-slug "9MB") is stale if new parser disagrees
+  if (isFullVideoRelease && !isSubtitle && !isTinyMedia) {
+    const mbM = normalizedStored.match(/^([\d.]+)MB$/i);
+    if (mbM && parseFloat(mbM[1]) < 40) {
+      if (reExtracted && reExtracted.toUpperCase() === normalizedStored.toUpperCase()) return reExtracted;
+      return reExtracted || '';
+    }
+  }
+  return normalizedStored;
 }
 
 // ─── STREAMING URL// ─── STREAMING URL// ─── STREAMING URL → TITLE SLUG ──────────────────────────────────────────────
@@ -420,6 +490,7 @@ function isMetadataLine(line) {
   if (/^(?:Run\s*time|Runtime|Duration|Length|Aspect\s*Ratio|Screen\s*Ratio|AR|CBFC(?:\s+Rating)?|Censor(?:ship)?|Certificate|Certification)\s*[:=]/i.test(s)) return true;
   if (/^[├└│┌]/.test(s) || /^(?:Selected\s*Tracks|Tracks|\d+\s+(?:Video|Audio|Subtitle)\s+Tracks?)\s*:/i.test(s)) return true;
   if (/^(?:Muxed|Source|Original|Encoded|Video|Audio)\s*File\s*[:\-–]*\s*$/i.test(s)) return true;
+  if (/^(?:Video|Audio|Subtitles?|User|General|Encoded\s*date)\s*[:=]\s*\S/i.test(s) && !/[.~](?:mkv|mp4|avi|zip|rar|tar|7z|iso)\b/i.test(s)) return true;
   if (/^(?:Repack|Proper|Nuke|Fix|Update)\s*reason\s*:/i.test(s)) return true;
   if (/^#?REQUESTED\b|^LINK\s+BY\b|^(?:Audio\s+Credit|Credits?)\s*[~:-]|^(?:Part|Season|Episode|Episodes|Ep)\.?\s*[-]?\s*\d[\d\s\-&to+,]*Added\b|^Post\s+Updated\b|^DSCV\+?\s+WEB[-\s]?DL\b/i.test(stripEmojis(s).trim())) return true;
   if (/^\{\s*\d+\s+Episodes?\s*\}/i.test(s) || /^(?:All|\d+)\s+Episodes?\s*$/i.test(s)) return true;
@@ -1758,10 +1829,10 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   // ── Helper: extract size from a 'Size :' or 'File Size:' line ─────────────
   const extractSizeFromMeta = l => extractSize(l || '');
   const isSizeLine = line => {
-    const value = String(line || '').trim();
-    if (/^(?:File\s*)?Size\s*[:=\-]/i.test(value)) return true;
-    if (!extractSize(value)) return false;
-    return /^[\s\[\](){}|,:;=\-]*(?:File\s*)?(?:Size\s*[:=\-]?\s*)?\d[\d.,\s]*\s*(?:TB|GB|MB|KB|TiB|GiB|MiB|KiB)[\s\[\](){}|,:;=\-]*$/i.test(value);
+    const cleanVal = stripEmojis(String(line || '')).trim();
+    if (!cleanVal || !extractSize(cleanVal)) return false;
+    if (/^(?:File\s*)?Size\s*[:=\-]/i.test(cleanVal)) return true;
+    return /^[\s\[\](){}|,:;=\-]*(?:File\s*)?(?:Size\s*[:=\-]?\s*)?\d[\d.,\s]*\s*(?:TB|GB|MB|KB|TiB|GiB|MiB|KiB)\b(?!\s*(?:\/s|-s|ps|its?))[\s\[\](){}|,:;=\-]*$/i.test(cleanVal);
   };
 
   // ── Build URL+filename pairs ──────────────────────────────────────────────
@@ -1774,9 +1845,9 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   const resolveFileSizeNear = (fnIdx, maxUrlIdx = lines.length) => {
     let fsz = extractSize(lines[fnIdx]) || '';
     if (!fsz) {
-      for (let scan = fnIdx - 1; scan >= Math.max(0, fnIdx - 6); scan--) {
-        if (isUrl(lines[scan]) || isFileDesc(lines[scan])) break;
-        if (consumedSizeLineIdx.has(scan)) continue;
+      for (let scan = fnIdx - 1; scan >= Math.max(0, fnIdx - 10); scan--) {
+        if ((isUrl(lines[scan]) && !isIgnorableLink(lines[scan])) || isFileDesc(lines[scan])) break;
+        if (consumedSizeLineIdx.has(scan) || isIgnorableLink(lines[scan])) continue;
         if (isSizeLine(lines[scan])) {
           fsz = extractSizeFromMeta(lines[scan]);
           if (fsz) { consumedSizeLineIdx.add(scan); break; }
@@ -1785,9 +1856,9 @@ function parseMessageBlock(rawText, messageId, msgDate) {
       }
     }
     if (!fsz) {
-      for (let scan = fnIdx + 1; scan < Math.min(maxUrlIdx, fnIdx + 6); scan++) {
-        if (isUrl(lines[scan]) || isFileDesc(lines[scan])) break;
-        if (consumedSizeLineIdx.has(scan)) continue;
+      for (let scan = fnIdx + 1; scan < Math.min(maxUrlIdx, fnIdx + 12); scan++) {
+        if ((isUrl(lines[scan]) && !isIgnorableLink(lines[scan])) || isFileDesc(lines[scan])) break;
+        if (consumedSizeLineIdx.has(scan) || isIgnorableLink(lines[scan])) continue;
         if (isSizeLine(lines[scan])) {
           fsz = extractSizeFromMeta(lines[scan]);
           if (fsz) { consumedSizeLineIdx.add(scan); break; }
@@ -1871,9 +1942,10 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     let j=i-1;
     while(j>=0&&(isUrl(lines[j])||isIgnorableLink(lines[j])||isLinkLabel(lines[j]))) j--;
 
-    const scanStart = Math.max(0, j - 14);
+    const scanStart = Math.max(0, j - 16);
     for (let scan=j; scan>=scanStart; scan--) {
       const candidate = lines[scan];
+      if (isIgnorableLink(candidate)) continue;
       if (!fsz && isSizeLine(candidate) && !consumedSizeLineIdx.has(scan)) fsz = extractSizeFromMeta(candidate);
       if (isSizeLine(candidate)) continue;
       if (isMetadataLine(candidate) || isPromo(candidate) || isLinkLabel(candidate)) continue;
@@ -2192,11 +2264,14 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     // Only use fullText/masterTitle size when there's no dedicated filename at all
     // (i.e. the parser couldn't find a filename line near the URL)
     if (!size && !hasDedicatedFn) {
-      // Try to find size near this URL's quality token in the full text
-      // by searching for "quality … size" patterns in fullText
-      const qualMatch = quality !== 'HD' ? new RegExp(`${quality}[^\\n]{0,60}?(\\d+(?:\\.\\d+)?\\s*(?:GB|MB))`, 'i').exec(fullText) : null;
-      if (qualMatch) {
-        size = qualMatch[1].replace(/\s+/g, '').trim();
+      // Try to find a full non-URL line containing this quality token and a real size
+      // without fixed-width slicing that could truncate bitrates like "3.39 Mb/s" to "3.39 Mb".
+      const qualLine = quality !== 'HD'
+        ? lines.find(l => !isUrl(l) && new RegExp(`\\b${quality.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(l) && extractSize(l))
+        : null;
+      const qualSize = qualLine ? extractSize(qualLine) : '';
+      if (qualSize) {
+        size = qualSize;
       } else {
         // Last resort: any size in fullText (only when there are no per-link filenames at all)
         const anyPairHasFn = pairs.some(p => p.rawFilename && p.rawFilename !== masterTitle);
@@ -2544,7 +2619,7 @@ function extractVideoVariants(fn) {
 module.exports = {
   splitMultiTitleMessage,
   parseMessageBlock,classifyUrl,stripEmojis,cleanTitleForApi,normalizeQuality,
-  extractSize,toMB,detectHost,detectLanguage,detectAllLanguages,detectContentType,
+  extractSize,sanitizeExtractedSize,toMB,detectHost,detectLanguage,detectAllLanguages,detectContentType,
   extractSeasonEpisode,detectCodec,detectContainer,detectHDR,detectBitDepth,detectAudioChannels,extractAudio,extractAudioBitrate,detectSource,detectDetailedSource,extractVideoVariants,
   isJunkTitle,isGenericTitleCandidate,isMetadataLine,pickBestTitleFromSources,
   normalizeLanguageList,classifyLanguages,detectReleaseMetadata,extractAspectRatio,extractRuntime,extractCertification,extractMediaMetadata,

@@ -1,5 +1,7 @@
 'use strict';
 
+const { sanitizeExtractedSize } = require('./parser');
+
 function isBlank(value) {
   return value == null ||
     (typeof value === 'string' && value.trim() === '') ||
@@ -19,6 +21,21 @@ function buildMissingMetadataUpdate(existing = {}, incoming = {}) {
   for (const field of fillOnlyWhenBlank) {
     if (isBlank(existing[field]) && !isBlank(incoming[field])) {
       set[field] = incoming[field];
+    }
+  }
+
+  // Repair previously scraped corrupt bitrate/URL-hash sizes (e.g. "7395KB", "6.10Mb", "1.192KB")
+  if (!isBlank(existing.size)) {
+    const fnCtx = existing.filename || incoming.filename || '';
+    const titleCtx = existing.rawTitle || incoming.rawTitle || '';
+    const cleanedExistingSize = sanitizeExtractedSize(existing.size, fnCtx, titleCtx);
+    const cleanedIncomingSize = incoming.size ? sanitizeExtractedSize(incoming.size, fnCtx, titleCtx) : '';
+    if (cleanedExistingSize !== String(existing.size || '').trim() && !cleanedExistingSize) {
+      set.size = cleanedIncomingSize || '';
+    } else if (!cleanedExistingSize && cleanedIncomingSize) {
+      set.size = cleanedIncomingSize;
+    } else if (/KB$/i.test(String(existing.size).trim()) && cleanedIncomingSize && !/KB$/i.test(cleanedIncomingSize)) {
+      set.size = cleanedIncomingSize;
     }
   }
 

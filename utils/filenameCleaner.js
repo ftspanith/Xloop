@@ -36,18 +36,9 @@ const { normalizeTelegramUrl, isJunkTelegramUrl } = require('./telegram-ingestio
 // Preserve original spacing/units for exact supplied size ("51.33 GB", "3.6 GB", "1016.47 MB")
 function extractExactSize(str) {
   if (!str) return '';
-  const s = String(str).replace(/\u00a0/g, ' ');
-  const m = s.match(/(?:^|[^\d])((?:\d{1,3}(?:[ ,]\d{3})+|\d+)(?:[.,]\d+)?)\s*(TB|GB|MB|KB|TiB|GiB|MiB|KiB)\b/i);
-  if (m) {
-    let amt = m[1].trim();
-    if (amt.includes(',') && !amt.includes('.') && /,\d{1,2}$/.test(amt)) amt = amt.replace(',', '.');
-    else if (amt.includes(',')) amt = amt.replace(/,/g, '');
-    const unit = m[2].replace(/iB$/i, 'B').toUpperCase();
-    return `${amt} ${unit}`;
-  }
-  const fallback = extractSize(s);
-  if (!fallback) return '';
-  return fallback.replace(/([0-9])(TB|GB|MB|KB)$/i, '$1 $2');
+  const size = extractSize(str);
+  if (!size) return '';
+  return size.replace(/([0-9])(TB|GB|MB|KB)$/i, '$1 $2');
 }
 
 // Map internal parser codec label -> XLOOP cleaner display label ("H.264" -> "AVC")

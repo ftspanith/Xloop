@@ -411,7 +411,7 @@ router.post('/import-batch', auth, async (req, res) => {
   const Movie = require('../models/Movie');
   const {
     cleanTitleForApi, detectHost, classifyUrl, extractYear,
-    normalizeQuality, extractSize, detectAllLanguages, classifyLanguages,
+    normalizeQuality, extractSize, sanitizeExtractedSize, detectAllLanguages, classifyLanguages,
     detectHDR, extractAudio, detectSource, detectContainer,
     detectBitDepth, detectAudioChannels, extractMediaMetadata,
     extractSeasonEpisode, normalizeGdflixUrl,
@@ -562,7 +562,7 @@ router.post('/import-batch', auth, async (req, res) => {
           const filename = item.filename || '';
           const fileTags = extractSeasonEpisode(filename);
           const quality  = item.quality || normalizeQuality(filename) || 'HD';
-          const size     = item.size || extractSize(filename) || '';
+          const size     = sanitizeExtractedSize(item.size, filename, item.rawTitle) || extractSize(filename) || '';
           const detectedLangs = detectAllLanguages(filename);
           const language = item.language || detectedLangs.join(', ') || '';
           const codec    = item.codec || detectCodecLocal(filename);

@@ -36,7 +36,7 @@ const Movie         = require('./models/Movie');
 const {
   cleanTitleForApi, detectHost, detectCodec, detectHDR, extractAudio,
   detectBitDepth, detectAudioChannels, detectSource, detectContainer,
-  normalizeQuality, extractSize, detectAllLanguages, extractSeasonEpisode, detectContentType,
+  normalizeQuality, extractSize, sanitizeExtractedSize, detectAllLanguages, extractSeasonEpisode, detectContentType,
   classifyLanguages, extractMediaMetadata, extractYear, extractYearCandidates, normalizeGdflixUrl, isJunkTitle,
   isGenericTitleCandidate, pickBestTitleFromSources,
 } = require('./utils/parser');
@@ -1144,7 +1144,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         const filename = item.filename || '';
         const fileTags = extractSeasonEpisode(filename);
         const quality  = item.quality || normalizeQuality(filename) || 'HD';
-        const size     = item.size || extractSize(filename) || '';
+        const size     = sanitizeExtractedSize(item.size, filename, item.rawTitle) || extractSize(filename) || '';
         const language = item.language || detectAllLanguages(filename).join(', ') || '';
         const codec    = item.codec || detectCodec(filename) || 'Other';
         const hdr      = item.hdr || detectHDR(filename) || null;

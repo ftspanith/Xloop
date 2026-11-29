@@ -901,7 +901,7 @@ router.post('/manual-add', auth, async (req, res) => {
     const finalInputType = type === 'anime' ? 'anime' : (isTv ? 'series' : 'movie');
     const {
       extractYear: getYear, extractSeasonEpisode,
-      detectCodec, detectHDR, extractAudio, extractSize, detectAllLanguages,
+      detectCodec, detectHDR, extractAudio, extractSize, sanitizeExtractedSize, detectAllLanguages,
     } = require('../utils/parser');
 
     const parsedDownloads = links.map(link => {
@@ -941,7 +941,7 @@ router.post('/manual-add', auth, async (req, res) => {
       const url = normalizeGdflixUrl(link.url || '');
       return {
         quality: link.quality || 'HD',
-        size: link.size || (fn ? extractSize(fn) : '') || '',
+        size: sanitizeExtractedSize(link.size, fn, title) || (fn ? extractSize(fn) : '') || '',
         filename: fn,
         fileYear: file.fileYear || null,
         language,
@@ -1214,7 +1214,7 @@ router.post('/manual-batch', auth, async (req, res) => {
 
     const { searchTMDB, searchOMDB, recomputeAggregates } = require('../pipeline_full');
     const {
-      detectCodec, detectHDR, extractAudio, extractSize, detectAllLanguages,
+      detectCodec, detectHDR, extractAudio, extractSize, sanitizeExtractedSize, detectAllLanguages,
       extractYear, extractSeasonEpisode,
     } = require('../utils/parser');
 
@@ -1302,7 +1302,7 @@ router.post('/manual-batch', auth, async (req, res) => {
         const parsedLanguages = filename ? detectAllLanguages(filename) : [];
         const language = item.language || parsedLanguages.filter(value => value !== 'Multi').join(', ') ||
           (parsedLanguages.includes('Multi') ? 'Multi' : '');
-        const size = item.size || (filename ? extractSize(filename) : '') || '';
+        const size = sanitizeExtractedSize(item.size, filename, entry.rawTitle) || (filename ? extractSize(filename) : '') || '';
         const codec = item.codec || (filename ? detectCodec(filename) : '') || 'Other';
         const hdr = item.hdr || (filename ? detectHDR(filename) : '') || null;
         const audio = item.audio || (filename ? extractAudio(filename) : '') || null;
