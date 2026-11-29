@@ -14,7 +14,7 @@
  */
 const {
   parseMessageBlock, splitMultiTitleMessage, classifyUrl, isJunkTitle, isGenericTitleCandidate,
-  cleanTitleForApi, normalizeGdflixUrl, isKnownProviderHost,
+  cleanTitleForApi, normalizeGdflixUrl, isKnownProviderHost, pickBestTitleFromSources,
 } = require('./parser');
 
 // ─── Host priority (v2: expanded from 3 to 10 entries) ───────────────────────
@@ -164,23 +164,14 @@ function extractTelegramLinks(inputMessages, account = '1') {
         parsed.rawTitle,
         ...parsed.downloads.map(download => download && download.filename),
       ].filter(Boolean);
-      const recoveredTitleMatch = titleSources
-        .map(source => ({
-          source,
-          title: cleanTitleForApi(source, parsed.year),
-          fromFile: /\.(?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar)\b/i.test(source),
-        }))
-        .find(item => item.title &&
-          (item.title.length >= 2 || (parsed.year && /^[A-Z]$/i.test(item.title))) &&
-          !isJunkTitle(item.title, parsed.year, item.fromFile) &&
-          !isGenericTitleCandidate(item.title));
-      if (!recoveredTitleMatch) { skipped++; continue; }
+      const bestTitlePick = pickBestTitleFromSources(titleSources, parsed.year);
+      if (!bestTitlePick) { skipped++; continue; }
 
-      const recoveredTitle    = recoveredTitleMatch.title;
+      const recoveredTitle    = bestTitlePick.clean;
       parsed.title            = recoveredTitle;
       const cleanedRawTitle   = cleanTitleForApi(parsed.rawTitle, parsed.year);
       const resolvedRawTitle  = isGenericTitleCandidate(cleanedRawTitle)
-        ? recoveredTitleMatch.source
+        ? bestTitlePick.raw
         : (parsed.rawTitle || recoveredTitle);
       parsedMessages++;
       const singleFileRelease = parsed.downloads.length === 1 ? parsed.releaseType : '';

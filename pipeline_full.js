@@ -38,7 +38,7 @@ const {
   detectBitDepth, detectAudioChannels, detectSource, detectContainer,
   normalizeQuality, extractSize, detectAllLanguages, extractSeasonEpisode,
   classifyLanguages, extractMediaMetadata, extractYear, extractYearCandidates, normalizeGdflixUrl, isJunkTitle,
-  isGenericTitleCandidate,
+  isGenericTitleCandidate, pickBestTitleFromSources,
 } = require('./utils/parser');
 const { scoreTitleSimilarity, normalizeTitleForMatch } = require('./utils/nearTitleMatch');
 const sharedMetadataSearch = require('./utils/tmdbSearch');
@@ -533,20 +533,18 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
   let added = 0, updated = 0, skipped = 0, noMeta = 0;
 
-  // ── Group by cleaned title+year+contentType so junk headers recover cleanly & movie/series/anime stay separate ─
+  // ── Group by canonical normalized title+year+contentType so punctuation/tag variants merge & movie/series/anime stay separate ─
   const groups = {};
   for (const item of deduped) {
     const seriesEntry = !!(item.isSeries || item.contentType === 'series' || item.contentType === 'anime');
     const typeBucket = item.contentType === 'anime' ? 'anime' : (seriesEntry ? 'series' : 'movie');
     const groupYear = seriesEntry ? (item.messageYear || '') : (item.messageYear || item.year || '');
-    const titlePick = [item.title, item.rawTitle, item.filename]
-      .map(src => ({ raw: src, clean: cleanTitleForApi(src, item.year) }))
-      .find(x => x.clean && (x.clean.length >= 2 || (item.year && /^[A-Z]$/i.test(x.clean))) &&
-        !isJunkTitle(x.clean, item.year, /\.(?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar)\b/i.test(String(x.raw || ''))) &&
-        !isGenericTitleCandidate(x.clean));
+    const titlePick = pickBestTitleFromSources([item.title, item.rawTitle, item.filename], item.year);
     if (!titlePick) { skipped++; continue; }
     item.title = titlePick.clean;
-    const key = `${titlePick.clean.toLowerCase().trim()}__${groupYear}__${typeBucket}`;
+    const normCompact = normalizeTitleForMatch(titlePick.clean).coreCompact;
+    const groupTitleKey = (normCompact && normCompact.length >= 3) ? normCompact : titlePick.clean.toLowerCase().trim();
+    const key = `${groupTitleKey}__${groupYear}__${typeBucket}`;
     if (!groups[key]) groups[key] = { items: [], msgDate: item.date || null };
     if (item.date && (!groups[key].msgDate || item.date < groups[key].msgDate)) groups[key].msgDate = item.date;
     groups[key].items.push(item);
@@ -612,9 +610,19 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   const inFlightLocks = new Map();
 
   function getIndexWords(title) {
-    return (normalizeTitleForMatch(title).words || [])
-      .map(w => w.trim())
-      .filter(w => w.length >= 3);
+    const norm = normalizeTitleForMatch(title);
+    const keys = [];
+    for (const rawTok of (norm.tokens || [])) {
+      const w = rawTok.trim();
+      if (w.length >= 3) {
+        keys.push(w);
+        const pk = sharedMetadataSearch.toPhoneticKey(w);
+        if (pk && pk.length >= 3) keys.push('p:' + pk);
+      }
+    }
+    const compactPhon = sharedMetadataSearch.toPhoneticKey(norm.coreCompact || norm.compact || title).replace(/\s+/g, '');
+    if (compactPhon && compactPhon.length >= 4) keys.push('c:' + compactPhon);
+    return [...new Set(keys)];
   }
 
   function addDocToMapBucket(map, key, doc) {
@@ -719,6 +727,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         }
         let bestNear = null;
         let bestScore = 0;
+        const qPhon = sharedMetadataSearch.toPhoneticKey(title);
         for (const docId of candidateIds) {
           const candidate = docsById.get(docId);
           if (!candidate || !matchesExpectedType(candidate, isSer)) continue;
@@ -727,8 +736,11 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             candidateYear: candidate.year,
             isSeries: isSer,
           });
-          if (!sim.yearConflict && !sim.sequelConflict && sim.score >= 0.88 && sim.score > bestScore) {
-            bestScore = sim.score;
+          const candPhon = sharedMetadataSearch.toPhoneticKey(candidate.title);
+          const phonExact = qPhon.length >= 5 && qPhon === candPhon;
+          const effScore = phonExact ? Math.max(sim.score, 0.94) : sim.score;
+          if (!sim.yearConflict && !sim.sequelConflict && effScore >= 0.84 && effScore > bestScore) {
+            bestScore = effScore;
             bestNear = candidate;
           }
         }
@@ -835,19 +847,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       rep.rawTitle,
       ...group.items.map(item => item.filename),
     ].filter(Boolean);
-    let cleanTitle = '';
-    let searchTitle = rep.rawTitle || rep.title || '';
-    for (const source of titleSources) {
-      const candidate = cleanTitleForApi(source, rep.year);
-      if (candidate && candidate.length >= 2 &&
-          !isJunkTitle(candidate) && !isGenericTitleCandidate(candidate)) {
-        cleanTitle = candidate;
-        const currentSearchTitle = cleanTitleForApi(searchTitle, rep.year);
-        if (!searchTitle || isJunkTitle(currentSearchTitle) ||
-            isGenericTitleCandidate(currentSearchTitle)) searchTitle = source;
-        break;
-      }
-    }
+    const bestPick = pickBestTitleFromSources(titleSources, rep.year);
+    const cleanTitle = bestPick ? bestPick.clean : '';
+    let searchTitle = bestPick ? bestPick.raw : (rep.rawTitle || rep.title || '');
     const normalizedSearchTitle = cleanTitleForApi(searchTitle, rep.year);
     if (cleanTitle && (!searchTitle || isJunkTitle(normalizedSearchTitle) ||
         isGenericTitleCandidate(normalizedSearchTitle))) {
@@ -906,10 +908,18 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       parentYearMismatch;
 
     if (cleanTitle && needsMetadata) {
-      // Search distinct normalized candidates + extract any parenthesized alternate titles (e.g. "(Sankranthiki Vasthunam)")
+      // Search distinct normalized candidates + extract parenthesized alternates + series-embedded-year titles (e.g. "Reply 1997")
       const tmdbSearchCandidates = [];
       const seenTmdbSearchTitles = new Set();
       const parenAltCandidates = [];
+      const addAltCandidate = (val) => {
+        const s = String(val || '').replace(/\s+/g, ' ').trim();
+        if (s && s.length >= 2 && s.toLowerCase() !== cleanTitle.toLowerCase() &&
+            !isJunkTitle(s) && !isGenericTitleCandidate(s) &&
+            !parenAltCandidates.some(x => x.toLowerCase() === s.toLowerCase())) {
+          parenAltCandidates.push(s);
+        }
+      };
       for (const candidate of [
         cleanTitle, rep.title, searchTitle, rep.rawTitle,
         ...group.items.map(item => item && item.filename),
@@ -917,9 +927,14 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         const value = String(candidate || '').trim();
         if (!value) continue;
         for (const inner of sharedMetadataSearch.extractAlternateTitlesFromRaw(value, cleanTitle)) {
-          if (!isJunkTitle(inner) && !isGenericTitleCandidate(inner) &&
-              !parenAltCandidates.some(x => x.toLowerCase() === inner.toLowerCase())) {
-            parenAltCandidates.push(inner);
+          addAltCandidate(inner);
+        }
+        if (isSer) {
+          const spacedVal = value.replace(/[._]+/g, ' ');
+          const sy = spacedVal.match(/^([A-Za-z][A-Za-z0-9'\- ]{1,45}?)\s+((?:19|20)\d{2})\s+(?:S[O0]?\d{1,2}|Season\s*\d+)\b/i);
+          if (sy) {
+            const embeddedWithYear = `${cleanTitleForApi(sy[1])} ${sy[2]}`.replace(/\s+/g, ' ').trim();
+            addAltCandidate(embeddedWithYear);
           }
         }
         const cleaned = cleanTitleForApi(value, rep.year);
@@ -929,23 +944,34 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         seenTmdbSearchTitles.add(normKey);
         tmdbSearchCandidates.push(cleaned);
       }
-      for (const alt of parenAltCandidates) {
-        const normAlt = alt.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-        if (normAlt.length >= 3 && !seenTmdbSearchTitles.has(normAlt)) {
-          seenTmdbSearchTitles.add(normAlt);
-          tmdbSearchCandidates.push(alt);
+      if (parenAltCandidates.length) {
+        const prioritized = [tmdbSearchCandidates[0]].filter(Boolean);
+        for (const alt of parenAltCandidates) {
+          const normAlt = alt.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          if (normAlt.length >= 3) {
+            seenTmdbSearchTitles.add(normAlt);
+            if (!prioritized.some(x => x.toLowerCase() === alt.toLowerCase())) prioritized.push(alt);
+          }
         }
+        for (const c of tmdbSearchCandidates.slice(1)) {
+          if (!prioritized.some(x => x.toLowerCase() === c.toLowerCase())) prioritized.push(c);
+        }
+        tmdbSearchCandidates.splice(0, tmdbSearchCandidates.length, ...prioritized);
       }
 
+      const seasonYearHintsList = group.items
+        .filter(file => !rep.season || Number(file.season) === Number(rep.season))
+        .map(file => file.fileYear || extractYear([file.filename]) || (!rep.messageYear ? file.year : null))
+        .filter(Boolean);
+      const tmdbTitleYear = isSer ? (rep.messageYear || null) : (rep.messageYear || rep.year);
       let tmdb = null;
       const maxTmdbCandidates = Math.min(tmdbSearchCandidates.length, 4);
       for (let candidateIndex = 0; candidateIndex < maxTmdbCandidates; candidateIndex++) {
         const candidate = tmdbSearchCandidates[candidateIndex];
         tmdb = await searchTMDB(
-          candidate, isSer ? (rep.messageYear || null) : (rep.messageYear || rep.year), isSer, rep.season, group.msgDate,
-          rep.imdbId || null, rep.tmdbIdHint || null, yearHints,
-          group.items.filter(file => !rep.season || Number(file.season) === Number(rep.season))
-            .map(file => file.fileYear || extractYear([file.filename]) || (!rep.messageYear ? file.year : null)).filter(Boolean)
+          candidate, tmdbTitleYear, isSer, rep.season, group.msgDate,
+          rep.imdbId || null, rep.tmdbIdHint || null, yearHints, seasonYearHintsList,
+          { messageYear: rep.messageYear ?? null, alternateTitles: candidateIndex === 0 ? parenAltCandidates : [] }
         );
         if (tmdb) {
           if (candidateIndex > 0) {
@@ -954,6 +980,26 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           break;
         }
       }
+
+      // OMDb fallback; if OMDb supplies an IMDb ID while TMDB missed, recover TMDB via /find/imdb_id.
+      let omdb = null;
+      let omdbAttempts = 0;
+      const needOmdbFields = !tmdb || !tmdb.imdbId || !tmdb.poster || !tmdb.description || !tmdb.rating;
+      for (const candidate of tmdbSearchCandidates.slice(0, 4)) {
+        if (!OMDB_KEY || !needOmdbFields || omdbAttempts >= 2) break;
+        omdbAttempts++;
+        omdb = await searchOMDB(candidate, tmdbTitleYear, isSer, yearHints);
+        if (omdb) break;
+      }
+      if (!tmdb && omdb && omdb.imdbId) {
+        const tmdbByImdb = await searchTMDB(
+          cleanTitle, tmdbTitleYear, isSer, rep.season, group.msgDate,
+          omdb.imdbId, null, yearHints, seasonYearHintsList,
+          { messageYear: rep.messageYear ?? null, alternateTitles: parenAltCandidates }
+        );
+        if (tmdbByImdb) tmdb = tmdbByImdb;
+      }
+
       if (tmdb) {
         verifiedTmdbMeta = tmdb;
         if (existing && shouldSplitMetadataIdentity(existing, tmdb, parentYearHint)) {
@@ -971,16 +1017,6 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         }
       }
 
-      // OMDb is a final metadata fallback; skip when TMDB already returned complete metadata.
-      let omdb = null;
-      let omdbAttempts = 0;
-      const needOmdbFields = !meta.imdbId || !meta.poster || !meta.description || !meta.rating;
-      for (const candidate of tmdbSearchCandidates.slice(0, 4)) {
-        if (!OMDB_KEY || !needOmdbFields || omdbAttempts >= 2) break;
-        omdbAttempts++;
-        omdb = await searchOMDB(candidate, isSer ? (rep.messageYear || null) : (rep.messageYear || rep.year), isSer, yearHints);
-        if (omdb) break;
-      }
       if (omdb) {
         for (const key of ['imdbId', 'description', 'duration', 'rating', 'year', 'title', 'type']) {
           if (!meta[key] && omdb[key]) meta[key] = omdb[key];
@@ -1833,10 +1869,20 @@ module.exports = { runPipeline: main, searchTMDB, searchOMDB, searchGoogleImage,
 // Shared 14-algorithm metadata engine. Includes TMDB/IMDb ID fast paths,
 // confidence scoring, relaxed title candidates, and season poster lookup.
 // ─────────────────────────────────────────────────────────────────────────
-async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbIdHint, yearHints = [], seasonYearHints = []) {
+async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbIdHint, yearHints = [], seasonYearHints = [], extraOptions = {}) {
   if (!TMDB_KEY) return null;
+  const searchOpts = {
+    tmdbKey: TMDB_KEY,
+    emitter: _emitter,
+    yearHints,
+    seasonYearHints,
+    messageYear: extraOptions && Object.prototype.hasOwnProperty.call(extraOptions, 'messageYear')
+      ? extraOptions.messageYear
+      : null,
+    ...(extraOptions && Array.isArray(extraOptions.alternateTitles) ? { alternateTitles: extraOptions.alternateTitles } : {}),
+  };
   return sharedMetadataSearch.searchTMDB(
     title, year, isSeries, season, msgDate, imdbId, tmdbIdHint,
-    { tmdbKey: TMDB_KEY, emitter: _emitter, yearHints, seasonYearHints, messageYear: year }
+    searchOpts
   );
 }

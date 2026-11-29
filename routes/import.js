@@ -17,7 +17,7 @@ const {
   normalizeQuality: sharedNormalizeQuality,
   normalizeGdflixUrl: sharedNormalizeGdflixUrl,
 } = require('../utils/parser');
-const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, stringSimilarity: sharedStringSimilarity } = require('../utils/tmdbSearch');
+const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, stringSimilarity: sharedStringSimilarity, extractAlternateTitlesFromRaw: _sharedExtractAlternateTitles } = require('../utils/tmdbSearch');
 const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
 
 
@@ -206,6 +206,10 @@ async function fetchTMDB(parsed, tmdbKey) {
     .map(file => file.fileYear || extractYear([file.filename]))
     .filter(Boolean);
   const titleYearHint = isSeries ? (parsed.messageYear || null) : (parsed.messageYear || parsed.year || null);
+  const altTitles = [...new Set([
+    ..._sharedExtractAlternateTitles(parsed.rawTitle || parsed.title || ''),
+    ...(parsed.downloads || []).flatMap(file => _sharedExtractAlternateTitles(file && file.filename || '')),
+  ])];
   const result = await _sharedSearchTMDB(
     parsed.rawTitle || parsed.title,
     titleYearHint,
@@ -214,7 +218,7 @@ async function fetchTMDB(parsed, tmdbKey) {
     null,
     parsed.imdbId || null,
     parsed.tmdbIdHint || null,
-    { tmdbKey, yearHints, seasonYearHints, messageYear: titleYearHint }
+    { tmdbKey, yearHints, seasonYearHints, messageYear: parsed.messageYear || null, alternateTitles: altTitles }
   );
   if (!result) return null;
   return {

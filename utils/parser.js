@@ -901,7 +901,7 @@ function detectContentType(text) {
   ) return 'anime';
 
   if (
-    /\bs[o0]?\d{1,2}e[o0]?\d{1,3}\b/i.test(t)||/\bseason\s*\d+\b/i.test(t)||
+    /\bs[o0]?\d{1,2}e[o0]?\d{1,5}\b/i.test(t)||/\bseason\s*\d+\b/i.test(t)||
     /\bepisode\s*\d+\b/i.test(t)||/\bep\s*\d+\b/i.test(t)||
     /\b\d+\s+episodes?\b/i.test(t)||
     /\bcomplete\s*(series|season)\b/i.test(t)||
@@ -923,27 +923,30 @@ function extractSeasonEpisode(str) {
   // Normalize: treat letter-O as digit-0 in season/episode tags (e.g. SO1, S0O2)
   const s = str.replace(/\bS([O0])(\d)/gi, 'S0$2').replace(/\bS(\d)([O])(\d)/gi, 'S$1$3');
   let m;
-  // Standard SxxExx
-  m=s.match(/\bS(\d{1,2})\s*E(\d{1,3})/i);
+  // Standard SxxExx (supports 4+ digit daily/soap episodes like S49E4822)
+  m=s.match(/\bS(\d{1,2})\s*E(\d{1,5})\b/i);
   if(m) return {season:+m[1],episode:+m[2]};
   // Episode range: E(01-08) or E(01–08)
-  m=s.match(/[SE](\d{1,2})\s*E\((\d{1,3})[-–](\d{1,3})\)/i);
+  m=s.match(/[SE](\d{1,2})\s*E\((\d{1,4})[-–](\d{1,4})\)/i);
   if(m) return {season:+m[1],episode:+m[2]};
   // Plain range with season: SO1 E(01-08)
-  m=s.match(/S(\d{1,2})\s+E\((\d{1,3})[-–]\d{1,3}\)/i);
+  m=s.match(/S(\d{1,2})\s+E\((\d{1,4})[-–]\d{1,4}\)/i);
   if(m) return {season:+m[1],episode:+m[2]};
   // Episode range without season: E(01-08)
-  m=s.match(/E\((\d{1,3})[-–](\d{1,3})\)/i);
+  m=s.match(/E\((\d{1,4})[-–](\d{1,4})\)/i);
   if(m) return {season:1,episode:+m[1]};
-  m=s.match(/\b(\d{1,2})x(\d{2,3})\b/i);
+  m=s.match(/\b(\d{1,2})x(\d{2,4})\b/i);
   if(m) return {season:+m[1],episode:+m[2]};
   m=s.match(/\bSeason\s*(\d+)\s*Episode\s*(\d+)\b/i);
   if(m) return {season:+m[1],episode:+m[2]};
   m=s.match(/\bSeason\s*(\d+)\b/i);
   if(m) return {season:+m[1],episode:null};
-  m=s.match(/\bS(\d{1,2})\b(?!\d)/i);
-  if(m) return {season:+m[1],episode:null};
-  m=s.match(/\b(?:Ep|Episode)\s*(\d{1,3})\b/i);
+  // Guard standalone leading film titles like "S3 (2017)" (Singam 3)
+  if (!/^\s*S\d{1,2}\s*[\[(]?(?:19|20)\d{2}\b/i.test(s)) {
+    m=s.match(/\bS(\d{1,2})\b(?!\d)/i);
+    if(m) return {season:+m[1],episode:null};
+  }
+  m=s.match(/\b(?:Ep|Episode)\s*(\d{1,5})\b/i);
   if(m) return {season:1,episode:+m[1]};
   return {season:null,episode:null};
 }
@@ -977,23 +980,24 @@ function cleanTitleForApi(title, year = null) {
   // Pre-clean dots/underscores like pipeline_full does
   if (/[._]/.test(rawClean)) {
     const spaced = rawClean.replace(/[._]/g, ' ');
-    const TECH_TOKEN_RE = /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4K|UHD|WEB[-\s]?DL|WEBDL|WEBRip|Blu[-\s]?Ray|BDRip|BRRip|HDRip|HDTV|PDTV|SATRip|REMUX|VVC|HEVC|x266|x265|x264|H265|H264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|AV1|AVC|DVDRip|DVDScr|DVDBD|DVD5|DVD9|BD50|BD25|BDMV|\bDVD\b|AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|TK|SS|AHA|ARTL|HMAX|HOTSTAR|CRKL|PCOK|DPLS|SONY|ETVWIN|DS4K|HQ|IMAX|Open\s*Matte|(?:60|120|144|240)FPS|(?:8|10|12|14|16)\s*-?\s*bit|DDPA|DDP[A+]?|E[-\s]?AC[-\s]?3|AC[-\s]?3|AC4|TrueHD|AAC|DTS|FLAC|Opus|LPCM|PCM|DD5|DD2|HDR10\+|HDR10P|HDR10|HDR|SDR|DoVi|DV|HLG|ESubs?|MSubs?)\b/i;
+    const TECH_TOKEN_RE = /\b((?:[2-9]\d{2}|1\d{3}|2\d{3}|4\d{3})p|4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4K|UHD|WEB[-\s]?DL|WEBDL|WEBRip|Blu[-\s]?Ray|BDRip|BRRip|HDRip|HDTV|PDTV|SATRip|REMUX|VVC|HEVC|x266|x265|x264|H265|H264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|AV1|AVC|DVDRip|DVDScr|DVDBD|DVD5|DVD9|BD50|BD25|BDMV|\bDVD\b|AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|TK|SS|AHA|ARTL|HMAX|HOTSTAR|CRKL|PCOK|DPLS|SONY|ETVWIN|DS4K|HQ|IMAX|Open\s*Matte|(?:60|120|144|240)FPS|(?:8|10|12|14|16)\s*-?\s*bit|DDPA|DDP[A+]?|E[-\s]?AC[-\s]?3|AC[-\s]?3|AC4|TrueHD|AAC|DTS|FLAC|Opus|LPCM|PCM|DD5|DD2|HDR10\+|HDR10P|HDR10|HDR|SDR|DoVi|DV|HLG|ESubs?|MSubs?)\b/i;
     const techMatch = TECH_TOKEN_RE.exec(spaced);
     if (techMatch && techMatch.index > 3) rawClean = spaced.substring(0, techMatch.index);
     else rawClean = spaced;
   }
 
-  if (year) {
+  const maxReleaseYear = new Date().getFullYear() + 2;
+  if (year && Number(year) <= maxReleaseYear) {
     const yStr = String(year);
     const yi   = rawClean.indexOf(yStr);
-    // yi >= 1 so even 1-char titles like 'Hi 2026' get year stripped
+    // yi >= 1 so even 1-char titles like 'Hi 2026' get year stripped (future title years like 2049/2099 stay intact)
     if (yi >= 1 && /[\s.\-_(]/.test(rawClean[yi - 1] || '')) rawClean = rawClean.substring(0, yi).trim();
   }
 
   // Cut at Sxx/SxxExx/Season N tag so episode subtitles do not fuse into series titles
   // Guard leading title like "S3 (2017)" (without E\d+)
   const rawForSTag = rawClean.replace(/\bS([Oo])(\d)/gi, 'S0$2');
-  const sTagMatch = rawForSTag.match(/\b(?:S\d{1,2}(?:\s*E\d{1,3})?|Season\s*\d{1,2}(?:\s*E\d{1,3})?)\b/i);
+  const sTagMatch = rawForSTag.match(/\b(?:S\d{1,2}(?:\s*E\d{1,5})?|Season\s*\d{1,2}(?:\s*E\d{1,5})?)\b/i);
   if (sTagMatch && sTagMatch.index > 2) rawClean = rawClean.substring(0, sTagMatch.index);
 
   let cleaned = rawClean
@@ -1013,9 +1017,10 @@ function cleanTitleForApi(title, year = null) {
     // ── Language words ────────────────────────────────────────────────
     .replace(/\b(telugu|tamil|hindi|malayalam|kannada|bengali|english|marathi|japanese|korean|chinese|arabic|turkish|spanish|french|german|punjabi|gujarati|odia|assamese|bhojpuri|urdu|nepali|sinhala|portuguese|russian|italian|thai|vietnamese|indonesian|malay|filipino|persian|dual|multi)\b/gi,'')
     // ── Resolution / quality ─────────────────────────────────────────
-    .replace(/\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|8[Kk]|4[Kk]|2[Kk]|QHD|UHD|WEB[\s._-]*DL|WEBDL|WEB[\s._-]*RIP|HDRip|HDTV|PDTV|SATRip|Blu[\s._-]*Ray|BD[\s._-]*Rip|BRRip|BD50|BD25|BDMV|WEBRip|VVC|HEVC|x266|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|WMV|H\.?266|H\.?265|H\.?264|AVC|HDR10\+|HDR10P|HDR10|HDR|DoVi|DV|Remux|HLG|SDR|PQ|AV1|FLAC|Opus|LPCM|PCM|AAC(?:-LC)?|HE-?AAC(?:\s*v2)?|E-?AC-?3(?:\s*JOC)?|DDPA|DDP\+?|DTS(?::?X|-?HD(?:\s*MA|\s*HRA)?|-?ES|-?LBR)?|Atmos|TrueHD|AC-?3|AC-?4|MPEG-?H|Auro-?3D|DD5|DD2|DVD[\s._-]*Rip|DVD[\s._-]*Scr|DVDBD|DVD5|DVD9|\bDVD\b|HDCAM|HDTS|CamRip|\bCAM\b|VHSRip)\b/gi,'')
-    // ── Edition / Cut / Video Variants (protect standalone title "Anniversary") ──
+    .replace(/\b((?:[2-9]\d{2}|1\d{3}|2\d{3}|4\d{3})p|4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|8[Kk]|4[Kk]|2[Kk]|QHD|UHD|WEB[\s._-]*DL|WEBDL|WEB[\s._-]*RIP|HDRip|HDTV|PDTV|SATRip|Blu[\s._-]*Ray|BD[\s._-]*Rip|BRRip|BD50|BD25|BDMV|WEBRip|VVC|HEVC|x266|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|WMV|H\.?266|H\.?265|H\.?264|AVC|HDR10\+|HDR10P|HDR10|HDR|DoVi|DV|Remux|HLG|SDR|PQ|AV1|FLAC|Opus|LPCM|PCM|AAC(?:-LC)?|HE-?AAC(?:\s*v2)?|E-?AC-?3(?:\s*JOC)?|DDPA|DDP\+?|DTS(?::?X|-?HD(?:\s*MA|\s*HRA)?|-?ES|-?LBR)?|Atmos|TrueHD|AC-?3|AC-?4|MPEG-?H|Auro-?3D|DD5|DD2|DVD[\s._-]*Rip|DVD[\s._-]*Scr|DVDBD|DVD5|DVD9|\bDVD\b|HDCAM|HDTS|CamRip|\bCAM\b|VHSRip)\b/gi,'')
+    // ── Edition / Cut / Video Variants (protect standalone title "Anniversary"/"Restored") ──
     .replace(/\b(IMAX|Open\s*Matte|OPENMATTE|(?:60|120|144|240)\s*FPS|(?:8|10|12|14|16)\s*-?\s*bit|DS4K|HQ|3D|HSBS|SBS|Remastered|REMASTRED|\d+(?:st|nd|rd|th)\s+Anniversary(?:\s+Edition)?|Anniversary\s+(?:Edition|Cut|Collection|Boxset)|Director.?s?\s*Cut|Extended\s*Cut|Special\s*Edition|Theatrical\s*Cut|Uncut|Unrated|Hybrid|Fan\s*Edit|AI\s*Upscaled?|Upscaled?|Edition|ESubs?|MSubs?)\b/gi,'')
+    .replace(/(?<=.{3,})\bRestored(?:\s+Version)?\b/gi,'')
     // ── Streaming platform codes & brand phrases (preserve "It", "Ma", "Aha" in titles) ──
     .replace(/\b(?:Amazon\s*Prime(?:\s*Video)?|Prime\s*Video|Netflix(?:\s*Original)?|Disney\+?\s*(?:Hotstar|Plus)?|Jio\s*(?:Hotstar|Cinema)|Sony\s*LIV|Apple\s*TV\+?)\b/gi, '')
     .replace(/(?<=.)\b(AMZN|NF|DSNP|ZEE5|SUNNXT|SNXT|JIOHS|ARTL|HMAX|HOTSTAR|APPLETV|PMTP|ETVWIN|CRKL|PCOK|DPLS|BCORE|MMAX|PFLIX)\b/gi,'')
@@ -1040,21 +1045,20 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\b\d+[\s.]\d+\s*GB\b/gi,'')
     .replace(/[~\.](?:iso|mkv|mp4|avi|mov|ts|m2ts|zip|rar|tar|7z)\b/gi,'')
     .replace(/\b(mkv|mp4|avi|m2ts|tar)\b/gi,'')
-    .replace(/\bS\d{1,2}\s*E\d{1,3}(?:\s*[-–]\s*E?\d{1,3})+\b/gi,'')
-    .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi,'')
-    .replace(/\b(?:EP|EPISODE|EPISODES)\.?\s*(?:\(\s*\d{1,3}\s*[-–to]+\s*\d{1,3}\s*\)|\d{1,3}(?:\s*[-–to]+\s*(?:EP?\s*)?\d{1,3})?)\b/gi,'')
-    .replace(/(?<=.)\bE\d{1,3}\b/gi,'')
+    .replace(/\bS\d{1,2}\s*E\d{1,5}(?:\s*[-–]\s*E?\d{1,5})+\b/gi,'')
+    .replace(/\bS\d{1,2}\s*E\d{1,5}\b/gi,'')
+    .replace(/\b(?:EP|EPISODE|EPISODES)\.?\s*(?:\(\s*\d{1,4}\s*[-–to]+\s*\d{1,4}\s*\)|\d{1,4}(?:\s*[-–to]+\s*(?:EP?\s*)?\d{1,4})?)\b/gi,'')
+    .replace(/(?<=.)\bE\d{1,5}\b/gi,'')
     .replace(/(?<=.)\bS\s*\d{1,2}\b(?!\d)/gi,'')
     .replace(/\bSeason\s*\d+\s*[-–to]+\s*\d+\b/gi,'')  // strip "Season 1-5", "Season 1 to 3"
     .replace(/\bSeason\s*\d+\b/gi,'')
     .replace(/\bv\d+\b/gi,'')
-    .replace(/\s*[-–]?\s*\b(?:(?:Un\s*censored|Untouched|Remastered|Extended|Reloaded|Original|Raw\s*(?:&|and)\s*Undekha)\s+)?Version\b(?:\s*[-–]?\s*)?$/i,'')
+    .replace(/\s*[-–]?\s*\b(?:(?:Un\s*censored|Untouched|Remastered|Extended|Reloaded|Original|Restored|Raw\s*(?:&|and)\s*Undekha)\s+)?Version\b(?:\s*[-–]?\s*)?$/i,'')
     .replace(/\s+(?:reloaded|uncut|extended)\s*$/i,'')
     .replace(/(?<=\s)#(?=\s|$)/g, '')
-    // ── Strip trailing standalone year (1900–2099) at end of title ───────────
-    // Handles: 'Hi 2026', 'The Batman 2022', 'Movie (2024)', '2024-2025'
-    .replace(/\s*\(\s*(19|20)\d{2}\s*\)\s*$/, '')          // trailing (2024)
-    .replace(/\s+(19|20)\d{2}(?:[\s\-–]+(19|20)\d{2})?\s*$/, '')  // trailing 2024 or 2024-2025
+    // ── Strip trailing standalone release year at end of title (preserve future title years like 2049/2099) ──
+    .replace(/\s*\(\s*((?:19|20)\d{2})\s*\)\s*$/, (_, y) => Number(y) <= maxReleaseYear ? '' : _)
+    .replace(/\s+((?:19|20)\d{2})(?:[\s\-–]+((?:19|20)\d{2}))?\s*$/, (m, y1, y2) => (Number(y1) <= maxReleaseYear && (!y2 || Number(y2) <= maxReleaseYear)) ? '' : m)
     // ── Final stray digit pairs and cleanup ───────────────────────────────
     .replace(/\b\d\s+\d\b/g, '')
     .replace(/(?<!^[#])[^a-zA-Z0-9 \-'#]/g,' ')  // strip symbols but preserve leading # (title like #Love)
@@ -1176,7 +1180,9 @@ const JUNK_PATTERNS = [
   // ── "Updates Channel", "Backup Channel", "Daily Updates" patterns ──────
   /^(?:Daily|Latest|New|Hot|Top|Fresh)\s+(?:Updates?|Movies?|Releases?)\s*$/i,
   // ── Junk patterns from account 2 "messy" channels ───────────────────────
-  /^(?:Shared\s+By|Credits?\s+To|Ripped\s+By|Encoded?\s+By|Uploaded\s+By)\b/i,  // "Shared By - Kd Creation"
+  /^(?:Shared\s+By|Credits?\s+To|Ripped\s+By|Encoded?\s+By|Uploaded\s+By|Muxed\s+By|Subbed\s+By|Dubbed\s+By|Synced\s+By)\b/i,  // "Shared By - Kd Creation", "Muxed By Shubham"
+  /^Remove\s+H\s+from\b/i,
+  /^#{2,}[A-Za-z0-9_]+/,                                              // "########ZORVIANVERSE" channel banner
   /^Forwarded\s+from\b/i,                                              // "Forwarded from KD CREATION™"
   /^\d+\.\s*DDP\b|^\d+\.\s*AAC\b|^\d+\.\s*AC3\b|^\d+\.\s*DD\b/i,  // "1. DDP | 5.1 | 640 kb/s"
   /^\d+\.\s+\d+\s*\|\s*\d+\s*kb/i,                                   // "5.1 | 640 kb/s | Tamil"
@@ -1193,8 +1199,8 @@ const JUNK_PATTERNS = [
   // ── Streaming/OTT platform names with optional suffix but no real title ──
   /^(?:Amazon\s*Prime(?:\s*Video)?|Prime\s*Video|Netflix\s*Original|Disney\+?\s*(?:Original|Hotstar)?|Apple\s*TV\+?|HBO\s*Max|Peacock\s*TV|Paramount\+?|Hulu\s*Original)\s*[-:•|]*\s*$/i,
 
-  // ── Browser / VPN / ToS / spam / catalog dump non-movie posts ───────────
-  /\b(?:open\s+(?:links?\s+)?in\s+(?:chrome|brave|firefox|browser|vlc)|block\s+ads\s*(?:&|and)\s*popups?|ublock\s+origin|connect\s+vpn\s+and\s+search|use\s+in\s+vlc|Telegram\s+is\s+not\s+opening|Terms\s+of\s+Service|win\s+free\s+cash|InsideAds|redeem\s+my\s+code|Proton\s+VPN)\b/i,
+  // ── Browser / VPN / ToS / spam / admin notice / catalog dump non-movie posts ──
+  /\b(?:open\s+(?:links?\s+)?in\s+(?:chrome|brave|firefox|browser|vlc)|block\s+ads\s*(?:&|and)\s*popups?|ublock\s+origin|connect\s+vpn\s+and\s+search|use\s+in\s+vlc|Telegram\s+is\s+not\s+opening|Terms\s+of\s+Service|win\s+free\s+cash|InsideAds|redeem\s+my\s+code|Proton\s+VPN|change\s+domain\s+name|save\s+files\s+that\s+i'?m\s+uploading|lost\s+hubcloud\s+access|deleted\s+in\s+(?:a\s+)?few\s+days)\b/i,
   /^For\s+Movies\s+please\s+visit\b/i,
   /^All\s+titles\s+(?:are\s+)?Included\b/i,
   /^(?:Telly|ShiNobi|SP|ALiEN|JeRi|LRTX|MSD4K|Ospreay|Rahul4K|NaMovies|TeluguDrives)\s+Exclusive\b/i,
@@ -1267,10 +1273,72 @@ function isJunkTitle(title, releaseYear = null, fromReleaseFile = false) {
 
 // Generic leftovers from Telegram headings should never outrank a descriptive
 // filename. Keep this separate from isJunkTitle so catalogue titles containing
-// these words (for example "The Movie") remain valid.
+// these words (for example "The Real Film") remain valid.
 function isGenericTitleCandidate(value) {
-  return /^(?:movie|film|video|clip|show|series|episode|season|trailer|teaser|sample|test|unknown|untitled|hd|fhd|uhd|4k|8k|1080p|720p|480p)$/i
-    .test(stripEmojis(String(value || '')).trim());
+  const cleaned = stripEmojis(String(value || '')).trim();
+  return /^(?:movie|film|video|clip|show|series|episode|season|trailer|teaser|sample|test|unknown|untitled|hd|fhd|uhd|4k|8k|1080p|720p|480p)$/i.test(cleaned) ||
+    /^(?:a|the|an|my|new|full|latest|hindi|telugu|tamil|malayalam|kannada|english)\s+(?:movie|film|video|series|show)$/i.test(cleaned);
+}
+
+const TAGLINE_SENTENCE_HINT_RE = /\b(?:he'?s|hes|she'?s|shes|it'?s|its|i'?m|im|you'?re|we'?re|they'?re|you\s+have\s+to|whose|discovers?\s+that|something\s+is|back\s+from\s+the|beneath\s+the|fight\s+for\s+what|lurking|no\s+boundaries|ultimate\s+\w+\s+classic|is\s+here\s+in|defied\s+the|echoes\s+through|change\s+domain|save\s+files|currently\s+lost|deleted\s+in|underrated\s+\w+\s+movie|highly\s+recommended)\b/i;
+
+function isTaglineSentence(rawLine, cleanCandidate) {
+  const raw = stripEmojis(String(rawLine || '')).trim();
+  const c = String(cleanCandidate || '').trim();
+  if (!raw || !c) return false;
+  if (/[.~](?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar|tar|7z)\b/i.test(raw)) return false;
+  if (/\b(?:19|20)\d{2}\b/.test(raw) || /\b(?:4320p|2160p|1440p|1080p|720p|480p|4K|UHD|WEB[-\s]?DL|WEBRip|BluRay|HEVC|x26[45]|S\d{1,2})\b/i.test(raw)) return false;
+  if (TAGLINE_SENTENCE_HINT_RE.test(raw) || TAGLINE_SENTENCE_HINT_RE.test(c)) return true;
+  const words = c.split(/\s+/).filter(Boolean);
+  if (words.length >= 6 && (/[!…?]/.test(raw) || /\b(?:is|are|was|were|will|can|could|never|always|sometimes|when|something|nothing|everything|everyone)\b/.test(raw))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Choose the cleanest movie/series title across message heading and filename sources.
+ * Rejects junk, generic captions ("A Movie"), 2-char source codes ("BD", "JC", "EX"),
+ * and unrelated promo taglines ("He's back from the shadows...") whenever a descriptive
+ * media filename exists.
+ */
+function pickBestTitleFromSources(sources = [], releaseYear = null) {
+  const evaluated = [];
+  for (const src of sources || []) {
+    if (!src) continue;
+    const raw = String(src).trim();
+    const clean = cleanTitleForApi(raw, releaseYear);
+    const hasMediaExt = /\.(?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar|tar|7z)\b/i.test(raw);
+    const hasReleaseTokens = hasMediaExt || /\b(?:4320p|2160p|1440p|1080p|720p|540p|480p|4K|UHD|WEB[-\s]?DL|WEBRip|Blu[-\s]?Ray|BDRip|REMUX)\b/i.test(raw);
+    if (!clean || (clean.length < 2 && !(releaseYear && /^[A-Z]$/i.test(clean)))) continue;
+    if (isJunkTitle(clean, releaseYear, hasMediaExt) || isGenericTitleCandidate(clean)) continue;
+    evaluated.push({ raw, clean, hasReleaseTokens });
+  }
+  if (!evaluated.length) return null;
+
+  const first = evaluated[0];
+  const fileCand = evaluated.find(c => c.hasReleaseTokens);
+  if (!fileCand || fileCand === first) return first;
+
+  const sigWords = s => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w.length >= 3));
+  const firstWords = sigWords(first.clean);
+  const fileWords = sigWords(fileCand.clean);
+  let overlap = 0;
+  for (const w of firstWords) if (fileWords.has(w)) overlap++;
+
+  if (!first.hasReleaseTokens) {
+    if (first.clean.length <= 2 && fileCand.clean.length >= 4 && overlap === 0) return fileCand;
+    if (isTaglineSentence(first.raw, first.clean) && overlap === 0) return fileCand;
+  }
+
+  // Upgrade stored title when newer parser produces a cleaner form of the same filename
+  // (e.g. recovered "SA RE GA MA PA..." over older stripped "SA RE GA PA...", or stripped "Restored").
+  if (fileCand.clean !== first.clean && fileWords.size >= 2 && overlap >= Math.min(2, fileWords.size)) {
+    if (/\bMA\s+PA\b/i.test(fileCand.clean) && !/\bMA\s+PA\b/i.test(first.clean)) return fileCand;
+    if (/\b(?:Restored|Version)\b/i.test(first.clean) && !/\b(?:Restored|Version)\b/i.test(fileCand.clean)) return fileCand;
+  }
+
+  return first;
 }
 
 // ─── AUDIO TRACKS ────────────────────────────────────────────────────────────
@@ -1308,12 +1376,14 @@ function extractAudioTracks(text) {
 // Priority 4: any year found (last resort)
 function extractYear(sources) {
   const cleanDim = str => String(str || '').replace(/\b\d{3,4}\s*[x×*]\s*\d{3,4}\b/gi, ' ');
+  const maxReleaseYear = new Date().getFullYear() + 2;
+  const isValidRelYear = y => y >= 1900 && y <= maxReleaseYear;
   // P1: bracketed year — most reliable signal in Telegram posts like "Title (2023)"
   for (const s of sources) {
     if (!s) continue;
     const cs = cleanDim(s);
     const m = cs.match(/[\[({]\s*(19\d{2}|20\d{2})\s*[\])}]/);
-    if (m) return parseInt(m[1], 10);
+    if (m && isValidRelYear(parseInt(m[1], 10))) return parseInt(m[1], 10);
   }
   // P2a: For dot-separated filenames, collect ALL separator-bounded years and
   //       return the LAST one BEFORE a quality/codec token.
@@ -1330,7 +1400,8 @@ function extractYear(sources) {
     const yearRE = /(?<=[._\-\s])(19\d{2}|20\d{2})(?=[._\-\s]|$)/g;
     let ym;
     while ((ym = yearRE.exec(searchIn)) !== null) {
-      allYears.push(parseInt(ym[1], 10));
+      const y = parseInt(ym[1], 10);
+      if (isValidRelYear(y)) allYears.push(y);
     }
     if (allYears.length > 0) {
       // If multiple years found (e.g. title starts with year + release year),
@@ -1342,26 +1413,27 @@ function extractYear(sources) {
   for (const s of sources) {
     if (!s) continue;
     const m = cleanDim(s).match(/[._\-](19\d{2}|20\d{2})[._\-\s]/);
-    if (m) return parseInt(m[1], 10);
+    if (m && isValidRelYear(parseInt(m[1], 10))) return parseInt(m[1], 10);
   }
   // P3: year at tail, just before file extension or end of string
   for (const s of sources) {
     if (!s) continue;
     const m = cleanDim(s).match(/(19\d{2}|20\d{2})\s*(?:$|\.(?:mkv|mp4|avi|mov|ts|zip|rar))/i);
-    if (m) return parseInt(m[1], 10);
+    if (m && isValidRelYear(parseInt(m[1], 10))) return parseInt(m[1], 10);
   }
-  // P4: first year anywhere (last resort — skip series titled as a year like "1923.S01")
+  // P4: first year anywhere (last resort — skip series titled as a year like "1923.S01" or future years like 2099)
   for (const s of sources) {
     if (!s) continue;
     const strippedLeadSeriesYear = cleanDim(s).replace(/(?:^|[\s._])(?:19|20)\d{2}(?=[\s._]+(?:S[O0]?\d{1,2}|Season\s*\d+)\b)/gi, ' ');
     const m = strippedLeadSeriesYear.match(/\b(19\d{2}|20\d{2})\b/);
-    if (m) return parseInt(m[1], 10);
+    if (m && isValidRelYear(parseInt(m[1], 10))) return parseInt(m[1], 10);
   }
   return null;
 }
 
 function extractYearCandidates(sources) {
   const years = [];
+  const maxReleaseYear = new Date().getFullYear() + 2;
   const QUALITY_CUT_RE = /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4[Kk]|UHD|WEB[-_.]?DL|WEBRip|HDRip|BluRay|BDRip|REMUX|HEVC|x26[45]|AVC|AV1)\b/i;
   for (const source of sources || []) {
     const year = extractYear([source]);
@@ -1375,7 +1447,7 @@ function extractYearCandidates(sources) {
     let m;
     while ((m = re.exec(head)) !== null) {
       const y = parseInt(m[1], 10);
-      if (y && !years.includes(y)) years.push(y);
+      if (y && y <= maxReleaseYear && !years.includes(y)) years.push(y);
     }
   }
   return years;
@@ -1818,12 +1890,13 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     if (META_ONLY_RE.test(line) && line.length < 40) continue; // skip short quality-only lines
     const lineYear = extractYear([line]);
     const lineHasMedia = /[.~](?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar|tar|7z)\b/i.test(line);
-    const hasLineQual = /\b(?:8K|4320p|2160p|1440p|1080p|720p|540p|480p|WEB[-\s]?DL|WEBRip|BluRay|REMUX|S\d{1,2}(?:E\d{1,3})?)\b/i.test(line);
+    const hasLineQual = /\b(?:8K|4320p|2160p|1440p|1080p|720p|540p|480p|WEB[-\s]?DL|WEBRip|BluRay|REMUX|S\d{1,2}(?:E\d{1,5})?)\b/i.test(line);
+    const c=cleanTitleForApi(line, lineYear);
     if (!lineYear && !lineHasMedia && !hasLineQual && (
       /\b(?:treasure trove|collection\s+by|unforgettable|cinematic madness|reaction to unlock|give\s*proper\s*credits|rare\s*[•\-]?\s*underrated|must\s+watch)\b/i.test(line) ||
+      isTaglineSentence(line, c) ||
       (line.length > 80 && /[…!]|,\s+\w+,\s+and\s+/i.test(line))
     )) continue;
-    const c=cleanTitleForApi(line, lineYear);
     const validLen = c.length >= 2 || ((lineYear != null || lineHasMedia) && /^[A-Z]$/i.test(c));
     if (validLen&&!isJunkTitle(line, lineYear, lineHasMedia)&&!isJunkTitle(c, lineYear, lineHasMedia)&&!isGenericTitleCandidate(c)&&!TECH_ONLY_RE.test(c)) { masterTitle=line; break; }
   }
@@ -1838,9 +1911,12 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   if (!masterTitle||isJunkTitle(masterTitle, masterCheckYear, masterHasMedia)||isJunkTitle(cleanedMasterCheck, masterCheckYear, masterHasMedia)||isLinkLabel(masterTitle)||TECH_ONLY_RE.test(masterTitle)) {
     masterTitle=firstFn;
   } else if (firstFn) {
-    const fnSeries=/\bs\d{1,2}e\d{1,3}\b|\bs\d{1,2}\b/i.test(firstFn) && !/^\s*S\d{1,2}\s*[\[(]?(?:19|20)\d{2}/i.test(firstFn);
-    const ttSeries=/\bs\d{1,2}e\d{1,3}\b|\bs\d{1,2}\b/i.test(masterTitle) && !/^\s*S\d{1,2}\s*[\[(]?(?:19|20)\d{2}/i.test(masterTitle);
-    if (fnSeries&&!ttSeries) masterTitle=firstFn;
+    const fnSeries=/\bs\d{1,2}e\d{1,5}\b|\bs\d{1,2}\b/i.test(firstFn) && !/^\s*S\d{1,2}\s*[\[(]?(?:19|20)\d{2}/i.test(firstFn);
+    const ttSeries=/\bs\d{1,2}e\d{1,5}\b|\bs\d{1,2}\b/i.test(masterTitle) && !/^\s*S\d{1,2}\s*[\[(]?(?:19|20)\d{2}/i.test(masterTitle);
+    const preferredFn = pickBestTitleFromSources([masterTitle, firstFn], masterCheckYear);
+    if ((fnSeries && !ttSeries) || (preferredFn && preferredFn.raw === firstFn && !isFileDesc(masterTitle))) {
+      masterTitle = firstFn;
+    }
   }
   if (hasSequentialListNumbers(lines) && masterTitle) {
     masterTitle = masterTitle.replace(/^\s*\d{1,3}\.\s*(?=[A-Za-z])/g, '');
@@ -1917,12 +1993,12 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   // Step 3: Cut at S01/S01E01/Season N tag (protect leading title like "S3 (2017)")
   // Apply O→0 normalization first (handles channels that write SO1, SO2 etc.)
   const cleanedForSTag = cleanedTitle.replace(/\bS([Oo])(\d)/gi, 'S0$2');
-  const sTag = cleanedForSTag.match(/\b(?:S\d{1,2}(?:\s*E\d{1,3})?|Season\s*\d{1,2}(?:\s*E\d{1,3})?)\b/i);
+  const sTag = cleanedForSTag.match(/\b(?:S\d{1,2}(?:\s*E\d{1,5})?|Season\s*\d{1,2}(?:\s*E\d{1,5})?)\b/i);
   if (sTag && sTag.index > 2) cleanedTitle = cleanedTitle.substring(0, sTag.index);
 
   cleanedTitle=cleanedTitle
     // ── Strip @channel handles, brand watermarks, and metadata hashtags while preserving "#1" ──
-    .replace(/^@[A-Za-z0-9_]+\s*(?:[-–—:|]\s*)?/g, '')
+    .replace(/(?:^|\s)@[A-Za-z0-9_]+\s*(?:[-–—:|]\s*)?/g, ' ')
     .replace(/^\s*[-–—:|•►▶◆×]+\s*/g, '')
     .replace(/^(?:Name|Title)\s*[:\-]\s*/i, '')
     .replace(/(?<!#)(?<=\s)#(?![0-9]{1,2}(?:\s|$))[a-zA-Z0-9_]+/g,'')
@@ -1937,8 +2013,8 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     // File extensions
     .replace(/[~\.](?:iso|mkv|mp4|avi|mov|ts|m2ts|zip|rar|tar|7z)\b/gi,'')
     .replace(/\b(mkv|mp4|avi|m2ts|tar)\b/gi,'')
-    .replace(/\bS\d{1,2}\s*E\d{1,3}(?:\s*[-–]\s*E?\d{1,3})+\b/gi,'')
-    .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi,'').replace(/\bSeason\s*\d+\b/gi,'')
+    .replace(/\bS\d{1,2}\s*E\d{1,5}(?:\s*[-–]\s*E?\d{1,5})+\b/gi,'')
+    .replace(/\bS\d{1,2}\s*E\d{1,5}\b/gi,'').replace(/\bSeason\s*\d+\b/gi,'')
     .replace(/\b(?:EP|EPISODE|EPISODES)\.?\s*(?:\(\s*\d{1,3}\s*[-–to]+\s*\d{1,3}\s*\)|\d{1,3}(?:\s*[-–to]+\s*(?:EP?\s*)?\d{1,3})?)\b/gi,'')
     .replace(/\bSeason\s*\d+\s*[-–to]+\s*\d+\b/gi,'')  // Strip season ranges: "Season 1-5"
     .replace(/\bS\d{1,2}\s*[-–]\s*S\d{1,2}\b/gi,'')    // Strip pack ranges: "S01-S04"
@@ -1955,7 +2031,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     .replace(/\b(AAC|DDP|DD|AC3|DTS)\s+\d\s+\d\b/gi,'')
     .replace(/\bH\s*26[45]\b/gi,'')
     .replace(/\b(mkv|mp4|avi|m2ts|tar)\b/gi,'')
-    .replace(/(?<=.)\bE\d{2,3}\b/gi,'')
+    .replace(/(?<=.)\bE\d{2,5}\b/gi,'')
     .replace(/\b(Combined|Complete|Pack|Collection|Boxset|Trilogy|4K\.REMUX|COMPLETE)\b/gi,'')
     .replace(/[~\.](?:iso|mkv|mp4|avi|mov|ts|m2ts|zip|rar|tar|7z)\b/gi,'')
     .replace(/[\[\(][^\]\)]*[\]\)]/g,'').replace(/(?<=\s)#(?=\s|$)/g,'')
@@ -2371,7 +2447,7 @@ module.exports = {
   parseMessageBlock,classifyUrl,stripEmojis,cleanTitleForApi,normalizeQuality,
   extractSize,toMB,detectHost,detectLanguage,detectAllLanguages,detectContentType,
   extractSeasonEpisode,detectCodec,detectContainer,detectHDR,detectBitDepth,detectAudioChannels,extractAudio,extractAudioBitrate,detectSource,detectDetailedSource,extractVideoVariants,
-  isJunkTitle,isGenericTitleCandidate,isMetadataLine,
+  isJunkTitle,isGenericTitleCandidate,isMetadataLine,pickBestTitleFromSources,
   normalizeLanguageList,classifyLanguages,detectReleaseMetadata,extractAspectRatio,extractRuntime,extractCertification,extractMediaMetadata,
   extractTitleFromStreamingUrl, normalizeGdflixUrl, isKnownProviderHost,
   extractYear, extractYearCandidates,

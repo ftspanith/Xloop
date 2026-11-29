@@ -29,7 +29,7 @@
 const https = require('https');
 const axios = require('axios');
 const DEFAULT_AXIOS_GET = axios.get;
-const { cleanTitleForApi } = require('./parser');
+const { cleanTitleForApi, isGenericTitleCandidate } = require('./parser');
 
 // Shared IPv4 Keep-Alive agent & concurrency pacer for live TMDB calls so parallel
 // pipeline workers reuse TLS connections without triggering ISP ECONNRESET drops.
@@ -106,16 +106,21 @@ function generatePhoneticQueryVariants(title) {
       out.push(s);
     }
   };
-  // 1. Judgment/Judgement + Indian geminate/aspirate/vowel collapse ("Amarkkalam" -> "Amarkalam", "Sathyameva" -> "Satyameva", "Haathkadi" -> "Hathkadi")
+  // 1. Judgment/Judgement + Indian geminate/aspirate/vowel collapse ("Amarkkalam" -> "Amarkalam", "Sathyameva" -> "Satyameva", "Madhuramee" -> "Madhurame")
   push(base.replace(/\bJudgement\b/gi, 'Judgment').replace(/\bJudgment\b/gi, 'Judgement'));
+  push(base.replace(/(aa|ee|oo|ii)\b/gi, m => m[0]).replace(/([bcdfgjklmnpqrstvwxyz])\1+/gi, '$1'));
   push(base.replace(/([bcdfgjklmnpqrstvwxyz])\1+/gi, '$1'));
+  push(base.replace(/aa/gi, 'a').replace(/ee/gi, 'e').replace(/oo/gi, 'o').replace(/ii/gi, 'i').replace(/([bcdfgjklmnpqrstvwxyz])\1+/gi, '$1'));
   push(base.replace(/(?:th|dh|kh|bh)/gi, m => m[0]).replace(/([bcdfgjklmnpqrstvwxyz])\1+/gi, '$1'));
-  // 2. Reverse Indian phonetic expansions ("Valeba Raja" -> "Vaaliba Raja", "Dongala Muta" -> "Dongala Mutha", "Adarsha" -> "Aadarsha", "Arya" -> "Aarya", "Aashik" -> "Aashiq")
+  // 2. Indian syllabic / vowel lengthening expansions ("Valeba Raja" -> "Vaaliba Raja", "Rajanum" -> "Raajanum", "Panchantantram" -> "Panchatanthiram")
   push(base.replace(/^A([bcdfghjklmnpqrstvwxyz])/i, 'Aa$1').replace(/^Va([bcdfghjklmnpqrstvwxyz])e/i, 'Vaa$1i'));
   push(base.replace(/\b(Muta|Katha|Kadha)\b/gi, m => ({ muta: 'Mutha', katha: 'Kadha', kadha: 'Katha' }[m.toLowerCase()] || m)));
+  push(base.replace(/([^aeiou\s])a([bcdfghjklmnpqrstvwxyz][aeiou]\w*)$/i, '$1aa$2'));
+  push(base.replace(/n(?=tanth?r[au]m\b)/gi, '').replace(/t(h?)r([au])m\b/gi, 'thiram'));
+  push(base.replace(/udr([au])m\b/gi, 'uthir$1m').replace(/([aeiou])t([pbkg])/gi, '$1th$2'));
   push(base.replace(/([^aeiou])a(?=[bcdfghjklmnpqrstvwxyz]{1,2}[aeiou])/gi, '$1aa'));
   push(base.replace(/k\b/gi, 'q').replace(/e([bcdfgjklmnpqrstvwxyz][aeiou])/gi, 'i$1'));
-  return out.slice(0, 5);
+  return out.slice(0, 8);
 }
 
 // ─── Levenshtein string similarity (0–1) ─────────────────────────────────────
@@ -305,14 +310,15 @@ function validateFileSizeVsQuality(sizeStr, quality) {
 //  #23: Doubled-word collapse        ("The The" → "The")
 //  #24: Initial-letter abbreviation  ("Kabir Khan" → "KK")
 // ─────────────────────────────────────────────────────────────────────────────
-const COMMON_TITLE_SKIP_PARENS_RE = /^(?:telugu|tamil|hindi|malayalam|kannada|bengali|english|marathi|punjabi|gujarati|odia|japanese|korean|chinese|spanish|french|german|dubbed|dub|dual|multi|org|orig|original|hq|uhd|ds4k|4k|8k|2160p|1080p|720p|480p|web-?dl|webrip|bluray|remux|hevc|avc|av1|x26[45]|h\.?26[45]|ddp?|aac|ac3|dts|flac|esub|msub|\d+(?:\.\d+)?\s*(?:gb|mb|kbps))$/i;
+const COMMON_TITLE_SKIP_PARENS_RE = /^(?:telugu|tamil|hindi|malayalam|kannada|bengali|english|marathi|punjabi|gujarati|odia|japanese|korean|chinese|spanish|french|german|dubbed|dub|dual|multi|org|orig|original|hq|uhd|ds4k|4k|8k|2160p|1080p|720p|480p|web-?dl|webrip|bluray|remux|hevc|avc|av1|x26[45]|h\.?26[45]|ddp?|aac|ac3|dts|flac|esub|msub|ai\s*enhanced|\d{2,4}fps|\d+(?:\.\d+)?\s*(?:gb|mb|kbps))$/i;
 
 function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
   const out = [];
   const raw = String(rawTitle || '').trim();
   const push = (v) => {
     const clean = cleanTitleForApi(String(v || '').replace(/[._]+/g, ' ').trim());
-    if (clean && clean.length >= 2 && clean.toLowerCase() !== String(cleanedTitle || '').toLowerCase() &&
+    if (clean && clean.length >= 2 && !/^\d{1,4}(?:[-./\s]+\d{1,4})+$/.test(clean) &&
+        clean.toLowerCase() !== String(cleanedTitle || '').toLowerCase() &&
         !COMMON_TITLE_SKIP_PARENS_RE.test(clean) && !out.some(x => x.toLowerCase() === clean.toLowerCase())) {
       out.push(clean);
     }
@@ -322,8 +328,8 @@ function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
   let pm;
   while ((pm = parenRe.exec(raw)) !== null) {
     const inner = pm[1].replace(/[._]+/g, ' ').trim();
-    if (/^\d{4}$/.test(inner)) continue;
-    if (/\b(?:ddp|aac|ac3|dts|flac|truehd|atmos|kbps|web-?dl|webrip|bluray|1080p|2160p|720p|hevc|x26[45]|10bit|8bit|esub|msub)\b/i.test(inner)) continue;
+    if (/^\d{4}$/.test(inner) || /^\d{1,4}(?:[-./\s]+\d{1,4})+$/.test(inner)) continue;
+    if (/\b(?:ddp|aac|ac3|dts|flac|truehd|atmos|kbps|web-?dl|webrip|bluray|1080p|2160p|720p|hevc|x26[45]|10bit|8bit|esub|msub|ai\s*enhanced|fps)\b/i.test(inner)) continue;
     if (COMMON_TITLE_SKIP_PARENS_RE.test(inner)) continue;
     push(inner);
   }
@@ -384,7 +390,7 @@ function buildTitleCandidates(rawTitle, cleanedTitle, year) {
     if (base.length >= 2) add(base);
     if (subtitle.length >= 3 && !JUNK_SINGLES_RE.test(subtitle)) add(subtitle);
   }
-  const trailTagStripped = cleanedTitle.replace(/\s+(?:AK\s*47|[A-Z]{4,}|JPN|USA|UK|ENCORE)\s*$/g, '').trim();
+  const trailTagStripped = cleanedTitle.replace(/\s*[-:]?\s*\b(?:AK\s*47|[A-Z]{4,}|JPN|USA|UK|ENCORE)\s*$/g, '').trim();
   if (trailTagStripped && trailTagStripped !== cleanedTitle && trailTagStripped.length >= 3) add(trailTagStripped);
 
   // Algorithm 5: Remove trailing sequel number
@@ -424,10 +430,15 @@ function buildTitleCandidates(rawTitle, cleanedTitle, year) {
   const digitToWord = cleanedTitle.replace(/\b(Part|Chapter|Volume|Vol\.?|Episode)\s+([1-5])\b/gi, (_, prefix, num) => `${prefix} ${DIGIT_WORDS[num]}`);
   if (digitToWord.toLowerCase() !== cleanedTitle.toLowerCase()) add(digitToWord);
 
-  // Algorithm 10: First 3 / first 2 words (long title prefix reduction)
+  // Algorithm 10: Prefix word-slices for multi-word / subtitled shows & films (trim trailing stopwords)
   const words = cleanedTitle.split(/\s+/).filter(Boolean);
-  if (words.length > 4) { add(words.slice(0, 3).join(' ')); add(words.slice(0, 2).join(' ')); }
-  else if (words.length > 3) { add(words.slice(0, 2).join(' ')); }
+  const addPrefixSlice = (n) => {
+    const slice = words.slice(0, n).join(' ').replace(/\s+(?:the|a|an|of|and|in|on|at|to|for|with|by)$/i, '').trim();
+    if (slice && slice.split(/\s+/).length >= 2) add(slice);
+  };
+  if (words.length >= 6) { addPrefixSlice(5); addPrefixSlice(4); }
+  if (words.length > 4) { addPrefixSlice(3); addPrefixSlice(2); }
+  else if (words.length > 3) { addPrefixSlice(2); }
 
   // Algorithm 11: Ampersand / "and" toggle
   if (/&/.test(cleanedTitle))      add(cleanedTitle.replace(/\s*&\s*/g, ' and '));
@@ -783,15 +794,21 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     }
   }
 
-  // Build candidate list using all algorithms + parenthesized alternates + phonetic variants
-  const candidates = buildTitleCandidates(strippedTitle, cleanTitle, hintYear);
+  // Build candidate list using all algorithms + prioritize explicit alternateTitles (parenthesized/aka/series-year) right after direct title
+  const baseCandidates = buildTitleCandidates(strippedTitle, cleanTitle, hintYear);
+  const altTitleList = [];
   if (Array.isArray(options.alternateTitles)) {
     for (const alt of options.alternateTitles) {
       const s = String(alt || '').replace(/\s+/g, ' ').trim();
-      if (s && s.length >= 2 && !candidates.some(x => x.toLowerCase() === s.toLowerCase())) {
-        candidates.push(s);
+      if (s && s.length >= 2 && s.toLowerCase() !== (baseCandidates[0] || '').toLowerCase() &&
+          !altTitleList.some(x => x.toLowerCase() === s.toLowerCase())) {
+        altTitleList.push(s);
       }
     }
+  }
+  const candidates = [];
+  for (const s of [baseCandidates[0], ...altTitleList, ...baseCandidates.slice(1)]) {
+    if (s && !candidates.some(x => x.toLowerCase() === s.toLowerCase())) candidates.push(s);
   }
   const phoneticFallbackQueries = generatePhoneticQueryVariants(cleanTitle)
     .filter(v => !candidates.some(x => x.toLowerCase() === v.toLowerCase()));
@@ -828,34 +845,72 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
             return NUM_WORDS_MAP[lower] || ROMAN_TO_NUM[tok.toUpperCase()] || tok;
           });
         const canonQuery = canonicalizeSequel(queryTitle);
-        const directSimilarity = Math.max(
+        const fullCleanNorm = normalizeMatchTitle(cleanTitle);
+        const canonFullClean = canonicalizeSequel(cleanTitle);
+        const fullCleanWords = fullCleanNorm.split(' ').filter(Boolean);
+        const isExplicitAltQuery = altTitleList.some(a => normalizeMatchTitle(a) === normalizedQuery);
+        const isSlicedPrefixQuery = !isExplicitAltQuery && fullCleanWords.length >= 4 && queryWords.length < fullCleanWords.length &&
+          normalizedQuery !== fullCleanNorm && fullCleanNorm.startsWith(normalizedQuery + ' ');
+
+        const simVsQuery = Math.max(
           stringSimilarity(rTitle, queryTitle),
           stringSimilarity(rOrig, queryTitle),
           stringSimilarity(canonicalizeSequel(rTitle), canonQuery),
           stringSimilarity(canonicalizeSequel(rOrig), canonQuery)
         );
-        const exactDirect = [rTitle, rOrig].some(value =>
+        const simVsFull = Math.max(
+          stringSimilarity(rTitle, cleanTitle),
+          stringSimilarity(rOrig, cleanTitle),
+          stringSimilarity(canonicalizeSequel(rTitle), canonFullClean),
+          stringSimilarity(canonicalizeSequel(rOrig), canonFullClean)
+        );
+        const exactDirectQuery = [rTitle, rOrig].some(value =>
           normalizeMatchTitle(value) === normalizedQuery || canonicalizeSequel(value) === canonQuery
         );
-        const phoneticExactDirect = phoneticQuery.length >= 4 && [rTitle, rOrig].some(value =>
-          toPhoneticKey(value) === phoneticQuery
+        const exactDirectFull = [rTitle, rOrig].some(value =>
+          normalizeMatchTitle(value) === fullCleanNorm || canonicalizeSequel(value) === canonFullClean
         );
-        const phoneticSimDirect = (phoneticQuery.length >= 5)
-          ? Math.max(editSimilarity(toPhoneticKey(rTitle), phoneticQuery), editSimilarity(toPhoneticKey(rOrig), phoneticQuery)) * 0.96
-          : 0;
-        // Exact-year subtitle prefix / ordered-token match against full query (never on short sliced sub-queries)
         const normR = canonicalizeSequel(rTitle);
         const normOrigR = canonicalizeSequel(rOrig);
         const rTokens = normR.split(' ').filter(Boolean);
         const qTokensCanon = canonQuery.split(' ').filter(Boolean);
-        const fullCleanNorm = normalizeMatchTitle(cleanTitle);
-        const isFullOrAltQuery = normalizedQuery === fullCleanNorm || queryWords.length >= 2;
+        const phoneticFullClean = toPhoneticKey(cleanTitle);
+        const phoneticExactFull = phoneticFullClean.length >= 4 && [rTitle, rOrig].some(value =>
+          toPhoneticKey(value) === phoneticFullClean
+        );
+        const phoneticSimFull = (phoneticFullClean.length >= 5)
+          ? Math.max(editSimilarity(toPhoneticKey(rTitle), phoneticFullClean), editSimilarity(toPhoneticKey(rOrig), phoneticFullClean)) * 0.96
+          : 0;
         const yearDiff = hintYear && rYear ? Math.abs(hintYear - rYear) : null;
+        // For prefix-sliced queries ("Gemini Ganeshanum" from "...Suruli Rajanum", or "SA RE GA MA PA" from "...Singing Sensation"):
+        // match against the FULL cleanTitle rather than accepting an unrelated short hit like "The Target".
+        const isBaseShowPrefixHit = isSlicedPrefixQuery && expectedType === rType &&
+          (yearDiff === 0 || isSeries) && rTokens.length >= 2 && normR.replace(/\s+/g, '').length >= 10 &&
+          (fullCleanNorm.startsWith(normR + ' ') || fullCleanNorm.startsWith(normOrigR + ' '));
+        const directSimilarity = isSlicedPrefixQuery
+          ? Math.max(simVsFull, phoneticExactFull ? 0.97 : 0, phoneticSimFull, isBaseShowPrefixHit ? 0.90 : 0)
+          : Math.max(simVsQuery, simVsFull);
+        const exactDirect = isSlicedPrefixQuery
+          ? (exactDirectFull || (phoneticExactFull && (!hintYear || yearDiff === 0)))
+          : (exactDirectQuery || exactDirectFull);
+        const phoneticExactDirect = phoneticQuery.length >= 4 && [rTitle, rOrig].some(value =>
+          toPhoneticKey(value) === phoneticQuery
+        );
+        const phoneticSimDirect = isSlicedPrefixQuery ? phoneticSimFull : (
+          (phoneticQuery.length >= 5)
+            ? Math.max(editSimilarity(toPhoneticKey(rTitle), phoneticQuery), editSimilarity(toPhoneticKey(rOrig), phoneticQuery)) * 0.96
+            : 0
+        );
+        // Exact-year subtitle prefix / ordered-token match against full query (never on short sliced sub-queries)
+        const isFullOrAltQuery = normalizedQuery === fullCleanNorm || queryWords.length >= 2;
         const prefixYearOk = (yearDiff === 0) || (!hintYear && isSeries && rType === 'series');
-        const isSubtitlePrefixHit = !exactDirect && prefixYearOk && expectedType === rType &&
-          normalizedQuery === fullCleanNorm && normalizedQuery.length >= 6 &&
-          (normR.startsWith(normalizedQuery + ' ') || normOrigR.startsWith(normalizedQuery + ' '));
-        const isOrderedTokenSubset = !exactDirect && yearDiff === 0 && expectedType === rType &&
+        const hasSubtitleDelim = /:|\s[-–—]\s/.test(rTitle) || /:|\s[-–—]\s/.test(rOrig);
+        const isSubtitlePrefixHit = !exactDirect && !isGenericTitleCandidate(cleanTitle) &&
+          prefixYearOk && expectedType === rType &&
+          (normalizedQuery === fullCleanNorm || isExplicitAltQuery) && normalizedQuery.length >= 6 &&
+          (normR.startsWith(normalizedQuery + ' ') || normOrigR.startsWith(normalizedQuery + ' ')) &&
+          (hasSubtitleDelim || rTokens.length <= qTokensCanon.length + 2);
+        const isOrderedTokenSubset = !exactDirect && !isSlicedPrefixQuery && yearDiff === 0 && expectedType === rType &&
           isFullOrAltQuery && qTokensCanon.length >= 3 && rTokens.length > qTokensCanon.length &&
           rTokens.length <= qTokensCanon.length + 3 &&
           qTokensCanon.every(tok => rTokens.includes(tok));
@@ -868,7 +923,7 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
 
         const effectiveDirectSim = Math.max(
           directSimilarity,
-          phoneticExactDirect ? 0.97 : 0,
+          (isSlicedPrefixQuery ? phoneticExactFull : phoneticExactDirect) ? 0.97 : 0,
           phoneticSimDirect,
           isSubtitlePrefixHit ? 0.86 : 0,
           isOrderedTokenSubset ? 0.85 : 0
@@ -876,11 +931,13 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
         return {
           r, rTitle, rOrig, rYear, rType,
           directSimilarity: effectiveDirectSim,
-          exactDirect: exactDirect || (phoneticExactDirect && (!hintYear || yearDiff === 0)),
-          phoneticExact: phoneticExactDirect,
+          simVsFull,
+          exactDirect: exactDirect || ((isSlicedPrefixQuery ? phoneticExactFull : phoneticExactDirect) && (!hintYear || yearDiff === 0)),
+          phoneticExact: isSlicedPrefixQuery ? phoneticExactFull : phoneticExactDirect,
           isSubtitlePrefixHit,
+          isSlicedPrefixQuery,
           titleSimilarity: effectiveDirectSim,
-          exactTitle: exactDirect || (phoneticExactDirect && (!hintYear || yearDiff === 0)),
+          exactTitle: exactDirect || ((isSlicedPrefixQuery ? phoneticExactFull : phoneticExactDirect) && (!hintYear || yearDiff === 0)),
           yearDiff, hasCompatibleYear, isTvCandidate: rType === 'series',
           alternativeTitles: [],
         };
@@ -916,6 +973,22 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
         if (wideYearDiff != null && !item.exactTitle && !item.phoneticExact) {
           item.score = -Infinity;
           continue;
+        }
+        // Protect episodic TV series/shows ("S01", "S21E20") from hijacking unrelated TMDB movies,
+        // and require strict full-title + year alignment for any cross-type match.
+        if (expectedType !== item.rType && !imdbId && !tmdbIdHint) {
+          if (isSeries && season != null && item.rType === 'movie') {
+            item.score = -Infinity;
+            continue;
+          }
+          if (item.isSlicedPrefixQuery || (!item.exactTitle && item.simVsFull < 0.92)) {
+            item.score = -Infinity;
+            continue;
+          }
+          if (yearHints.length > 0 && (!item.rYear || !yearHints.some(y => Math.abs(y - item.rYear) <= 1))) {
+            item.score = -Infinity;
+            continue;
+          }
         }
         const titleMatched = isVeryShortTitle
           ? item.exactTitle

@@ -508,7 +508,8 @@ router.post('/import-batch', auth, async (req, res) => {
           .map(file => file.fileYear || extractYear([file.filename]) || (!rep.messageYear ? file.year : null)).filter(Boolean);
         const titleYearHint = isSer ? (rep.messageYear || null) : (rep.messageYear || rep.year);
         const tmdb = await searchTMDB(cleanTitle, titleYearHint, isSer, tmdbSeason, group.msgDate,
-          rep.imdbId || null, rep.tmdbIdHint || null, yearHints, seasonYearHints);
+          rep.imdbId || null, rep.tmdbIdHint || null, yearHints, seasonYearHints,
+          { messageYear: rep.messageYear ?? null });
         if (tmdb) {
           verifiedTmdbMeta = tmdb;
           if (existing && typeof shouldSplitMetadataIdentity === 'function' && shouldSplitMetadataIdentity(existing, tmdb, parentYearHint)) {

@@ -385,3 +385,104 @@ test('prevents badge/filmography/download header hijacks and recovers Videosongs
     [2026, 2021]
   );
 });
+
+test('rejects taglines/generic captions/release codes, keeps future title years, handles S49E4822 soaps, and keeps S3 as a movie', () => {
+  const { cleanTitleForApi, pickBestTitleFromSources, isGenericTitleCandidate } = require('../utils/parser');
+
+  // 1. Tagline sentences and 2-char source tags never outrank crisp filenames
+  assert.equal(
+    parseMessageBlock("He's back from the shadows!\nDarkman II The Return of Durant (1995) BluRay 1080p.mkv\nhttps://gdflix.dev/file/darkman2")?.title,
+    'Darkman II The Return of Durant'
+  );
+  assert.equal(
+    parseMessageBlock('Something is lurking beneath the water and its hungry\nFrankenfish (2004) 1080p WEB-DL.mkv\nhttps://gdflix.dev/file/ffish')?.title,
+    'Frankenfish'
+  );
+  assert.equal(
+    parseMessageBlock('A Movie\nWar Machine (2026) 1080p NF WEBRip.mkv\nhttps://gdflix.dev/file/warmach')?.title,
+    'War Machine'
+  );
+  assert.equal(
+    pickBestTitleFromSources(['BD', 'Tiyaan.2017.1080p.IND.Blu-ray.iso'], 2017)?.clean,
+    'Tiyaan'
+  );
+  assert.equal(
+    pickBestTitleFromSources(['SA RE GA PA India s Next Singing Sensation', 'SA.RE.GA.MA.PA.India.s.Next.Singing.Sensation.S01.1080p.ZEE5.WEB-DL.mkv'])?.clean,
+    'SA RE GA MA PA India s Next Singing Sensation'
+  );
+
+  // 2. Future year in title (2099), 4-digit soap episode tags, Restored edition tag, and S3 (2017) movie classification
+  const brParsed = parseMessageBlock('Blade.Runner.2099.S01.1080p.AMZN.WEB-DL.mkv\nhttps://gdflix.dev/file/br2099');
+  assert.equal(brParsed?.title, 'Blade Runner 2099');
+  assert.equal(brParsed?.isSeries, true);
+
+  assert.equal(
+    cleanTitleForApi('Taarak.Mehta.Ka.Ooltah.Chashmah.S49E4822.Fear.Of.A.Ghost.Shakes.Gokuldham.540p.SONY.WEB-DL.mkv'),
+    'Taarak Mehta Ka Ooltah Chashmah'
+  );
+  assert.equal(
+    cleanTitleForApi('Lawrence.of.Arabia.Restored.Version.1962.2160p.NF.WEB-DL.mkv', 1962),
+    'Lawrence of Arabia'
+  );
+  const s3Parsed = parseMessageBlock('S3 (2017) Tamil Complete BLU-RAY AVC.iso\nhttps://gdflix.dev/file/s3tam');
+  assert.equal(s3Parsed?.title, 'S3');
+  assert.equal(s3Parsed?.isSeries, false);
+  assert.equal(isGenericTitleCandidate('A Movie'), true);
+});
+
+test('strips non-standard p resolutions, rejects muxed/promo/remove-link notices, and supports near-title token indexing', async () => {
+  const { cleanTitleForApi, isJunkTitle, pickBestTitleFromSources, parseMessageBlock } = require('../utils/parser');
+  const { normalizeTitleForMatch, scoreTitleSimilarity, findBestDatabaseMatch } = require('../utils/nearTitleMatch');
+  const { toPhoneticKey } = require('../utils/tmdbSearch');
+
+  // 1. Non-standard height tags (234p, 396p, 404p) stripped cleanly
+  assert.equal(cleanTitleForApi('Gowri.234p.WEB-DL.mkv'), 'Gowri');
+  assert.equal(cleanTitleForApi('Sample.Title.396p.HDRip.mp4'), 'Sample Title');
+  assert.equal(cleanTitleForApi('Another.Film.404p.WEB-DL.mkv'), 'Another Film');
+
+  // 2. Muxed By / Subbed By, Remove H from the link, ####### banner, and tagline sentences rejected
+  assert.equal(isJunkTitle('Muxed By Shubham'), true);
+  assert.equal(isJunkTitle('Remove H from the link'), true);
+  assert.equal(isJunkTitle('########ZORVIANVERSE'), true);
+  assert.equal(
+    pickBestTitleFromSources(['An Underrated Comedy Movie Highly Recommended', 'Kangaroo.Jack.2003.1080p.WEB-DL.mkv'], 2003)?.clean,
+    'Kangaroo Jack'
+  );
+
+  assert.equal(
+    parseMessageBlock('Muxed By Shubham\nSuzume (2022) 1080p BluRay.mkv\nhttps://gdflix.dev/file/suzume')?.title,
+    'Suzume'
+  );
+  assert.equal(
+    parseMessageBlock('########ZORVIANVERSE\nTerminator 3 Rise of the Machines (2003) 1080p BluRay.mkv\nhttps://gdflix.dev/file/t3')?.title,
+    'Terminator 3 Rise of the Machines'
+  );
+  assert.equal(
+    parseMessageBlock('An Underrated Comedy Movie Highly Recommended\nKangaroo Jack (2003) 1080p WEB-DL.mkv\nhttps://gdflix.dev/file/kj')?.title,
+    'Kangaroo Jack'
+  );
+  assert.equal(
+    parseMessageBlock('Remove H from the link\nhttps://gdflix.dev/file/remh'),
+    null
+  );
+
+  // 3. normalizeTitleForMatch exposes .tokens (not .words) and matches Aadarsha Kutumbam variants
+  const norm = normalizeTitleForMatch('Adarsha Kutumbam House No 47 AK 47');
+  assert.ok(Array.isArray(norm.tokens) && norm.tokens.length >= 4);
+  assert.equal(toPhoneticKey('Adarsha'), toPhoneticKey('Aadarsha'));
+  const sim = scoreTitleSimilarity('Adarsha Kutumbam House No 47 AK 47', 'Aadarsha Kutumbam House No 47', {
+    year: 2026,
+    candidateYear: 2026,
+    isSeries: false,
+  });
+  assert.ok(sim.score >= 0.84, `expected near-title similarity >= 0.84, got ${sim.score}`);
+  const mockModel = {
+    find: async () => [{ _id: '1', title: 'Aadarsha Kutumbam House No 47', year: 2026, type: 'movie', downloads: [] }],
+  };
+  const nearHit = await findBestDatabaseMatch(mockModel, {
+    title: 'Adarsha Kutumbam House No 47 AK 47',
+    year: 2026,
+    type: 'movie',
+  });
+  assert.equal(nearHit.best?.title, 'Aadarsha Kutumbam House No 47');
+});

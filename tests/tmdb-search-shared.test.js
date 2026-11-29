@@ -376,3 +376,134 @@ test('retries transient ECONNRESET drops cleanly and resolves phonetic, superscr
     axios.get = originalGet;
   }
 });
+
+test('series/TV show guards block false movie hijacks while resolving future-year titles, prefix-sliced shows, and Indian phonetic/vowel variants', async () => {
+  const originalGet = axios.get;
+  axios.get = async (url, config = {}) => {
+    const q = String(config.params?.query || '');
+    const ep = url.endsWith('/search/tv') ? 'tv' : url.endsWith('/search/movie') ? 'movie' : url.endsWith('/search/multi') ? 'multi' : '';
+    if (ep) {
+      // Unmatched TV shows that share an exact name with a movie
+      if ((ep === 'movie' || ep === 'multi') && /^Dhee$/i.test(q)) {
+        return { data: { results: [{ id: 38628, title: 'Dhee', original_title: 'Dhee', release_date: '2007-04-13', media_type: ep === 'multi' ? 'movie' : undefined, popularity: 15 }] } };
+      }
+      if ((ep === 'movie' || ep === 'multi') && /^Devathai$/i.test(q)) {
+        return { data: { results: [{ id: 371373, title: 'Devathai', original_title: 'Devathai', release_date: '1997-07-04', media_type: ep === 'multi' ? 'movie' : undefined, popularity: 10 }] } };
+      }
+      if (ep === 'tv' && /^Blade Runner 2099$/i.test(q)) {
+        return { data: { results: [{ id: 171802, name: 'Blade Runner 2099', original_name: 'Blade Runner 2099', first_air_date: '2026-09-01', popularity: 35 }] } };
+      }
+      if ((ep === 'movie' || ep === 'multi') && /^Blade Runner$/i.test(q)) {
+        return { data: { results: [{ id: 78, title: 'Blade Runner', original_title: 'Blade Runner', release_date: '1982-06-25', media_type: ep === 'multi' ? 'movie' : undefined, popularity: 120 }] } };
+      }
+      if (ep === 'tv' && /^Sa Re Ga Ma Pa$/i.test(q)) {
+        return { data: { results: [{ id: 83126, name: 'Sa Re Ga Ma Pa', original_name: 'Sa Re Ga Ma Pa', first_air_date: '', popularity: 8 }] } };
+      }
+      if (ep === 'movie' && /^Gemini Ganeshanum Suruli Raajanum$/i.test(q)) {
+        return { data: { results: [{ id: 412101, title: 'Gemini Ganeshanum Suruli Raajanum', original_title: 'ஜெமினி கணேசனும் சுருளி ராஜனும்', release_date: '2017-07-14', popularity: 9 }] } };
+      }
+      if (ep === 'movie' && /^Madhurame Jeevitham$/i.test(q)) {
+        return { data: { results: [{ id: 1566124, title: 'Madhurame Jeevitham', original_title: 'Madhurame Jeevitham', release_date: '2026-02-14', popularity: 4 }] } };
+      }
+      if (ep === 'movie' && /^Panchatanthiram$/i.test(q)) {
+        return { data: { results: [{ id: 49033, title: 'Panchatanthiram', original_title: 'பஞ்சதந்திரம்', release_date: '2002-06-28', popularity: 12 }] } };
+      }
+      if ((ep === 'movie' || ep === 'multi') && /^A Movie$/i.test(q)) {
+        return { data: { results: [{ id: 1723424, title: 'A Movie About Yard Sales', original_title: 'A Movie About Yard Sales', release_date: '2026-01-01', media_type: ep === 'multi' ? 'movie' : undefined, popularity: 5 }] } };
+      }
+      return { data: { results: [] } };
+    }
+    if (url.endsWith('/tv/171802')) return { data: { id: 171802, name: 'Blade Runner 2099', first_air_date: '2026-09-01', genres: [], poster_path: '/br2099.jpg' } };
+    if (url.endsWith('/tv/83126')) return { data: { id: 83126, name: 'Sa Re Ga Ma Pa', first_air_date: '', genres: [], poster_path: '/srgmp.jpg' } };
+    if (url.endsWith('/movie/412101')) return { data: { id: 412101, title: 'Gemini Ganeshanum Suruli Raajanum', release_date: '2017-07-14', genres: [], poster_path: '/ggsr.jpg' } };
+    if (url.endsWith('/movie/1566124')) return { data: { id: 1566124, title: 'Madhurame Jeevitham', release_date: '2026-02-14', genres: [], poster_path: '/mj.jpg' } };
+    if (url.endsWith('/movie/49033')) return { data: { id: 49033, title: 'Panchatanthiram', release_date: '2002-06-28', genres: [], poster_path: '/pt.jpg' } };
+    if (url.includes('/season/') || url.includes('/alternative_titles')) return { data: { titles: [] } };
+    return { data: {} };
+  };
+
+  try {
+    // Episodic TV series must never falsely match unrelated same-name movies
+    const dhee = await searchTMDB('Dhee', null, true, 21, null, null, null, { tmdbKey: 'test-key' });
+    assert.equal(dhee, null, 'Dhee S21 must not hijack 2007 movie');
+
+    const devathai = await searchTMDB('Devathai', 2025, true, 1, null, null, null, { tmdbKey: 'test-key', yearHints: [2025] });
+    assert.equal(devathai, null, 'Devathai (2025) S01 must not hijack 1997 movie');
+
+    // Future title year preserved + prefix-sliced show + Indian phonetic variants resolved
+    const br = await searchTMDB('Blade.Runner.2099.S01.1080p.WEB-DL.mkv', null, true, 1, null, null, null, { tmdbKey: 'test-key' });
+    assert.equal(br?.tmdbId, '171802');
+
+    const srgmp = await searchTMDB('SA.RE.GA.MA.PA.India.s.Next.Singing.Sensation.S01.WEB-DL.mkv', null, true, 1, null, null, null, { tmdbKey: 'test-key' });
+    assert.equal(srgmp?.tmdbId, '83126');
+
+    const ggsr = await searchTMDB('Gemini Ganeshanum Suruli Rajanum', 2017, false, null, null, null, null, { tmdbKey: 'test-key', yearHints: [2017] });
+    assert.equal(ggsr?.tmdbId, '412101');
+
+    const mj = await searchTMDB('Madhuramee Jeevitham', 2026, false, null, null, null, null, { tmdbKey: 'test-key', yearHints: [2026] });
+    assert.equal(mj?.tmdbId, '1566124');
+
+    const pt = await searchTMDB('Panchantantram', 2002, false, null, null, null, null, { tmdbKey: 'test-key', yearHints: [2002] });
+    assert.equal(pt?.tmdbId, '49033');
+
+    const genericMovie = await searchTMDB('A Movie', 2026, false, null, null, null, null, { tmdbKey: 'test-key', yearHints: [2026] });
+    assert.equal(genericMovie, null, 'generic heading "A Movie" must not match unrelated multi-word title');
+  } finally {
+    axios.get = originalGet;
+  }
+});
+
+test('skips date/enhancement parentheticals, resolves South-Indian/Hindi transliterations, and blocks short Mr/Mrs prefix hijack', async () => {
+  const { extractAlternateTitlesFromRaw } = require('../utils/tmdbSearch');
+
+  // 1. Date tuples & AI enhancement tags never become alternate title queries
+  const alts = extractAlternateTitlesFromRaw('Shinchan Dark Tama Tama (24-12-2025) (AI ENHANCED) 1080p.mkv');
+  assert.deepEqual(alts, []);
+
+  // 2. Trailing stopwords stripped from slice candidates
+  const mrOfficeCandidates = buildTitleCandidates('Mr and Mrs Office', 'Mr and Mrs Office', 2025);
+  assert.equal(mrOfficeCandidates.some(c => /^Mr and$/i.test(c)), false);
+
+  const originalGet = axios.get;
+  axios.get = async (url, config = {}) => {
+    const q = String(config.params?.query || '');
+    const ep = url.endsWith('/search/tv') ? 'tv' : url.endsWith('/search/movie') ? 'movie' : url.endsWith('/search/multi') ? 'multi' : '';
+    if (ep) {
+      if ((ep === 'movie' || ep === 'multi') && /^Ambasamuthiram Ambani$/i.test(q)) {
+        return { data: { results: [{ id: 99105, title: 'Ambasamuthiram Ambani', original_title: 'அம்பாசமுத்திரம் அம்பானி', release_date: '2010-08-06', media_type: ep === 'multi' ? 'movie' : undefined, popularity: 8 }] } };
+      }
+      if ((ep === 'movie' || ep === 'multi') && /^Kathputli$/i.test(q)) {
+        return { data: { results: [{ id: 623560, title: 'Kathputli', original_title: 'कठपुतली', release_date: '2020-09-01', media_type: ep === 'multi' ? 'movie' : undefined, popularity: 7 }] } };
+      }
+      if ((ep === 'tv' || ep === 'multi') && /^Mr\.?\s+and\s+Mrs\.?$/i.test(q)) {
+        return { data: { results: [{ id: 999001, name: 'Mr. and Mrs.', original_name: 'Mr. and Mrs.', first_air_date: '2025-01-01', media_type: ep === 'multi' ? 'tv' : undefined, popularity: 12 }] } };
+      }
+      if ((ep === 'movie' || ep === 'multi') && /24-12-2025/.test(q)) {
+        return { data: { results: [{ id: 999002, title: 'Hatay: 12-24 Eylül 2025', original_title: 'Hatay: 12-24 Eylül 2025', release_date: '2025-12-24', media_type: ep === 'multi' ? 'movie' : undefined, popularity: 5 }] } };
+      }
+      return { data: { results: [] } };
+    }
+    if (url.endsWith('/movie/99105')) return { data: { id: 99105, title: 'Ambasamuthiram Ambani', release_date: '2010-08-06', genres: [], poster_path: '/ambani.jpg' } };
+    if (url.endsWith('/movie/623560')) return { data: { id: 623560, title: 'Kathputli', release_date: '2020-09-01', genres: [], poster_path: '/kathputli.jpg' } };
+    if (url.endsWith('/tv/999001')) return { data: { id: 999001, name: 'Mr. and Mrs.', first_air_date: '2025-01-01', genres: [], poster_path: '/mrandmrs.jpg' } };
+    if (url.endsWith('/movie/999002')) return { data: { id: 999002, title: 'Hatay: 12-24 Eylül 2025', release_date: '2025-12-24', genres: [], poster_path: '/hatay.jpg' } };
+    if (url.includes('/season/') || url.includes('/alternative_titles')) return { data: { titles: [] } };
+    return { data: {} };
+  };
+
+  try {
+    const ambani = await searchTMDB('Ambasamudram Ambani', 2010, false, null, null, null, null, { tmdbKey: 'test-key', yearHints: [2010] });
+    assert.equal(ambani?.tmdbId, '99105');
+
+    const katputli = await searchTMDB('Katputli', 2020, false, null, null, null, null, { tmdbKey: 'test-key', yearHints: [2020] });
+    assert.equal(katputli?.tmdbId, '623560');
+
+    const mrOffice = await searchTMDB('Mr and Mrs Office', 2025, true, 1, null, null, null, { tmdbKey: 'test-key', yearHints: [2025] });
+    assert.equal(mrOffice, null, 'short prefix "Mr and Mrs" must not hijack unrelated show "Mr. and Mrs."');
+
+    const shinchan = await searchTMDB('Shinchan Dark Tama Tama (24-12-2025) (AI ENHANCED)', 2025, false, null, null, null, null, { tmdbKey: 'test-key', yearHints: [2025] });
+    assert.equal(shinchan, null, 'date parenthetical (24-12-2025) must not trigger false match');
+  } finally {
+    axios.get = originalGet;
+  }
+});
