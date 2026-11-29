@@ -347,3 +347,41 @@ test('/api/import/bulk splits mixed movie/series/anime paste into separate typed
   assert.equal(body.updatedCount, 1);
   assert.equal(body.successCount, 2);
 });
+
+test('prevents badge/filmography/download header hijacks and recovers Videosongs, SA RE GA MA PA, and dual-year candidates', () => {
+  const { cleanTitleForApi, extractYearCandidates, isJunkTitle } = require('../utils/parser');
+
+  // 1. PFLIX WEB-DL ~ Shubham encoder badge must not outrank real filename
+  const pflixMsg = [
+    '💠 PFLIX WEB-DL ~ Shubham 💠',
+    '',
+    'Stalker.(Hindi).2021.2160p.PFLIX.WEB-DL.AAC.2.0.SDR.H264-Shubham.mkv [1.34 GB]',
+    'https://gdflix.dev/file/q6ctg0dKxEomgfO',
+  ].join('\n');
+  assert.equal(parseMessageBlock(pflixMsg)?.title, 'Stalker');
+
+  // 2. Hero Filmography headers must not hijack multi-movie posts
+  const filmMsg = [
+    'SUPER STAR KRISHNA FILMOGRAPHY SUNXT',
+    'Ooriki.Monagadu.480p.SNXT.WEB-DL.mkv',
+    'https://filebee.xyz/file/abc1',
+    'Shanthi.Sandesham.480p.SNXT.WEB-DL.mkv',
+    'https://filebee.xyz/file/abc2',
+  ].join('\n');
+  assert.deepEqual(
+    splitMultiTitleMessage(filmMsg).map(b => parseMessageBlock(b)?.title),
+    ['Ooriki Monagadu', 'Shanthi Sandesham']
+  );
+
+  // 3. Direct Download 1 rejected as junk; Videosongs & SA RE GA MA PA cleaned accurately
+  assert.equal(isJunkTitle('Direct Download 1'), true);
+  assert.equal(isJunkTitle('VICTORY VENKATESH FILMOGRAPHY', 1990), true);
+  assert.equal(cleanTitleForApi('Videosongs - Dubai Seenu (2007)', 2007), 'Dubai Seenu');
+  assert.equal(cleanTitleForApi('SA.RE.GA.MA.PA.India.s.Next.Singing.Sensation.S01.1080p.ZEE5.WEB-DL.mkv'), 'SA RE GA MA PA India s Next Singing Sensation');
+
+  // 4. Overlapping years ".2021.2026." extract both candidate years
+  assert.deepEqual(
+    extractYearCandidates(['Delhi.2021.2026.2160p.ZEE5.WEB-DL.Hindi.DDP5.1.H.265-JeRi.mkv']),
+    [2026, 2021]
+  );
+});

@@ -37,9 +37,10 @@ const {
   cleanTitleForApi, detectHost, detectCodec, detectHDR, extractAudio,
   detectBitDepth, detectAudioChannels, detectSource, detectContainer,
   normalizeQuality, extractSize, detectAllLanguages, extractSeasonEpisode,
-  classifyLanguages, extractMediaMetadata, extractYear, normalizeGdflixUrl, isJunkTitle,
+  classifyLanguages, extractMediaMetadata, extractYear, extractYearCandidates, normalizeGdflixUrl, isJunkTitle,
   isGenericTitleCandidate,
 } = require('./utils/parser');
+const { scoreTitleSimilarity, normalizeTitleForMatch } = require('./utils/nearTitleMatch');
 const sharedMetadataSearch = require('./utils/tmdbSearch');
 const { analyzeVariantSet, rankVariantsForDisplay } = require('./utils/variant-intelligence');
 const { filterEntriesByScope } = require('./utils/pipelineScope');
@@ -532,13 +533,20 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
   let added = 0, updated = 0, skipped = 0, noMeta = 0;
 
-  // ── Group by title+year+contentType so movie and series/anime never collapse ─
+  // ── Group by cleaned title+year+contentType so junk headers recover cleanly & movie/series/anime stay separate ─
   const groups = {};
   for (const item of deduped) {
     const seriesEntry = !!(item.isSeries || item.contentType === 'series' || item.contentType === 'anime');
     const typeBucket = item.contentType === 'anime' ? 'anime' : (seriesEntry ? 'series' : 'movie');
     const groupYear = seriesEntry ? (item.messageYear || '') : (item.messageYear || item.year || '');
-    const key = `${(item.title || '').toLowerCase().trim()}__${groupYear}__${typeBucket}`;
+    const titlePick = [item.title, item.rawTitle, item.filename]
+      .map(src => ({ raw: src, clean: cleanTitleForApi(src, item.year) }))
+      .find(x => x.clean && (x.clean.length >= 2 || (item.year && /^[A-Z]$/i.test(x.clean))) &&
+        !isJunkTitle(x.clean, item.year, /\.(?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar)\b/i.test(String(x.raw || ''))) &&
+        !isGenericTitleCandidate(x.clean));
+    if (!titlePick) { skipped++; continue; }
+    item.title = titlePick.clean;
+    const key = `${titlePick.clean.toLowerCase().trim()}__${groupYear}__${typeBucket}`;
     if (!groups[key]) groups[key] = { items: [], msgDate: item.date || null };
     if (item.date && (!groups[key].msgDate || item.date < groups[key].msgDate)) groups[key].msgDate = item.date;
     groups[key].items.push(item);
@@ -600,7 +608,14 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   const docsByTmdb = new Map();
   const docsByTitle = new Map();
   const docsByUrl = new Map();
+  const docsByWord = new Map();
   const inFlightLocks = new Map();
+
+  function getIndexWords(title) {
+    return (normalizeTitleForMatch(title).words || [])
+      .map(w => w.trim())
+      .filter(w => w.length >= 3);
+  }
 
   function addDocToMapBucket(map, key, doc) {
     if (!key) return;
@@ -651,12 +666,21 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       const nextTitleKey = String(doc.title || '').toLowerCase();
       if (prevTitleKey && prevTitleKey !== nextTitleKey) {
         removeDocFromMapBucket(docsByTitle, prevTitleKey, docIdStr);
+        for (const w of getIndexWords(prev.title)) {
+          const s = docsByWord.get(w);
+          if (s) s.delete(docIdStr);
+        }
       }
     }
     docsById.set(docIdStr, doc);
     if (doc.tmdbId) addDocToMapBucket(docsByTmdb, String(doc.tmdbId), doc);
     const titleKey = String(doc.title || '').toLowerCase();
     if (titleKey) addDocToMapBucket(docsByTitle, titleKey, doc);
+    for (const w of getIndexWords(doc.title)) {
+      let s = docsByWord.get(w);
+      if (!s) { s = new Set(); docsByWord.set(w, s); }
+      s.add(docIdStr);
+    }
     for (const dl of (doc.downloads || [])) {
       for (const l of (dl.links || [])) indexMovieUrl(l && l.url, docIdStr);
     }
@@ -681,6 +705,34 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         if (yearHit) return yearHit;
       } else if (typed.length) {
         return typed[0];
+      }
+      // Near-title in-memory match fallback so minor spelling variants (e.g. "Adarsha" vs "Aadarsha",
+      // "Dongala Muta" vs "Dongala Mutha") merge cleanly instead of creating split duplicate cards.
+      const qWords = getIndexWords(title);
+      if (qWords.length) {
+        const candidateIds = new Set();
+        for (const w of qWords) {
+          const bucketSet = docsByWord.get(w);
+          if (bucketSet) {
+            for (const id of bucketSet) candidateIds.add(id);
+          }
+        }
+        let bestNear = null;
+        let bestScore = 0;
+        for (const docId of candidateIds) {
+          const candidate = docsById.get(docId);
+          if (!candidate || !matchesExpectedType(candidate, isSer)) continue;
+          const sim = scoreTitleSimilarity(title, candidate.title, {
+            year,
+            candidateYear: candidate.year,
+            isSeries: isSer,
+          });
+          if (!sim.yearConflict && !sim.sequelConflict && sim.score >= 0.88 && sim.score > bestScore) {
+            bestScore = sim.score;
+            bestNear = candidate;
+          }
+        }
+        if (bestNear) return bestNear;
       }
     }
     return null;
@@ -767,6 +819,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
     const isSer = rep.isSeries || rep.contentType === 'series' || rep.contentType === 'anime';
     const yearHints = [...new Set([
       rep.messageYear, rep.year, ...(rep.yearCandidates || []),
+      ...extractYearCandidates([rep.rawTitle, ...group.items.map(item => item && item.filename)]),
       ...group.items.map(item => item && (item.fileYear || extractYear([item.filename]))),
     ].map(value => Number(value)).filter(value => Number.isInteger(value) && value >= 1900 && value <= 2099))];
 
@@ -853,21 +906,35 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       parentYearMismatch;
 
     if (cleanTitle && needsMetadata) {
-      // A Telegram heading can be slightly different from the actual release
-      // filename. Search the best heading first, then retry distinct filename
-      // candidates before giving up on TMDB metadata for this title.
+      // Search distinct normalized candidates + extract any parenthesized alternate titles (e.g. "(Sankranthiki Vasthunam)")
       const tmdbSearchCandidates = [];
       const seenTmdbSearchTitles = new Set();
+      const parenAltCandidates = [];
       for (const candidate of [
-        searchTitle, rep.title, rep.rawTitle,
+        cleanTitle, rep.title, searchTitle, rep.rawTitle,
         ...group.items.map(item => item && item.filename),
       ]) {
         const value = String(candidate || '').trim();
-        const normalized = cleanTitleForApi(value, rep.year).toLowerCase();
-        if (!value || normalized.length < 2 || isJunkTitle(normalized) ||
-            isGenericTitleCandidate(normalized) || seenTmdbSearchTitles.has(normalized)) continue;
-        seenTmdbSearchTitles.add(normalized);
-        tmdbSearchCandidates.push(value);
+        if (!value) continue;
+        for (const inner of sharedMetadataSearch.extractAlternateTitlesFromRaw(value, cleanTitle)) {
+          if (!isJunkTitle(inner) && !isGenericTitleCandidate(inner) &&
+              !parenAltCandidates.some(x => x.toLowerCase() === inner.toLowerCase())) {
+            parenAltCandidates.push(inner);
+          }
+        }
+        const cleaned = cleanTitleForApi(value, rep.year);
+        const normKey = String(cleaned || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        if (!cleaned || normKey.length < 2 || isJunkTitle(normKey) ||
+            isGenericTitleCandidate(normKey) || seenTmdbSearchTitles.has(normKey)) continue;
+        seenTmdbSearchTitles.add(normKey);
+        tmdbSearchCandidates.push(cleaned);
+      }
+      for (const alt of parenAltCandidates) {
+        const normAlt = alt.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        if (normAlt.length >= 3 && !seenTmdbSearchTitles.has(normAlt)) {
+          seenTmdbSearchTitles.add(normAlt);
+          tmdbSearchCandidates.push(alt);
+        }
       }
 
       let tmdb = null;

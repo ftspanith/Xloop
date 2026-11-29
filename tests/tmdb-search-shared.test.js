@@ -311,3 +311,68 @@ test('TMDB image catalogue supplies a verified portrait poster when the details 
     axios.get = originalGet;
   }
 });
+
+test('retries transient ECONNRESET drops cleanly and resolves phonetic, superscript Square, parenthesized alt, undated, and OTT-drift titles', async () => {
+  const originalGet = axios.get;
+  let resetOnce = true;
+  axios.get = async (url, config = {}) => {
+    const q = String(config.params?.query || '');
+    if (resetOnce && url.endsWith('/search/movie') && /Adarsha/i.test(q)) {
+      resetOnce = false;
+      const err = new Error('read ECONNRESET');
+      err.code = 'ECONNRESET';
+      throw err;
+    }
+    if (url.endsWith('/search/movie') && /Adarsha/i.test(q)) {
+      return { data: { results: [{ id: 1496785, title: 'Aadarsha Kutumbam House No: 47 - AK47', original_title: 'ఆదర్శ కుటుంబం', release_date: '2026-10-30', popularity: 12 }] } };
+    }
+    if (url.endsWith('/movie/1496785')) {
+      return { data: { id: 1496785, title: 'Aadarsha Kutumbam House No: 47 - AK47', original_language: 'te', release_date: '2026-10-30', genres: [], poster_path: '/ak47.jpg' } };
+    }
+    if (url.endsWith('/search/movie') && /Tillu/i.test(q)) {
+      return { data: { results: [{ id: 1039482, title: '(Tillu)²', original_title: '(టిల్లు)²', release_date: '2024-03-29', popularity: 30 }] } };
+    }
+    if (url.endsWith('/movie/1039482')) {
+      return { data: { id: 1039482, title: '(Tillu)²', original_language: 'te', release_date: '2024-03-29', genres: [], poster_path: '/tillu2.jpg' } };
+    }
+    if (url.endsWith('/search/movie') && /Sankranthiki Vasthunam/i.test(q)) {
+      return { data: { results: [{ id: 1252936, title: 'Sankranthiki Vasthunam', original_title: 'సంక్రాంతికి వస్తున్నాం', release_date: '2025-01-14', popularity: 25 }] } };
+    }
+    if (url.endsWith('/movie/1252936')) {
+      return { data: { id: 1252936, title: 'Sankranthiki Vasthunam', original_language: 'te', release_date: '2025-01-14', genres: [], poster_path: '/sv.jpg' } };
+    }
+    if (url.endsWith('/search/movie') && /Jai Sambasiva/i.test(q)) {
+      return { data: { results: [{ id: 66497, title: 'Jai Sambasiva', original_title: 'Jai Sambasiva', release_date: '', popularity: 1 }] } };
+    }
+    if (url.endsWith('/movie/66497')) {
+      return { data: { id: 66497, title: 'Jai Sambasiva', original_language: 'te', release_date: '', genres: [] } };
+    }
+    if (url.endsWith('/search/movie') && /Narai Ezhuthum Suyasaritham/i.test(q) && !config.params?.year) {
+      return { data: { results: [{ id: 932186, title: 'Narai Ezhuthum Suyasaritham', original_title: 'నరై', release_date: '2015-08-01', popularity: 2 }] } };
+    }
+    if (url.endsWith('/movie/932186')) {
+      return { data: { id: 932186, title: 'Narai Ezhuthum Suyasaritham', original_language: 'ta', release_date: '2015-08-01', genres: [] } };
+    }
+    if (url.endsWith('/alternative_titles')) return { data: { titles: [] } };
+    return { data: { results: [] } };
+  };
+
+  try {
+    const ak = await searchTMDB('Adarsha Kutumbam House No 47 AK 47', 2026, false, null, null, null, null, { tmdbKey: 'test-key' });
+    assert.equal(ak?.tmdbId, '1496785');
+
+    const tillu = await searchTMDB('Tillu Square', 2024, false, null, null, null, null, { tmdbKey: 'test-key' });
+    assert.equal(tillu?.tmdbId, '1039482');
+
+    const altParen = await searchTMDB('Sankranti.Ko.Anne.Vaale.Hai.(Sankranthiki.Vasthunam).2025.WEB-DL.mkv', 2025, false, null, null, null, null, { tmdbKey: 'test-key' });
+    assert.equal(altParen?.tmdbId, '1252936');
+
+    const undated = await searchTMDB('Jai Sambasiva', 2012, false, null, null, null, null, { tmdbKey: 'test-key' });
+    assert.equal(undated?.tmdbId, '66497');
+
+    const ottDrift = await searchTMDB('Narai Ezhuthum Suyasaritham', 2022, false, null, null, null, null, { tmdbKey: 'test-key' });
+    assert.equal(ottDrift?.tmdbId, '932186');
+  } finally {
+    axios.get = originalGet;
+  }
+});

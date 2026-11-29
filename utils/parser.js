@@ -386,6 +386,9 @@ function isMetadataLine(line) {
   const s = rawS.replace(/^[\s•●▸►‣▪▫◆×\-–—*]+/, '').trim();
   if (!s) return false;
   if (isTechOrHeaderOnly(s)) return true;
+  if (/\bFILMOGRAPHY\b/i.test(stripEmojis(s)) && !/[.~](?:mkv|mp4|avi|zip|rar|tar|7z|iso)\b/i.test(s)) return true;
+  if (/^(?:AMZN|NF|PFLIX|DSNP|JHS|HS|ZEE5|AHA|SUNNXT|SNXT|MMAX|ETV|ATVP|HMAX)\s+(?:WEB[-\s]?DL|WEBRip|HDTV|REMUX|HEVC|AVC|4K|UHD)\s*[~–—:\-|]\s*\S+/i.test(stripEmojis(s).trim()) && !/\b(?:19|20)\d{2}\b/.test(s) && !/[.~](?:mkv|mp4|avi|zip|rar|tar|7z|iso)\b/i.test(s)) return true;
+  if (/^(?:Direct|Free|Fast)\s+Download(?:\s+\d+)?(?:\s+Premium\s+Direct\s+Links.*)?$/i.test(stripEmojis(s).trim())) return true;
   if (/^Check\s+Out\s+(?:New\s+)?Post\b/i.test(stripEmojis(s).trim())) return true;
   if (/^NOW\s+WITH\s+.*\b(?:AUDIO|VIDEO|4K|8K|1080p|2160p|AMZN|NF|DSNP|JHS|HDR|ATMOS)\b/i.test(stripEmojis(s).trim())) return true;
   if (/^(?:GBR|US|UK|JPN|HK|TAIWAN(?:ESE)?|KOREAN|GERMAN|ITALIAN|FRENCH)?\s*(?:REMASTERED|REMASTARED|RESTORED|EXTENDED|COLLECTORS?)(?:\s+(?:Blu[-\s]?Ray|UHD|REMUX|1080p|2160p|720p|Cut|Edition|AVC|HEVC|H\.?26[45]|VC-?1|DDP?|AAC|DV|HDR\d*\+?))+$/i.test(stripEmojis(s).trim())) return true;
@@ -952,13 +955,14 @@ function stripLeadingTitleNoise(raw) {
     .replace(/^@[A-Za-z0-9_]+\s*(?:[-–—:|]\s*)?/g, '')
     // Strip leading website watermarks (e.g. "www.telugumv.sbs - ") without eating dot-separated words like "Jennifer.In" or "Stand.By.Me"
     .replace(/^(?:www\.[a-zA-Z0-9-]+\.[a-z]{2,}|[a-zA-Z0-9-]+\.(?:com|org|net|sbs|xyz|site|link|info))(?=\s|$|\s*[-–—:|])(?:\s*[-–—:|]\s*)?/i, '')
-    // Strip leading label prefixes (e.g. "Movie Name : Pushpa 2", "Title - Kalki")
-    .replace(/^(?:Movie\s*Name|Film\s*Name|Series\s*Name|Show\s*Name|Anime\s*Name|Title|Name|Movie|Film|Series)\s*[:\-–]\s*/i, '')
+    // Strip leading label prefixes (e.g. "Movie Name : Pushpa 2", "Title - Kalki", "Videosongs - Dubai Seenu")
+    .replace(/^(?:Movie\s*Name|Film\s*Name|Series\s*Name|Show\s*Name|Anime\s*Name|Video\s*Songs?|Title|Name|Movie|Film|Series)\s*[:\-–—|]+\s*/i, '')
     // Strip leading 1-2 digit numbered list prefixes ("1. A.Man...", "2) Title") before dot->space conversion
     .replace(/^\s*\d{1,2}[\).}]\s+(?=[A-Za-z])/g, '')
     // Strip leftover leading punctuation/dashes after emoji/@handle removal ("🎞️ - Hey Pillagada", "@User -10 ...")
     .replace(/^\s*[-–—:|•►▶◆×]+\s*/g, '')
-    // Strip trailing promo/status suffixes like "— Premium Direct Links (12 Files)" or "Now Available"
+    // Strip trailing promo/status/YouTube-style noise ("Ganesh_Telugu_Movie_Full_HD_||_Venkatesh_...", "Premium Direct Links")
+    .replace(/(?:[\s_]+(?:Telugu|Tamil|Hindi|Malayalam|Kannada|English))?[\s_]+Movie[\s_]+Full[\s_]+HD\b[\s\S]*$/i, '')
     .replace(/(?:\s*[-–—|•:]+\s*|\s+)Premium\s+Direct\s+Links(?:\s*\(\d+\s*Files?\))?\s*$/i, '')
     .replace(/(?:\s*[-–—|•:]+\s*|\s+)Now\s+(?:Available|Streaming)\s*!*$/i, '')
     // Protect leading short decimal titles like "2.0 (2018)" before dot->space splitting
@@ -1014,8 +1018,10 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\b(IMAX|Open\s*Matte|OPENMATTE|(?:60|120|144|240)\s*FPS|(?:8|10|12|14|16)\s*-?\s*bit|DS4K|HQ|3D|HSBS|SBS|Remastered|REMASTRED|\d+(?:st|nd|rd|th)\s+Anniversary(?:\s+Edition)?|Anniversary\s+(?:Edition|Cut|Collection|Boxset)|Director.?s?\s*Cut|Extended\s*Cut|Special\s*Edition|Theatrical\s*Cut|Uncut|Unrated|Hybrid|Fan\s*Edit|AI\s*Upscaled?|Upscaled?|Edition|ESubs?|MSubs?)\b/gi,'')
     // ── Streaming platform codes & brand phrases (preserve "It", "Ma", "Aha" in titles) ──
     .replace(/\b(?:Amazon\s*Prime(?:\s*Video)?|Prime\s*Video|Netflix(?:\s*Original)?|Disney\+?\s*(?:Hotstar|Plus)?|Jio\s*(?:Hotstar|Cinema)|Sony\s*LIV|Apple\s*TV\+?)\b/gi, '')
-    .replace(/(?<=.)\b(AMZN|NF|DSNP|ZEE5|SUNNXT|SNXT|JIOHS|ARTL|HMAX|HOTSTAR|APPLETV|PMTP|ETVWIN|CRKL|PCOK|DPLS|BCORE|MMAX)\b/gi,'')
-    .replace(/(?<=.)\b(AHA|TVNZ|SS|TK|SLV|VOOT|SONY|iT|MA)\b/g,'')
+    .replace(/(?<=.)\b(AMZN|NF|DSNP|ZEE5|SUNNXT|SNXT|JIOHS|ARTL|HMAX|HOTSTAR|APPLETV|PMTP|ETVWIN|CRKL|PCOK|DPLS|BCORE|MMAX|PFLIX)\b/gi,'')
+    .replace(/(?<=.)\b(AHA|TVNZ|SLV|VOOT|SONY)\b/g,'')
+    .replace(/(?<=.)(?<!\bSA\s+RE\s+GA\s+)\b(iT|SS|TK|MA)\b(?=\s*(?:WEB|HDR|HEVC|AVC|AAC|DDP|DTS|4K|1080|2160|720|x26|H26|BluRay|Blu[-\s]?Ray|$))/g,'')
+    .replace(/(?<=.{3,})\s+\bJPN(?:\s+BLURAY)?\b\s*$/gi, '')
     // ── Release group tags (never strip when at position 0 — protects real titles like "Sigma") ──
     .replace(/(?<=.)\b(Rahul4K|JeRi|TK\s*\d+\s*\d+|AAC\s*\d+\s*\d+|ATV|ETV|JIOHS|DE3PM|DUDU|iP0|iP[12]|JHS|MSD4K|MKV4U|MKV4K|DHD|YTS|YIFY|RARBG|PSA|FGT|NTG|EVO|ION10|CMRG|FLUX|TEPES|SiGMA|ROCCaT|SPARKS|VEXT|ULTRAHDCLUB|SMURF|OFT|mkvcage|AGAT|MZABI|MRTRJ|MRN|TOMMY|GalaxyTV|Pahe|HONE|QxR|BRRip|R4RBG|TEAMX|SPiDEY|SALT\s+AND\s+STARDUST)\b/gi,'')
     .replace(/(?<=.)\b(ManoramaMax|EtvWin|NaMovies|TamilBlasters|Isaimini|Kuttymovies|TamilRockers|Movierulz|HDHub4u|Filmyzilla|Cinemavilla|Tamilgun|TamilMV|Tamilyogi|Benzmovies|ConradsHome|4X4RYA|SNXT|MMAX|AWS|AVMA|LIONS|APTV|4KDVS|HiDt|SPHD|FraMeSToR|ALiEN|Malli4U|Malli4UOfficial|Official2|Official|TeluguDrives|MoviesWorld|LGP|ANToNi|CBR|VBR|BDMV|LUMiX|OutKast|BlackSpider|PrimeFix|SKST|DarQ|ZoroSenpai|SP1EG3L|Friday4KPopcorn|Ospreay|KyoGo|OGGY|DDH|MRX|PR_NB|YAWNTiC-IvY|playHD-IvY|playBD-IvY|CiNEPHiLES|ST4LY|UNiTYhub)\b/gi,'')
@@ -1230,7 +1236,8 @@ function isJunkTitle(title, releaseYear = null, fromReleaseFile = false) {
   if (/^(?:amazon\s*prime(?:\s*video)?|prime\s*video|netflix\s*original|disney\s*\+?|apple\s*tv\s*\+?|jio\s*hotstar|jio\s*cinema|sony\s*liv|zee\s*5)$/i.test(c)) return true;
 
   // Pure link/provider labels (single word or short phrase that is a provider name)
-  if (/^(?:links?|mirrors?|backups?|downloads?|gdflix|hubcloud|tmbcloud|filepress|gdlink|drivehub|gofile|terabox|zip|rar|packs?|folders?|premium\s+direct\s+links(?:\s*\(\d+\s*files?\))?|blumray|sp\b.*|versio[ns]*)$/i.test(c)) return true;
+  if (/^(?:links?|mirrors?|backups?|downloads?|gdflix|hubcloud|tmbcloud|filepress|gdlink|drivehub|gofile|terabox|zip|rar|packs?|folders?|premium\s+direct\s+links(?:\s*\(\d+\s*files?\))?|(?:direct|free|fast)\s+download(?:\s+\d+)?|blumray|sp\b.*|versio[ns]*)$/i.test(c)) return true;
+  if (/\bFILMOGRAPHY\b/i.test(c)) return true;
 
   // Size-only string: "8 36 GB", "2.55 GB", "Size : 8.36GB"
   if (/^(size\s*:\s*)?\d+[\s.]*\d*\s*(GB|MB)$/i.test(c)) return true;
@@ -1318,9 +1325,9 @@ function extractYear(sources) {
     const QUALITY_RE = /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4[Kk]|UHD|WEB[-_.]?DL|WEBRip|HDRip|BluRay|BDRip|REMUX|HEVC|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|AVC|AV1|VP9|VP8|AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|AHA|HMAX|HOTSTAR|CRKL|PCOK|DPLS)\b/i;
     const qualMatch = QUALITY_RE.exec(cs);
     const searchIn = qualMatch ? cs.substring(0, qualMatch.index) : cs;
-    // Find ALL years in the pre-quality section
+    // Find ALL years in the pre-quality section (lookbehind/lookahead so .2021.2026. yields BOTH)
     const allYears = [];
-    const yearRE = /[._\-\s](19\d{2}|20\d{2})[._\-\s]/g;
+    const yearRE = /(?<=[._\-\s])(19\d{2}|20\d{2})(?=[._\-\s]|$)/g;
     let ym;
     while ((ym = yearRE.exec(searchIn)) !== null) {
       allYears.push(parseInt(ym[1], 10));
@@ -1355,9 +1362,21 @@ function extractYear(sources) {
 
 function extractYearCandidates(sources) {
   const years = [];
+  const QUALITY_CUT_RE = /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4[Kk]|UHD|WEB[-_.]?DL|WEBRip|HDRip|BluRay|BDRip|REMUX|HEVC|x26[45]|AVC|AV1)\b/i;
   for (const source of sources || []) {
     const year = extractYear([source]);
     if (year && !years.includes(year)) years.push(year);
+    const cleaned = String(source || '')
+      .replace(/\b\d{3,4}\s*[x×*]\s*\d{3,4}\b/gi, ' ')
+      .replace(/(?:^|[\s._])(?:19|20)\d{2}(?=[\s._]+(?:S[O0]?\d{1,2}|Season\s*\d+)\b)/gi, ' ');
+    const qm = QUALITY_CUT_RE.exec(cleaned);
+    const head = qm ? cleaned.slice(0, qm.index) : cleaned;
+    const re = /(?<=^|[\s._(\[-])(19\d{2}|20\d{2})(?=$|[\s._)\]-])/g;
+    let m;
+    while ((m = re.exec(head)) !== null) {
+      const y = parseInt(m[1], 10);
+      if (y && !years.includes(y)) years.push(y);
+    }
   }
   return years;
 }
@@ -1789,7 +1808,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   // Single language word on its own line (e.g. just "Telugu")
   const SINGLE_LANG_RE = /^(?:Telugu|Tamil|Hindi|Malayalam|Kannada|Bengali|Marathi|English|Japanese|Korean|Chinese|Arabic|Turkish|Spanish|French|German|Punjabi|Odia|Gujarati|Urdu|Multi|Dual)\s*$/i;
   // Lines that look like a pure quality/platform descriptor without a real title
-  const META_ONLY_RE = /^\s*(?:\d{3,4}p|4K|UHD|HDR|WEB[-\s]?DL|WEBRip|BluRay|HEVC|x26[45])\b/i;
+  const META_ONLY_RE = /^\s*(?:\d{3,4}p|4K|UHD|HDR|WEB[-\s]?DL|WEBRip|BluRay|HEVC|x26[45]|(?:AMZN|NF|PFLIX|DSNP|JHS|HS|ZEE5|AHA|SUNNXT|SNXT|MMAX|ETV)\s+(?:WEB[-\s]?DL|WEBRip|HDTV|REMUX|HEVC|AVC|4K))\b/i;
   let masterTitle='';
   for (const line of lines) {
     if (isUrl(line)||isPromo(line)||isMetadataLine(line)||isLinkLabel(line)) continue;
@@ -2271,19 +2290,21 @@ function splitMultiTitleMessage(rawText) {
   // group non-adjacent variants of the same identityKey, and skip orphan non-URL notes without aborting the split.
   const candSlices = [];
   for (let i = 0; i < candidates.length; i++) {
-    let start = i === 0 ? 0 : candidates[i].index;
-    if (i > 0) {
-      const minFloor = candidates[i - 1].index + 1;
-      let back = start - 1;
-      while (back >= minFloor && back >= start - 2) {
-        const bl = String(sourceLines[back] || '').trim();
-        if (!bl || lineHasUrl(bl)) break;
-        if (isMetadataLine(bl) || isTechOrHeaderOnly(bl) || /^\s*(?:⭐|🌟|🔰|💿|🔥|🎬)/.test(bl)) {
-          start = back;
-          back--;
-        } else {
-          break;
-        }
+    let start = candidates[i].index;
+    const minFloor = i === 0 ? 0 : (candidates[i - 1].index + 1);
+    let back = start - 1;
+    const maxLookback = i === 0 ? start : 2;
+    let steps = 0;
+    while (back >= minFloor && steps < maxLookback) {
+      const bl = String(sourceLines[back] || '').trim();
+      if (!bl || lineHasUrl(bl)) break;
+      if (/\b(?:FILMOGRAPHY|CATALOG(?:_|\s+)PACK)\b/i.test(stripEmojis(bl))) break;
+      if (i === 0 || isMetadataLine(bl) || isTechOrHeaderOnly(bl) || /^\s*(?:⭐|🌟|🔰|💿|🔥|🎬)/.test(bl)) {
+        start = back;
+        back--;
+        steps++;
+      } else {
+        break;
       }
     }
     candSlices.push({ cand: candidates[i], start });

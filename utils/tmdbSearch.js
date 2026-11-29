@@ -26,9 +26,36 @@
  */
 
 'use strict';
+const https = require('https');
 const axios = require('axios');
 const DEFAULT_AXIOS_GET = axios.get;
 const { cleanTitleForApi } = require('./parser');
+
+// Shared IPv4 Keep-Alive agent & concurrency pacer for live TMDB calls so parallel
+// pipeline workers reuse TLS connections without triggering ISP ECONNRESET drops.
+const TMDB_HTTPS_AGENT = new https.Agent({ keepAlive: true, keepAliveMsecs: 30000, maxSockets: 4, family: 4 });
+const MAX_LIVE_TMDB_CONCURRENCY = 4;
+let liveTmdbActive = 0;
+const liveTmdbQueue = [];
+function withLiveTmdbPermit(fn) {
+  if (axios.get !== DEFAULT_AXIOS_GET) return fn();
+  if (liveTmdbActive < MAX_LIVE_TMDB_CONCURRENCY) {
+    liveTmdbActive++;
+    return Promise.resolve().then(fn).finally(() => {
+      liveTmdbActive--;
+      if (liveTmdbQueue.length) liveTmdbQueue.shift()();
+    });
+  }
+  return new Promise(resolve => {
+    liveTmdbQueue.push(() => {
+      liveTmdbActive++;
+      resolve(Promise.resolve().then(fn).finally(() => {
+        liveTmdbActive--;
+        if (liveTmdbQueue.length) liveTmdbQueue.shift()();
+      }));
+    });
+  });
+}
 
 // ─── LRU Cache (simple, TTL-based) ───────────────────────────────────────────
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -54,9 +81,47 @@ function cacheSet(key, value, store = TMDB_CACHE, maxSize = TMDB_CACHE_MAX) {
   store.set(key, { value, ts: Date.now() });
 }
 
+// ─── Phonetic Indian transliteration normalization ────────────────────────────
+function toPhoneticKey(value) {
+  return normalizeMatchTitle(value)
+    .replace(/\bjudgement\b/g, 'judgment')
+    .replace(/(?:kh|gh|ch|jh|th|dh|ph|bh)/g, m => m[0])
+    .replace(/sh/g, 's')
+    .replace(/zh/g, 'l')
+    .replace(/([a-z])\1+/g, '$1')
+    .replace(/ee|ei|ie/g, 'i')
+    .replace(/oo|ou/g, 'u')
+    .replace(/aa/g, 'a')
+    .replace(/q/g, 'k')
+    .trim();
+}
+
+function generatePhoneticQueryVariants(title) {
+  const base = String(title || '').trim();
+  if (!base || base.length < 3) return [];
+  const out = [];
+  const push = (v) => {
+    const s = String(v || '').replace(/\s+/g, ' ').trim();
+    if (s && s.length >= 3 && s.toLowerCase() !== base.toLowerCase() && !out.some(x => x.toLowerCase() === s.toLowerCase())) {
+      out.push(s);
+    }
+  };
+  // 1. Judgment/Judgement + Indian geminate/aspirate/vowel collapse ("Amarkkalam" -> "Amarkalam", "Sathyameva" -> "Satyameva", "Haathkadi" -> "Hathkadi")
+  push(base.replace(/\bJudgement\b/gi, 'Judgment').replace(/\bJudgment\b/gi, 'Judgement'));
+  push(base.replace(/([bcdfgjklmnpqrstvwxyz])\1+/gi, '$1'));
+  push(base.replace(/(?:th|dh|kh|bh)/gi, m => m[0]).replace(/([bcdfgjklmnpqrstvwxyz])\1+/gi, '$1'));
+  // 2. Reverse Indian phonetic expansions ("Valeba Raja" -> "Vaaliba Raja", "Dongala Muta" -> "Dongala Mutha", "Adarsha" -> "Aadarsha", "Arya" -> "Aarya", "Aashik" -> "Aashiq")
+  push(base.replace(/^A([bcdfghjklmnpqrstvwxyz])/i, 'Aa$1').replace(/^Va([bcdfghjklmnpqrstvwxyz])e/i, 'Vaa$1i'));
+  push(base.replace(/\b(Muta|Katha|Kadha)\b/gi, m => ({ muta: 'Mutha', katha: 'Kadha', kadha: 'Katha' }[m.toLowerCase()] || m)));
+  push(base.replace(/([^aeiou])a(?=[bcdfghjklmnpqrstvwxyz]{1,2}[aeiou])/gi, '$1aa'));
+  push(base.replace(/k\b/gi, 'q').replace(/e([bcdfgjklmnpqrstvwxyz][aeiou])/gi, 'i$1'));
+  return out.slice(0, 5);
+}
+
 // ─── Levenshtein string similarity (0–1) ─────────────────────────────────────
 function normalizeMatchTitle(value) {
   return String(value || '')
+    .replace(/¹/g, ' 1').replace(/²/g, ' 2').replace(/³/g, ' 3')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')     // strip diacritics
     // Transliterate common extended chars: ā→a, ñ→n, ü→u, ß→ss, etc.
@@ -145,18 +210,35 @@ function stringSimilarity(a, b) {
 }
 
 // ─── fetchWithRetry ───────────────────────────────────────────────────────────
-async function fetchWithRetry(fn, retries = 2, baseDelay = 800) {
+function isTransientTransportError(err) {
+  const status = err?.response?.status;
+  if (status === 429 || (status >= 500 && status <= 599)) return true;
+  if (err?.response) return false; // non-transient HTTP 4xx (400/401/404)
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '');
+  return /^(?:ECONNRESET|ETIMEDOUT|ECONNABORTED|EPIPE|EAI_AGAIN|ENOTFOUND|ERR_SOCKET_CLOSED)$/i.test(code)
+    || /ECONNRESET|socket hang up|timeout|network/i.test(msg);
+}
+
+async function fetchWithRetry(fn, retries = 4, baseDelay = 450, onTransientFailure = null) {
+  let sawTransient = false;
   for (let i = 0; i <= retries; i++) {
     try { return await fn(); }
     catch (e) {
+      const transient = isTransientTransportError(e);
+      if (transient) sawTransient = true;
       if (e?.response?.status === 429) {
-        // Rate limited — back off longer
         const delay = baseDelay * Math.pow(2, i) + Math.random() * 400;
         if (i < retries) await new Promise(r => setTimeout(r, delay));
-        else return null;
+        else { if (sawTransient && onTransientFailure) onTransientFailure(); return null; }
+      } else if (transient && i < retries) {
+        await new Promise(r => setTimeout(r, Math.round(baseDelay * Math.pow(1.5, i) + Math.random() * 250)));
+      } else if (i < retries && e?.response) {
+        return null;
       } else if (i < retries) {
         await new Promise(r => setTimeout(r, baseDelay * (i + 1)));
       } else {
+        if (sawTransient && onTransientFailure) onTransientFailure();
         return null;
       }
     }
@@ -223,6 +305,37 @@ function validateFileSizeVsQuality(sizeStr, quality) {
 //  #23: Doubled-word collapse        ("The The" → "The")
 //  #24: Initial-letter abbreviation  ("Kabir Khan" → "KK")
 // ─────────────────────────────────────────────────────────────────────────────
+const COMMON_TITLE_SKIP_PARENS_RE = /^(?:telugu|tamil|hindi|malayalam|kannada|bengali|english|marathi|punjabi|gujarati|odia|japanese|korean|chinese|spanish|french|german|dubbed|dub|dual|multi|org|orig|original|hq|uhd|ds4k|4k|8k|2160p|1080p|720p|480p|web-?dl|webrip|bluray|remux|hevc|avc|av1|x26[45]|h\.?26[45]|ddp?|aac|ac3|dts|flac|esub|msub|\d+(?:\.\d+)?\s*(?:gb|mb|kbps))$/i;
+
+function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
+  const out = [];
+  const raw = String(rawTitle || '').trim();
+  const push = (v) => {
+    const clean = cleanTitleForApi(String(v || '').replace(/[._]+/g, ' ').trim());
+    if (clean && clean.length >= 2 && clean.toLowerCase() !== String(cleanedTitle || '').toLowerCase() &&
+        !COMMON_TITLE_SKIP_PARENS_RE.test(clean) && !out.some(x => x.toLowerCase() === clean.toLowerCase())) {
+      out.push(clean);
+    }
+  };
+  // 1. Parenthesized or bracketed alternate title: "Sankranti.Ko.Anne.Vaale.Hai.(Sankranthiki.Vasthunam).2025" or "YAMUDU(SINGAM)"
+  const parenRe = /[\(\[]([^\)\]]{3,55})[\)\]]/g;
+  let pm;
+  while ((pm = parenRe.exec(raw)) !== null) {
+    const inner = pm[1].replace(/[._]+/g, ' ').trim();
+    if (/^\d{4}$/.test(inner)) continue;
+    if (/\b(?:ddp|aac|ac3|dts|flac|truehd|atmos|kbps|web-?dl|webrip|bluray|1080p|2160p|720p|hevc|x26[45]|10bit|8bit|esub|msub)\b/i.test(inner)) continue;
+    if (COMMON_TITLE_SKIP_PARENS_RE.test(inner)) continue;
+    push(inner);
+  }
+  // 2. "A aka B" / "A a.k.a. B" -> try both A and B ("Follow My Voice aka Sigue Mi Voz")
+  const akaM = raw.match(/^(.{2,60}?)\s+\ba\.?k\.?a\.?\b\s+(.{2,60})$/i);
+  if (akaM) {
+    push(akaM[1]);
+    push(akaM[2]);
+  }
+  return out;
+}
+
 function buildTitleCandidates(rawTitle, cleanedTitle, year) {
   const seen   = new Set();
   const result = [];
@@ -249,9 +362,9 @@ function buildTitleCandidates(rawTitle, cleanedTitle, year) {
   // Algorithm 1: Direct clean title
   add(cleanedTitle);
 
-  // Algorithm 2: Strip residual language/quality suffixes
+  // Algorithm 2: Strip residual language/quality/encore suffixes
   const suf2 = cleanedTitle
-    .replace(/\s+(telugu|tamil|hindi|malayalam|kannada|bengali|english|korean|japanese|chinese|arabic|turkish|spanish|french|german|dubbed|dub|dual\s*audio|multi\s*audio|4k|uhd|hdr|1080p|720p|480p|web[-\s]?dl|webrip|bluray|hevc|x265|x264|avc|av1|remux|hdcam|cam|proper|repack)\s*$/gi, '')
+    .replace(/\s+(telugu|tamil|hindi|malayalam|kannada|bengali|english|korean|japanese|chinese|arabic|turkish|spanish|french|german|dubbed|dub|dual\s*audio|multi\s*audio|4k|uhd|hdr|1080p|720p|480p|web[-\s]?dl|webrip|bluray|hevc|x265|x264|avc|av1|remux|hdcam|cam|proper|repack|encore)\s*$/gi, '')
     .trim();
   const suf2Words  = suf2.split(/\s+/).filter(Boolean).length;
   const origWords  = cleanedTitle.split(/\s+/).filter(Boolean).length;
@@ -260,7 +373,7 @@ function buildTitleCandidates(rawTitle, cleanedTitle, year) {
   // Algorithm 3: Hyphen/dash → space
   add(cleanedTitle.replace(/[-\u2013\u2014]/g, ' ').replace(/\s+/g, ' ').trim());
 
-  // Algorithm 4: Colon-subtitle handling
+  // Algorithm 4: Colon-subtitle & trailing alias code handling ("Adarsha ... AK 47", "Balu ABCDEFG")
   const colonMatch = cleanedTitle.match(/^(.+?)\s*[:\u2013\u2014]\s*(.+)$/);
   if (colonMatch) {
     const base     = colonMatch[1].trim();
@@ -269,17 +382,22 @@ function buildTitleCandidates(rawTitle, cleanedTitle, year) {
     const partNum = subtitle.match(/\bPart\s*(\d+)/i)?.[1] || subtitle.match(/\b(\d+)\s*$/)?.[1];
     if (partNum && parseInt(partNum) > 1) add(base + ' ' + parseInt(partNum));
     if (base.length >= 2) add(base);
-    // Also try subtitle alone (e.g. "The Rule" from "Pushpa: The Rule")
     if (subtitle.length >= 3 && !JUNK_SINGLES_RE.test(subtitle)) add(subtitle);
   }
+  const trailTagStripped = cleanedTitle.replace(/\s+(?:AK\s*47|[A-Z]{4,}|JPN|USA|UK|ENCORE)\s*$/g, '').trim();
+  if (trailTagStripped && trailTagStripped !== cleanedTitle && trailTagStripped.length >= 3) add(trailTagStripped);
 
   // Algorithm 5: Remove trailing sequel number
   const noTrailNum = cleanedTitle.replace(/\s+\d+\s*$/, '').trim();
   if (noTrailNum !== cleanedTitle && noTrailNum.length >= 2) add(noTrailNum);
 
-  // Algorithm 6: Arabic → Roman at end
+  // Algorithm 6: Arabic → Roman at end + Square/Squared <-> 2/²
   const romanized = cleanedTitle.replace(/\s+(\d{1,2})\s*$/, (_, n) => NUM_TO_ROMAN[n] ? ' ' + NUM_TO_ROMAN[n] : ' ' + n);
   if (romanized !== cleanedTitle) add(romanized);
+  if (/\bsquared?\b/i.test(cleanedTitle)) {
+    add(cleanedTitle.replace(/\bsquared?\b/gi, '2').replace(/\s+/g, ' ').trim());
+    add(cleanedTitle.replace(/\s*\bsquared?\b/gi, '²').trim());
+  }
 
   // Algorithm 7: Roman → Arabic at end
   const arabicized = cleanedTitle.replace(/\s+(XII|XI|IX|IV|VIII|VII|VI|V|III|II|I{1,3}|X)\s*$/i, (_, r) => {
@@ -293,6 +411,9 @@ function buildTitleCandidates(rawTitle, cleanedTitle, year) {
   } else if (cleanedTitle.replace(/\s+/g, '').length >= 4) {
     add('The ' + cleanedTitle);
   }
+
+  // Parenthesized / aka / bilingual alternate titles ("Sankranthiki Vasthunam", "Sigue Mi Voz", "Enthiran")
+  for (const alt of extractAlternateTitlesFromRaw(rawTitle, cleanedTitle)) add(alt);
 
   // Algorithm 9: Number-words → digits
   const numWrds = toArabic(cleanedTitle);
@@ -340,7 +461,7 @@ function buildTitleCandidates(rawTitle, cleanedTitle, year) {
 
   // Algorithm 12d: Raw unclean title (when cleanTitleForApi over-strips)
   const rawC = (rawTitle || '').replace(/\s+/g, ' ').trim();
-  if (rawC && rawC.toLowerCase() !== cleanedTitle.toLowerCase()) add(rawC);
+  if (rawC && rawC.toLowerCase() !== cleanedTitle.toLowerCase() && !/\.(?:mkv|mp4|avi|iso|tar|zip|rar)$/i.test(rawC)) add(rawC);
 
   // ── NEW ALGORITHMS (15–24) ────────────────────────────────────────────────
 
@@ -433,9 +554,14 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     const match = String(value || '').match(/^(19\d{2}|20\d{2})/);
     return match ? Number(match[1]) : null;
   };
-  const yearCompatible = value => {
+  const yearCompatible = (value, { allowUndated = false, overrideMaxDiff = null } = {}) => {
     const actualYear = dateYear(value);
-    return !hintYear || (!!actualYear && Math.abs(hintYear - actualYear) <= maxYearDifference);
+    if (!actualYear) return !hintYear || allowUndated;
+    if (!hintYear) return true;
+    const cap = overrideMaxDiff != null ? overrideMaxDiff : maxYearDifference;
+    if (Math.abs(hintYear - actualYear) <= cap) return true;
+    if (!options.messageYear && yearHints.length > 1 && yearHints.some(y => Math.abs(y - actualYear) <= 1)) return true;
+    return false;
   };
   const seasonYearHints = [...new Set(
     (Array.isArray(options.seasonYearHints) ? options.seasonYearHints : (isSeries ? yearHints.filter(y => y !== titleYear) : []))
@@ -460,6 +586,8 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
   const isV4Token = String(tmdbKey).split('.').length === 3;
   const localTmdbCache = new Map();
   const useGlobalCache = axios.get === DEFAULT_AXIOS_GET && options.useCache !== false;
+  let hadNetworkFailure = false;
+  const recordTransientFailure = () => { hadNetworkFailure = true; };
   const searchResultCacheKey = useGlobalCache
     ? `${normalizeMatchTitle(cleanTitle)}|${hintYear || ''}|${isSeries ? 1 : 0}|${season || ''}|${imdbId || ''}|${tmdbIdHint || ''}`
     : '';
@@ -468,7 +596,10 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     if (cachedResult !== undefined) return cachedResult;
   }
   const finishSearch = (value) => {
-    if (searchResultCacheKey) cacheSet(searchResultCacheKey, value, SEARCH_RESULT_CACHE, SEARCH_RESULT_CACHE_MAX);
+    // Never cache null results when a transient network/TLS failure (e.g. ECONNRESET/429) occurred.
+    if (searchResultCacheKey && (value !== null || !hadNetworkFailure)) {
+      cacheSet(searchResultCacheKey, value, SEARCH_RESULT_CACHE, SEARCH_RESULT_CACHE_MAX);
+    }
     return value;
   };
   async function tmdbGet(url, params = {}, config = {}) {
@@ -481,14 +612,15 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
       const cached = cacheGet(cacheKey);
       if (cached !== undefined) return cached;
     }
-    const result = await axios.get(url, {
+    const result = await withLiveTmdbPermit(() => axios.get(url, {
       ...config,
+      ...(axios.get === DEFAULT_AXIOS_GET ? { httpsAgent: TMDB_HTTPS_AGENT } : {}),
       params: requestParams,
       headers: {
         ...(config.headers || {}),
         ...(isV4Token ? { Authorization: `Bearer ${tmdbKey}` } : {}),
       },
-    });
+    }));
     localTmdbCache.set(cacheKey, result);
     if (useGlobalCache) cacheSet(cacheKey, result);
     return result;
@@ -651,11 +783,21 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     }
   }
 
-  // Build candidate list using all 24 algorithms
+  // Build candidate list using all algorithms + parenthesized alternates + phonetic variants
   const candidates = buildTitleCandidates(strippedTitle, cleanTitle, hintYear);
+  if (Array.isArray(options.alternateTitles)) {
+    for (const alt of options.alternateTitles) {
+      const s = String(alt || '').replace(/\s+/g, ' ').trim();
+      if (s && s.length >= 2 && !candidates.some(x => x.toLowerCase() === s.toLowerCase())) {
+        candidates.push(s);
+      }
+    }
+  }
+  const phoneticFallbackQueries = generatePhoneticQueryVariants(cleanTitle)
+    .filter(v => !candidates.some(x => x.toLowerCase() === v.toLowerCase()));
 
   // ── Core scorer ─────────────────────────────────────────────────────────────
-  async function runStrategy(ep, params, strict) {
+  async function runStrategy(ep, params, strict, { allowUndated = false, wideYearDiff = null } = {}) {
     return fetchWithRetry(async () => {
       const url2 = ep === 'multi' ? BASE + '/search/multi' : BASE + '/search/' + ep;
       const res = await tmdbGet(url2, params, { timeout: 10000 });
@@ -666,7 +808,9 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
       const queryTitle       = params.query;
       const normalizedQuery  = normalizeMatchTitle(queryTitle);
       const compactQuery     = normalizedQuery.replace(/\s+/g, '');
+      const queryWords       = normalizedQuery.split(' ').filter(Boolean);
       const isVeryShortTitle = compactQuery.length <= 4;
+      const phoneticQuery    = toPhoneticKey(queryTitle);
       const expectedType     = isSeries ? 'series' : 'movie';
 
       const scored = results.slice(0, 30).map(r => {
@@ -678,8 +822,9 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
           ? (r.media_type === 'tv' ? 'series' : 'movie')
           : (ep === 'tv' ? 'series' : 'movie');
         const canonicalizeSequel = (value) => normalizeMatchTitle(value)
-          .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|first|second|third|fourth|fifth|xii|xi|ix|viii|vii|vi|v|iv|iii|ii)\b/gi, tok => {
+          .replace(/\b(square|squared|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|first|second|third|fourth|fifth|xii|xi|ix|viii|vii|vi|v|iv|iii|ii)\b/gi, tok => {
             const lower = tok.toLowerCase();
+            if (lower === 'square' || lower === 'squared') return '2';
             return NUM_WORDS_MAP[lower] || ROMAN_TO_NUM[tok.toUpperCase()] || tok;
           });
         const canonQuery = canonicalizeSequel(queryTitle);
@@ -692,18 +837,65 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
         const exactDirect = [rTitle, rOrig].some(value =>
           normalizeMatchTitle(value) === normalizedQuery || canonicalizeSequel(value) === canonQuery
         );
+        const phoneticExactDirect = phoneticQuery.length >= 4 && [rTitle, rOrig].some(value =>
+          toPhoneticKey(value) === phoneticQuery
+        );
+        const phoneticSimDirect = (phoneticQuery.length >= 5)
+          ? Math.max(editSimilarity(toPhoneticKey(rTitle), phoneticQuery), editSimilarity(toPhoneticKey(rOrig), phoneticQuery)) * 0.96
+          : 0;
+        // Exact-year subtitle prefix / ordered-token match against full query (never on short sliced sub-queries)
+        const normR = canonicalizeSequel(rTitle);
+        const normOrigR = canonicalizeSequel(rOrig);
+        const rTokens = normR.split(' ').filter(Boolean);
+        const qTokensCanon = canonQuery.split(' ').filter(Boolean);
+        const fullCleanNorm = normalizeMatchTitle(cleanTitle);
+        const isFullOrAltQuery = normalizedQuery === fullCleanNorm || queryWords.length >= 2;
         const yearDiff = hintYear && rYear ? Math.abs(hintYear - rYear) : null;
-        const hasCompatibleYear = yearDiff == null || yearDiff <= maxYearDifference;
+        const prefixYearOk = (yearDiff === 0) || (!hintYear && isSeries && rType === 'series');
+        const isSubtitlePrefixHit = !exactDirect && prefixYearOk && expectedType === rType &&
+          normalizedQuery === fullCleanNorm && normalizedQuery.length >= 6 &&
+          (normR.startsWith(normalizedQuery + ' ') || normOrigR.startsWith(normalizedQuery + ' '));
+        const isOrderedTokenSubset = !exactDirect && yearDiff === 0 && expectedType === rType &&
+          isFullOrAltQuery && qTokensCanon.length >= 3 && rTokens.length > qTokensCanon.length &&
+          rTokens.length <= qTokensCanon.length + 3 &&
+          qTokensCanon.every(tok => rTokens.includes(tok));
+        const yearCap = wideYearDiff != null ? wideYearDiff : maxYearDifference;
+        const altYearOk = !options.messageYear && yearHints.length > 1 && rYear &&
+          yearHints.some(y => Math.abs(y - rYear) <= 1);
+        const hasCompatibleYear = (rYear == null)
+          ? (yearDiff == null) // refined below for undated TMDB records
+          : (yearDiff == null || yearDiff <= yearCap || altYearOk);
+
+        const effectiveDirectSim = Math.max(
+          directSimilarity,
+          phoneticExactDirect ? 0.97 : 0,
+          phoneticSimDirect,
+          isSubtitlePrefixHit ? 0.86 : 0,
+          isOrderedTokenSubset ? 0.85 : 0
+        );
         return {
-          r, rTitle, rOrig, rYear, rType, directSimilarity, exactDirect,
-          titleSimilarity: directSimilarity, exactTitle: exactDirect,
+          r, rTitle, rOrig, rYear, rType,
+          directSimilarity: effectiveDirectSim,
+          exactDirect: exactDirect || (phoneticExactDirect && (!hintYear || yearDiff === 0)),
+          phoneticExact: phoneticExactDirect,
+          isSubtitlePrefixHit,
+          titleSimilarity: effectiveDirectSim,
+          exactTitle: exactDirect || (phoneticExactDirect && (!hintYear || yearDiff === 0)),
           yearDiff, hasCompatibleYear, isTvCandidate: rType === 'series',
           alternativeTitles: [],
         };
       });
 
+      const hasDatedExactMatch = scored.some(item => item.rYear && (item.exactDirect || item.directSimilarity >= 0.92));
+      const exactUndatedCount = scored.filter(item => !item.rYear && (item.exactDirect || item.phoneticExact)).length;
+      if (allowUndated && !hasDatedExactMatch && !isVeryShortTitle &&
+          ((queryWords.length >= 2 && compactQuery.length >= 10) || (exactUndatedCount === 1 && compactQuery.length >= 6))) {
+        for (const item of scored) {
+          if (!item.rYear && (item.exactDirect || item.phoneticExact)) item.hasCompatibleYear = true;
+        }
+      }
+
       // Check alternative titles for cross-language hits
-      // v2: check MORE candidates (up to 15 when no year hint)
       const aliasCandidates = scored
         .filter(item => item.hasCompatibleYear && !item.exactDirect && item.directSimilarity < 0.86)
         .sort((a, b) => (b.r.popularity || 0) - (a.r.popularity || 0))
@@ -711,16 +903,20 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
       await Promise.all(aliasCandidates.map(async item => {
         item.alternativeTitles = await fetchAlternativeTitles(item.r.id, item.isTvCandidate);
         const aliasSimilarity  = item.alternativeTitles.reduce((best, alias) =>
-          Math.max(best, stringSimilarity(alias, queryTitle)), 0
+          Math.max(best, stringSimilarity(alias, queryTitle), toPhoneticKey(alias) === phoneticQuery && phoneticQuery.length >= 4 ? 0.96 : 0), 0
         );
         const exactAlias = item.alternativeTitles.some(alias =>
-          normalizeMatchTitle(alias) === normalizedQuery
+          normalizeMatchTitle(alias) === normalizedQuery || (toPhoneticKey(alias) === phoneticQuery && phoneticQuery.length >= 5)
         );
         item.titleSimilarity = Math.max(item.directSimilarity, aliasSimilarity);
         item.exactTitle      = item.exactDirect || exactAlias;
       }));
 
       for (const item of scored) {
+        if (wideYearDiff != null && !item.exactTitle && !item.phoneticExact) {
+          item.score = -Infinity;
+          continue;
+        }
         const titleMatched = isVeryShortTitle
           ? item.exactTitle
           : (item.exactTitle || item.titleSimilarity >= (strict ? 0.86 : 0.82));
@@ -729,13 +925,14 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
           continue;
         }
 
-        // Extended sequel number guard (normalizes Arabic digits, Roman II-XII, and word numbers)
+        // Extended sequel number guard (normalizes Arabic digits, Square/Squared, Roman II-XII, and word numbers)
         const extractSequelTokens = (str) => {
           const toks = [];
-          const matches = String(str || '').match(/\b(?:\d+|xii|xi|ix|viii|vii|vi|v|iv|iii|ii|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|first|second|third|fourth|fifth)\b/gi) || [];
+          const matches = String(str || '').match(/\b(?:\d+|square|squared|xii|xi|ix|viii|vii|vi|v|iv|iii|ii|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|first|second|third|fourth|fifth)\b/gi) || [];
           for (const tok of matches) {
             const lower = tok.toLowerCase();
-            if (/^\d+$/.test(lower)) toks.push(String(parseInt(lower, 10)));
+            if (lower === 'square' || lower === 'squared') toks.push('2');
+            else if (/^\d+$/.test(lower)) toks.push(String(parseInt(lower, 10)));
             else if (NUM_WORDS_MAP[lower]) toks.push(NUM_WORDS_MAP[lower]);
             else if (ROMAN_TO_NUM[tok.toUpperCase()]) toks.push(ROMAN_TO_NUM[tok.toUpperCase()]);
           }
@@ -751,16 +948,16 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
 
         let score = item.titleSimilarity * 70;
         if (hintYear && item.rYear) {
-          score += item.yearDiff === 0 ? 24 : item.yearDiff === 1 ? 12 : 4;
+          score += item.yearDiff === 0 ? 24 : item.yearDiff === 1 ? 12 : (item.yearDiff <= 2 ? 4 : 0);
         } else if (!hintYear && !item.rYear) {
           score += 3;
         }
         if (expectedType === item.rType) score += 12;
         else score -= 8;
-        // v2: Popularity scoring is more conservative — cap at 4pts to avoid bias
+        if (item.isSubtitlePrefixHit) score -= 4;
+        // Conservative popularity bonus (capped at 4pts)
         if (item.r.popularity > 50)  score += 2;
         if (item.r.popularity > 200) score += 2;
-        // v2: Penalty for extreme popularity mismatch (popular wrong film)
         if (item.r.popularity > 500 && item.titleSimilarity < 0.90) score -= 3;
         if (item.exactTitle) score += 5;
         item.score = score;
@@ -787,11 +984,13 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
 
       const isTv = ep === 'tv' || best.r.media_type === 'tv';
       const dr = await fetchWithRetry(() =>
-        tmdbGet(BASE + '/' + (isTv ? 'tv' : 'movie') + '/' + best.r.id, { append_to_response: 'external_ids' }, { timeout: 10000 })
+        tmdbGet(BASE + '/' + (isTv ? 'tv' : 'movie') + '/' + best.r.id, { append_to_response: 'external_ids' }, { timeout: 10000 }),
+        4, 450, recordTransientFailure
       );
       if (!dr) return null;
       const d = dr.data || {};
-      if (!yearCompatible(d.release_date || d.first_air_date)) return null;
+      const detailUndatedOk = allowUndated && !dateYear(d.release_date || d.first_air_date) && best.hasCompatibleYear;
+      if (!detailUndatedOk && !yearCompatible(d.release_date || d.first_air_date, { allowUndated: false, overrideMaxDiff: wideYearDiff })) return null;
 
       const sd         = await fetchSeasonData(best.r.id, season, isTv);
       const tmdbTitle  = d.title || d.name || title;
@@ -805,7 +1004,7 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
         { ...d, title: displayTitle, name: displayTitle },
         isTv, sd, Math.round(best.score), params._algo || 'A1'
       );
-    });
+    }, 4, 450, recordTransientFailure);
   }
 
   function buildSearchParams(endpoint, query, searchYear, label) {
@@ -833,7 +1032,7 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
       if (typeEp === 'movie' && i < 4) strats.push({ ep: typeEp, params: { query: q, year: hintYear, _algo: label } });
     }
     const alternateSearchYear = !isSeries
-      ? yearHints.find(candidate => candidate !== hintYear && Math.abs(candidate - hintYear) <= maxYearDifference)
+      ? yearHints.find(candidate => candidate !== hintYear && (Math.abs(candidate - hintYear) <= maxYearDifference || !options.messageYear))
       : (!options.messageYear && hintYear ? null : yearHints.find(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference)));
     if (alternateSearchYear && i < 4) strats.push({ ep: typeEp, params: buildSearchParams(typeEp, q, alternateSearchYear, label) });
     strats.push({ ep: typeEp,  params: { query: q, _algo: label } });
@@ -850,14 +1049,14 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     }
   }
 
-  // ── Phase 2: Relaxed thresholds — top 5 candidates ──────────────────────────
+  // ── Phase 2: Relaxed thresholds + undated TMDB fallback — top 5 candidates ───
   for (let i = 0; i < Math.min(candidates.length, 5); i++) {
     const q     = candidates[i];
     const label = `R${i + 1}`;
     const strats = [
       { ep: typeEp,  params: buildSearchParams(typeEp, q, hintYear, label) },
-      ...(!isSeries && i < 3 && yearHints.some(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference))
-        ? [{ ep: typeEp, params: buildSearchParams(typeEp, q, yearHints.find(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference)), label) }]
+      ...(!isSeries && i < 3 && yearHints.some(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference || !options.messageYear))
+        ? [{ ep: typeEp, params: buildSearchParams(typeEp, q, yearHints.find(candidate => candidate !== hintYear && (!hintYear || Math.abs(candidate - hintYear) <= maxYearDifference || !options.messageYear)), label) }]
         : []),
       { ep: typeEp,  params: { query: q, _algo: label } },
       { ep: 'multi', params: { query: q, _algo: label } },
@@ -865,11 +1064,54 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
       ...(i < 2 ? [{ ep: otherEp, params: { query: q, _algo: label } }] : []),
     ];
     for (const { ep, params } of strats) {
-      const result = await runStrategy(ep, params, false);
+      const result = await runStrategy(ep, params, false, { allowUndated: true });
       if (result) {
         log(`[TMDB] Relaxed ${label} matched: "${q}" → ${result.title} (${result.confidence}pts)`);
         return finishSearch(result);
       }
+    }
+  }
+
+  // ── Phase 2b: Phonetic Indian transliteration queries (e.g. Valeba Raja -> Vaaliba Raja) ──
+  for (let i = 0; i < phoneticFallbackQueries.length; i++) {
+    const q = phoneticFallbackQueries[i];
+    const label = `P${i + 1}`;
+    const strats = [
+      ...(hintYear ? [{ ep: typeEp, params: buildSearchParams(typeEp, q, hintYear, label) }] : []),
+      { ep: typeEp, params: { query: q, _algo: label } },
+      { ep: 'multi', params: { query: q, _algo: label } },
+    ];
+    for (const { ep, params } of strats) {
+      const result = await runStrategy(ep, params, false, { allowUndated: true });
+      if (result) {
+        log(`[TMDB] Phonetic ${label} matched: "${q}" → ${result.title} (${result.confidence}pts)`);
+        return finishSearch(result);
+      }
+    }
+  }
+
+  // ── Phase 3: Exact long multi-word OTT/re-release year drift fallback (e.g. 2022 OTT vs 2015 film) ──
+  const cleanTokensList = cleanTitle.trim().split(/\s+/).filter(Boolean);
+  const cleanWordCount = cleanTokensList.length;
+  const cleanCompactLen = normalizeMatchTitle(cleanTitle).replace(/\s+/g, '').length;
+  if (!imdbId && !tmdbIdHint && !options.messageYear && cleanWordCount >= 2 && cleanCompactLen >= 12) {
+    const yearDriftQueries = [candidates[0], candidates[1], ...phoneticFallbackQueries.slice(0, 2)]
+      .filter((v, idx, arr) => v && v.trim().split(/\s+/).length >= 2 && arr.indexOf(v) === idx);
+    for (const q of yearDriftQueries) {
+      const result = await runStrategy(typeEp, { query: q, _algo: 'Y1' }, true, { allowUndated: true, wideYearDiff: 20 });
+      if (result) {
+        log(`[TMDB] Exact-title year-drift matched: "${q}" → ${result.title} (${result.year})`);
+        return finishSearch(result);
+      }
+    }
+  }
+
+  // ── Phase 4: Last-resort bilingual 2-word release alias split (e.g. "Robo Enthiran" 2010 -> "Enthiran" 2010) ──
+  if (!imdbId && !tmdbIdHint && hintYear && cleanWordCount === 2 && cleanTokensList[1].length >= 7) {
+    const res = await runStrategy(typeEp, buildSearchParams(typeEp, cleanTokensList[1], hintYear, 'B1'), true);
+    if (res && res.year && Math.abs(res.year - hintYear) === 0) {
+      log(`[TMDB] Bilingual alias matched: "${cleanTokensList[1]}" → ${res.title} (${res.year})`);
+      return finishSearch(res);
     }
   }
 
@@ -911,7 +1153,8 @@ async function searchOMDB(title, year, isSeries, omdbKey, options = {}) {
       const returnedTitle   = String(d.Title || '');
       const titleSimilarity = stringSimilarity(cleanTitle, returnedTitle);
       const exactTitle      = normalizeMatchTitle(cleanTitle) === normalizeMatchTitle(returnedTitle);
-      const titleMatches    = compactTitle.length <= 4 ? exactTitle : (exactTitle || titleSimilarity >= 0.86);
+      const phoneticMatch   = compactTitle.length >= 5 && toPhoneticKey(cleanTitle) === toPhoneticKey(returnedTitle);
+      const titleMatches    = compactTitle.length <= 4 ? exactTitle : (exactTitle || phoneticMatch || titleSimilarity >= 0.86);
       if (!titleMatches) return null;
 
       const yearText    = String(d.Year || '');
@@ -944,7 +1187,8 @@ async function searchOMDB(title, year, isSeries, omdbKey, options = {}) {
     }, 2, 1200); // longer backoff for OMDb
   }
 
-  const titleCandidates = [cleanTitle, title].filter((v, i, all) => v && all.indexOf(v) === i);
+  const titleCandidates = [cleanTitle, title, ...generatePhoneticQueryVariants(cleanTitle).slice(0, 2)]
+    .filter((v, i, all) => v && all.indexOf(v) === i);
   const usableYears = primaryYear
     ? [primaryYear, ...yearHints.filter(v => v !== primaryYear && Math.abs(v - primaryYear) <= 2)]
     : yearHints;
@@ -961,10 +1205,12 @@ async function searchOMDB(title, year, isSeries, omdbKey, options = {}) {
 
 module.exports = {
   buildTitleCandidates,
+  extractAlternateTitlesFromRaw,
   searchTMDB,
   searchOMDB,
   stringSimilarity,
   parseFileSizeToBytes,
   validateFileSizeVsQuality,
   normalizeMatchTitle,
+  toPhoneticKey,
 };
