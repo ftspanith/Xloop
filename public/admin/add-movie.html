@@ -6,112 +6,209 @@
   <title>Add Content - XLOOP Admin</title>
   <link rel="stylesheet" href="/css/style.css">
   <style>
-    /* ── Add Content page extras ───────────────────────────────── */
+    /* ── Unified Add Content UI ─────────────────────────────────────── */
+    .page-head-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 22px;
+    }
+    .page-head-sub {
+      font-size: 0.82rem; color: var(--text2); margin: -12px 0 0;
+    }
+    .add-card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.015));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      max-width: 900px;
+      animation: fadeInUp 0.42s cubic-bezier(0.2,0.8,0.2,1) both;
+      box-shadow: 0 12px 34px rgba(0,0,0,0.28);
+    }
+    .add-card.qp-card {
+      margin-bottom: 24px;
+      border-color: rgba(229,9,20,0.42);
+      background: radial-gradient(circle at top right, rgba(229,9,20,0.08), transparent 55%),
+                  linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015));
+    }
+    .section-header {
+      position: relative; display: inline-flex; align-items: center; gap: 9px;
+      font-size: 1.05rem; font-weight: 800; color: var(--text); margin: 0 0 12px;
+      padding-bottom: 6px;
+    }
+    .section-header::after {
+      content: ''; position: absolute; bottom: 0; left: 0;
+      width: 44px; height: 2.5px;
+      background: linear-gradient(90deg, var(--accent), transparent);
+      border-radius: 2px;
+      transition: width 0.3s ease;
+    }
+    .add-card:hover .section-header::after { width: 100%; }
+
+    /* ── Content Type Selector ──────────────────────────────────────── */
     .content-type-bar {
       display: flex; gap: 8px; align-items: center;
-      background: rgba(255,255,255,0.04);
+      background: rgba(255,255,255,0.03);
       border: 1px solid var(--border);
       border-radius: 12px; padding: 6px;
-      margin-bottom: 20px; flex-wrap: wrap;
+      margin-bottom: 18px; flex-wrap: wrap; max-width: 900px;
     }
     .ctype-btn {
-      flex: 1; min-width: 80px; padding: 8px 14px;
-      border-radius: 8px; border: 1px solid transparent;
-      font-size: 0.82rem; font-weight: 600; cursor: pointer;
+      flex: 1; min-width: 82px; padding: 9px 14px;
+      border-radius: 9px; border: 1px solid transparent;
+      font-size: 0.82rem; font-weight: 700; cursor: pointer;
       background: transparent; color: var(--text2);
-      transition: all 0.2s;
+      transition: all 0.2s cubic-bezier(0.2,0.8,0.2,1);
     }
     .ctype-btn.active {
-      background: var(--red); color: #fff;
-      border-color: var(--red);
-      box-shadow: 0 0 10px rgba(220,38,38,0.4);
+      background: var(--accent); color: #fff;
+      border-color: var(--accent);
+      box-shadow: 0 4px 14px rgba(229,9,20,0.38);
     }
     .ctype-btn:hover:not(.active) { background: rgba(255,255,255,0.07); color: var(--text); }
     .ctype-badge {
       display: inline-flex; align-items: center; gap: 5px;
-      padding: 4px 10px; border-radius: 20px; font-size: 0.74rem; font-weight: 700;
+      padding: 4px 11px; border-radius: 99px; font-size: 0.72rem; font-weight: 800;
       letter-spacing: 0.03em; text-transform: uppercase;
       animation: xloopBadgePop 0.25s cubic-bezier(0.34,1.56,0.64,1);
     }
-    .ctype-badge.movie  { background: rgba(220,38,38,0.18); color: #f87171; border: 1px solid rgba(220,38,38,0.3); }
-    .ctype-badge.series { background: rgba(59,130,246,0.18); color: #93c5fd; border: 1px solid rgba(59,130,246,0.3); }
-    .ctype-badge.anime  { background: rgba(167,139,250,0.18); color: #c4b5fd; border: 1px solid rgba(167,139,250,0.3); }
+    .ctype-badge.movie  { background: rgba(229,9,20,0.18); color: #fca5a5; border: 1px solid rgba(229,9,20,0.35); }
+    .ctype-badge.series { background: rgba(59,130,246,0.18); color: #93c5fd; border: 1px solid rgba(59,130,246,0.35); }
+    .ctype-badge.anime  { background: rgba(167,139,250,0.18); color: #c4b5fd; border: 1px solid rgba(167,139,250,0.35); }
     @keyframes xloopBadgePop {
-      0%   { transform: scale(0.7); opacity: 0; }
+      0%   { transform: scale(0.75); opacity: 0; }
       100% { transform: scale(1);   opacity: 1; }
     }
     .series-fields { display: none; }
-    .series-fields.visible { display: contents; }
+    .series-fields.visible { display: flex; }
 
-    /* ── Near-match suggestion panel ─────────────────────────── */
+    /* ── Near-match suggestion panel ────────────────────────────────── */
     .near-match-panel {
-      background: rgba(234,179,8,0.08); border: 1px solid rgba(234,179,8,0.3);
-      border-radius: 10px; padding: 12px 14px; margin-top: 8px;
+      background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.34);
+      border-radius: 11px; padding: 12px 14px; margin-top: 10px;
       font-size: 0.82rem; display: none; animation: xloopBadgePop 0.2s ease;
     }
     .near-match-panel.visible { display: block; }
-    .near-match-panel .nm-label { font-weight: 700; color: #fbbf24; margin-bottom: 8px; }
+    .near-match-panel .nm-label { font-weight: 700; color: #fbbf24; margin-bottom: 8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
     .nm-card {
       display: flex; align-items: center; gap: 10px; justify-content: space-between;
-      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 8px; padding: 7px 10px; margin-bottom: 6px;
+      background: rgba(0,0,0,0.34); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 9px; padding: 8px 11px; margin-bottom: 6px;
+      transition: border-color 0.2s;
     }
+    .nm-card:hover { border-color: rgba(59,130,246,0.4); }
     .nm-card:last-child { margin-bottom: 0; }
+    .nm-poster { width: 32px; height: 46px; border-radius: 5px; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.05); }
     .nm-info { flex: 1; min-width: 0; }
-    .nm-title { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .nm-meta  { font-size: 0.75rem; color: var(--text2); }
-    .nm-action { flex-shrink: 0; display: flex; gap: 6px; }
-    .btn-nm-use  { background: rgba(59,130,246,0.2); color: #93c5fd; border: 1px solid rgba(59,130,246,0.4); font-size: 0.75rem; padding: 4px 10px; border-radius: 6px; cursor: pointer; font-weight: 600; }
-    .btn-nm-skip { background: transparent; color: var(--text2); border: 1px solid rgba(255,255,255,0.1); font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+    .nm-title { font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .nm-meta  { font-size: 0.74rem; color: var(--text2); display:flex; gap:6px; flex-wrap:wrap; margin-top:2px; }
+    .nm-reason { color: #6ee7b7; font-weight: 700; }
+    .nm-action { flex-shrink: 0; display: flex; gap: 6px; align-items: center; }
+    .btn-nm-use  { background: rgba(59,130,246,0.22); color: #93c5fd; border: 1px solid rgba(59,130,246,0.45); font-size: 0.75rem; padding: 5px 11px; border-radius: 7px; cursor: pointer; font-weight: 700; }
+    .btn-nm-use:hover { background: rgba(59,130,246,0.35); color: #fff; }
+    .btn-nm-skip { background: transparent; color: var(--text2); border: 1px solid rgba(255,255,255,0.12); font-size: 0.75rem; padding: 5px 9px; border-radius: 7px; cursor: pointer; }
 
-    /* ── Download Links builder ─────────────────────────────────── */
-    .dl-builder { display: flex; flex-direction: column; gap: 10px; }
-    .dl-row {
-      display: grid; grid-template-columns: 100px 90px 1fr 110px auto;
-      gap: 8px; align-items: center;
-      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07);
-      border-radius: 10px; padding: 10px 12px;
-    }
-    @media (max-width:640px) {
-      .dl-row { grid-template-columns: 1fr 1fr; }
-      .dl-row .dl-url { grid-column: 1 / -1; }
-      .dl-row .dl-host { grid-column: 1 / -1; }
-    }
-    .dl-row input, .dl-row select { background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 7px; color: var(--text); padding: 7px 10px; font-size: 0.82rem; width: 100%; }
-    .dl-row .dl-host { background: rgba(0,0,0,0.2); border-radius: 7px; padding: 7px 10px; font-size: 0.75rem; color: var(--text2); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .btn-dl-remove { background: rgba(220,38,38,0.15); border: 1px solid rgba(220,38,38,0.3); color: #f87171; border-radius: 7px; padding: 6px 10px; cursor: pointer; font-size: 1rem; line-height: 1; }
-    .btn-dl-add { margin-top: 6px; background: rgba(255,255,255,0.05); border: 1px dashed rgba(255,255,255,0.15); color: var(--text2); border-radius: 10px; padding: 10px; width: 100%; cursor: pointer; font-size: 0.82rem; font-weight: 600; transition: all 0.2s; }
-    .btn-dl-add:hover { background: rgba(255,255,255,0.09); color: var(--text); }
-
-    /* ── Section header animation ──────────────────────────────── */
-    .section-header {
-      position: relative; display: inline-flex; align-items: center; gap: 8px;
-      font-size: 1.1rem; font-weight: 700; color: var(--text); margin-bottom: 15px;
-    }
-    .section-header::after {
-      content: ''; position: absolute; bottom: -4px; left: 0;
-      width: 100%; height: 2px;
-      background: linear-gradient(90deg, var(--red), transparent);
-      border-radius: 2px;
-    }
-    /* edit mode banner */
+    /* ── Edit / Merge banner & existing links box ───────────────────── */
     .edit-mode-banner {
-      display: none; align-items: center; gap: 10px;
-      background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.35);
-      border-radius: 10px; padding: 10px 14px; margin-bottom: 14px;
+      display: none; align-items: center; gap: 10px; max-width: 900px;
+      background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.38);
+      border-radius: 11px; padding: 11px 15px; margin-bottom: 14px;
       font-size: 0.84rem; color: #93c5fd; font-weight: 600;
     }
-    .edit-mode-banner.visible { display: flex; }
+    .edit-mode-banner.visible { display: flex; flex-wrap: wrap; }
+    .existing-links-box {
+      display: none; margin: 14px 0 4px; padding: 12px 14px;
+      border-radius: 10px; background: rgba(16,185,129,0.06); border: 1px solid rgba(16,185,129,0.24);
+    }
+    .existing-links-box.visible { display: block; }
+
+    /* ── Manual Quick-Clean Dropzone (Zero JSON) ────────────────────── */
+    .manual-clean-box {
+      background: rgba(59,130,246,0.06);
+      border: 1px dashed rgba(99,179,237,0.3);
+      border-radius: 12px;
+      padding: 13px 15px;
+      margin: 18px 0 14px;
+    }
+    .manual-clean-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+    }
+
+    /* ── Structured Download Links Builder (Zero JSON) ──────────────── */
+    .dl-builder { display: flex; flex-direction: column; gap: 10px; border: none; overflow: visible; }
+    .dl-row-card {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 11px;
+      padding: 10px 12px;
+      transition: border-color 0.2s;
+    }
+    .dl-row-card:focus-within { border-color: rgba(229,9,20,0.45); }
+    .dl-row-main {
+      display: grid; grid-template-columns: 98px 92px 1fr 104px auto auto;
+      gap: 8px; align-items: center;
+    }
+    .dl-row-meta {
+      display: none;
+      margin-top: 9px; padding-top: 9px;
+      border-top: 1px solid rgba(255,255,255,0.07);
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 8px;
+    }
+    .dl-row-meta.open { display: grid; }
+    @media (max-width:720px) {
+      .dl-row-main { grid-template-columns: 1fr 1fr; }
+      .dl-row-main .dl-url { grid-column: 1 / -1; }
+    }
+    .dl-row-card input, .dl-row-card select {
+      background: rgba(0,0,0,0.34); border: 1px solid rgba(255,255,255,0.11);
+      border-radius: 7px; color: var(--text); padding: 7px 10px; font-size: 0.8rem; width: 100%;
+    }
+    .dl-row-card input:focus, .dl-row-card select:focus {
+      outline: none; border-color: var(--accent);
+    }
+    .dl-host {
+      background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.22);
+      border-radius: 7px; padding: 7px 9px; font-size: 0.74rem; color: #93c5fd;
+      font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
+    }
+    .btn-dl-toggle {
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+      color: var(--text2); border-radius: 7px; padding: 7px 10px; cursor: pointer;
+      font-size: 0.74rem; font-weight: 600; white-space: nowrap;
+    }
+    .btn-dl-toggle:hover { color: #fff; background: rgba(255,255,255,0.12); }
+    .btn-dl-remove {
+      background: rgba(220,38,38,0.14); border: 1px solid rgba(220,38,38,0.3);
+      color: #f87171; border-radius: 7px; padding: 6px 10px; cursor: pointer; font-size: 0.95rem; line-height: 1.2;
+    }
+    .btn-dl-add {
+      margin-top: 8px; background: rgba(255,255,255,0.04); border: 1px dashed rgba(255,255,255,0.18);
+      color: var(--text2); border-radius: 10px; padding: 10px; width: 100%; cursor: pointer;
+      font-size: 0.82rem; font-weight: 700; transition: all 0.2s;
+    }
+    .btn-dl-add:hover { background: rgba(255,255,255,0.08); border-color: rgba(229,9,20,0.45); color: var(--text); }
+
+    .qp-result-cards {
+      display: flex; flex-direction: column; gap: 6px; margin-top: 8px;
+    }
+    .qp-res-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 11px; border-radius: 8px; font-size: 0.78rem;
+      background: rgba(16,185,129,0.09); border: 1px solid rgba(16,185,129,0.28);
+    }
+    .qp-res-row.dup { background: rgba(59,130,246,0.08); border-color: rgba(59,130,246,0.28); }
   </style>
 </head>
 <body>
   <div class="admin-layout">
     <aside class="admin-sidebar" id="adminSidebar">
-      <div class="admin-logo"><button class="sidebar-close-btn" onclick="closeMobileSidebar()" aria-label="Close menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div>
+      <div class="admin-logo">
+        XLOOP Admin
+        <button class="sidebar-close-btn" onclick="closeMobileSidebar()" aria-label="Close menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button>
+      </div>
       <nav class="admin-nav">
         <a href="/admin/dashboard.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Dashboard</span></a>
-        <a href="/admin/add-movie.html" class="active"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>+ Add Content</span></a>
-        <a href="/admin/add-series.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4V2m8 2V2M8 20v2m8-2v2M3 9h18"/></svg><span>+ Add Series</span></a>
+        <a href="/admin/add-movie.html" class="active"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 8v8M8 12h8"/></svg><span>+ Add Content</span></a>
         <a href="/admin/add-manual.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>Smart Add</span></a>
         <a href="/admin/cleaner.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.3L18 9.2l-4.1 1.9L12 15.4l-1.9-4.3L6 9.2l4.1-1.9z"/></svg><span>Filename Cleaner</span></a>
         <a href="/admin/bulk-import.html"><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><span>Bulk Import</span></a>
@@ -126,143 +223,181 @@
     <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeMobileSidebar()" aria-hidden="true"></div>
 
     <main class="admin-content">
-      <button class="mobile-menu-btn" onclick="openMobileSidebar()" aria-label="Open menu"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <div class="page-head-row">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <button class="mobile-menu-btn" onclick="openMobileSidebar()" aria-label="Open menu"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+          <div>
+            <h1 class="admin-page-title">Add Content</h1>
+            <p class="page-head-sub">Unified Movie, Series &amp; Anime uploader with automatic type detection, near-title DB matching, and structured download links</p>
+          </div>
+        </div>
+      </div>
 
-      <!-- ── QUICK PASTE SECTION ─────────────────────────────── -->
-      <div class="form-card" style="margin-bottom:20px; border:1px solid var(--accent);">
+      <!-- ── QUICK PASTE AUTO-IMPORT ────────────────────────────── -->
+      <div class="add-card qp-card">
         <h2 class="section-header">⚡ Quick Paste Auto-Import</h2>
-        <p style="font-size:0.85rem; color:var(--text2); margin-bottom:12px;">
-          Paste Telegram text (filename + URL). Auto-detects Movie / Series / Anime, fetches TMDB, and publishes instantly. Existing entries are <strong>updated</strong>, not duplicated.
+        <p style="font-size:0.84rem; color:var(--text2); margin-bottom:12px;">
+          Paste your complete Telegram release message (title, quality filenames &amp; all mirror links). Auto-detects Movie / Series / Anime, cleans titles &amp; formats, checks existing DB cards automatically, and updates existing entries without creating duplicates.
         </p>
-        <textarea id="quick-paste-text" rows="5" class="form-input" placeholder="Pushpa.2.The.Rule.2024.1080p.mkv&#10;https://gdflix.com/...&#10;&#10;— or series —&#10;Citadel.Honey.Bunny.S01E01.1080p.mkv&#10;https://gdflix.com/..."></textarea>
-        <div style="margin-top:12px; display:flex; align-items:center; gap:15px; flex-wrap:wrap;">
-          <button type="button" class="btn-primary" onclick="submitQuickPaste()">⚡ Auto Process &amp; Publish</button>
-          <span id="quick-paste-status" style="font-size:0.85rem; font-weight:600;"></span>
-          <div id="quick-paste-details" style="flex-basis:100%; width:100%; margin-top:10px; font-size:0.82rem; color:var(--text2); white-space:pre-wrap; overflow-wrap:anywhere;"></div>
+        <textarea id="quick-paste-text" rows="5" class="form-input" style="width:100%;" placeholder="Pushpa 2 The Rule (2024)&#10;Pushpa.2.The.Rule.2024.2160p.WEB-DL.mkv - [12.4 GB]&#10;https://gdflix.dev/...&#10;https://hubcloud.one/...&#10;&#10;— or Series / Anime —&#10;Citadel.Honey.Bunny.S01E01.1080p.WEB-DL.mkv - [1.4 GB]&#10;https://gdflix.dev/..."></textarea>
+        <div style="margin-top:12px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <button type="button" class="btn-primary" id="quickPastePublishBtn" onclick="submitQuickPaste()">⚡ Auto Process &amp; Publish</button>
+          <span id="quick-paste-status" style="font-size:0.84rem; font-weight:600;"></span>
+          <div id="quick-paste-details" style="flex-basis:100%; width:100%; margin-top:4px; font-size:0.8rem; color:var(--text2); white-space:pre-wrap; overflow-wrap:anywhere;"></div>
         </div>
       </div>
 
-      <!-- ── MANUAL ENTRY ─────────────────────────────────────── -->
-      <h2 class="section-header">✏️ Manual Entry</h2>
+      <!-- ── MANUAL ENTRY ───────────────────────────────────────── -->
+      <div class="add-card">
+        <h2 class="section-header">✏️ Manual Entry &amp; Cleaning</h2>
 
-      <!-- Content Type selector -->
-      <div class="content-type-bar" id="ctypeBar">
-        <span style="font-size:0.78rem;color:var(--text2);font-weight:700;padding:0 4px;white-space:nowrap;">Type:</span>
-        <button class="ctype-btn active" data-type="movie">🎬 Movie</button>
-        <button class="ctype-btn" data-type="series">📺 Series</button>
-        <button class="ctype-btn" data-type="anime">🌸 Anime</button>
-        <span style="margin-left:auto;font-size:0.75rem;color:var(--text2);">Auto-detected on TMDB fill</span>
-        <span id="detected-badge" style="display:none;"></span>
-      </div>
+        <!-- Content Type selector (Auto / Movie / Series / Anime) -->
+        <div class="content-type-bar" id="ctypeBar">
+          <span style="font-size:0.78rem;color:var(--text2);font-weight:700;padding:0 6px;white-space:nowrap;">Type:</span>
+          <button type="button" class="ctype-btn active" data-type="auto">⚡ Auto-Detect</button>
+          <button type="button" class="ctype-btn" data-type="movie">🎬 Movie</button>
+          <button type="button" class="ctype-btn" data-type="series">📺 Series</button>
+          <button type="button" class="ctype-btn" data-type="anime">🌸 Anime</button>
+          <span id="detected-badge" style="display:none;margin-left:auto;"></span>
+        </div>
 
-      <!-- Edit-mode banner (shown when merging into existing) -->
-      <div class="edit-mode-banner" id="editModeBanner">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg>
-        <span id="editModeBannerText">Editing existing entry</span>
-        <button type="button" onclick="clearEditMode()" style="margin-left:auto;background:transparent;border:none;color:#93c5fd;cursor:pointer;font-size:0.8rem;font-weight:700;">✕ Cancel Edit</button>
-      </div>
+        <!-- Edit / Merge-mode banner -->
+        <div class="edit-mode-banner" id="editModeBanner">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg>
+          <span id="editModeBannerText">Merging links into existing entry</span>
+          <a id="editModeWatchLink" href="#" target="_blank" style="color:#6ee7b7;font-size:0.78rem;text-decoration:underline;display:none;">View ↗</a>
+          <button type="button" onclick="clearEditMode()" style="margin-left:auto;background:transparent;border:none;color:#93c5fd;cursor:pointer;font-size:0.8rem;font-weight:700;">✕ Cancel Merge</button>
+        </div>
 
-      <form class="form-card" id="contentForm">
-        <input type="hidden" id="editingId" value="">
-        <div class="form-grid">
-          <!-- Title + TMDB button -->
-          <div class="form-group full">
-            <label class="form-label" for="title">Title</label>
-            <div style="display:flex; gap:10px;">
-              <input type="text" id="title" class="form-input" style="flex:1;" required placeholder="Movie or series title">
-              <button type="button" class="btn-primary" id="tmdbBtn" onclick="autoFillTmdb()" style="white-space:nowrap;padding:0 20px;">Auto Fill TMDB</button>
+        <form id="contentForm">
+          <input type="hidden" id="editingId" value="">
+          <input type="hidden" id="tmdbId" value="">
+          <input type="hidden" id="imdbId" value="">
+          <input type="hidden" id="originalLanguage" value="">
+          <input type="hidden" id="releaseDate" value="">
+
+          <div class="form-grid">
+            <!-- Title + Clean + TMDB Auto Fill -->
+            <div class="form-group full">
+              <label class="form-label" for="title">Title (type title OR paste a raw filename to auto-clean)</label>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <input type="text" id="title" class="form-input" style="flex:1;min-width:220px;" required placeholder="e.g. Dune Part 2 or Pushpa.2.The.Rule.2024.1080p.WEB-DL.mkv">
+                <button type="button" class="btn-sm" id="cleanTitleBtn" onclick="cleanManualTitleAndCheck()" style="padding:0 14px;height:40px;" title="Clean filename noise, extract year & type, and check DB">✦ Clean Title</button>
+                <button type="button" class="btn-primary" id="tmdbBtn" onclick="autoFillTmdb()" style="white-space:nowrap; padding:0 18px; height:40px;">Auto Fill TMDB</button>
+              </div>
+              <!-- Near-match DB suggestions -->
+              <div class="near-match-panel" id="nearMatchPanel">
+                <div class="nm-label">
+                  <span>⚡ Similar / Existing Card Found in Database</span>
+                  <button type="button" class="btn-nm-skip" onclick="dismissNearMatches()">Dismiss (Create Separate New Card)</button>
+                </div>
+                <div id="nearMatchList"></div>
+              </div>
             </div>
-            <!-- Near-match suggestions -->
-            <div class="near-match-panel" id="nearMatchPanel">
-              <div class="nm-label">🔍 Similar titles already in database:</div>
-              <div id="nearMatchList"></div>
-              <div style="margin-top:8px;font-size:0.76rem;color:var(--text2);">Select one to <strong>add links to it</strong>, or ignore to create new.</div>
+
+            <div class="form-group">
+              <label class="form-label" for="poster">Poster URL (Vertical)</label>
+              <input type="url" id="poster" class="form-input" placeholder="https://image.tmdb.org/...">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="backdrop">Backdrop URL (Horizontal)</label>
+              <input type="url" id="backdrop" class="form-input" placeholder="https://image.tmdb.org/...">
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="description">Description</label>
+              <textarea id="description" class="form-textarea"></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="genre">Genres (comma separated)</label>
+              <input type="text" id="genre" class="form-input" placeholder="Action, Drama, Sci-Fi">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="year">Year</label>
+              <input type="number" id="year" class="form-input" placeholder="2024" min="1900" max="2099">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="rating">Rating (0-10)</label>
+              <input type="number" step="0.1" id="rating" class="form-input" placeholder="8.5" min="0" max="10">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="quality">Default Quality</label>
+              <select id="quality" class="form-select">
+                <option value="8K">8K</option>
+                <option value="4K">4K</option>
+                <option value="1440p">1440p</option>
+                <option value="1080p" selected>1080p</option>
+                <option value="720p">720p</option>
+                <option value="480p">480p</option>
+                <option value="360p">360p</option>
+                <option value="SD">SD</option>
+                <option value="CAM">CAM</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="duration">Duration</label>
+              <input type="text" id="duration" class="form-input" placeholder="2h 15m">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="streamEmbed">Stream Embed URL (iframe src)</label>
+              <input type="url" id="streamEmbed" class="form-input" placeholder="https://vidsrc.me/...">
+            </div>
+
+            <!-- Series/Anime fields -->
+            <div class="form-group series-fields" id="seriesTotalSeasonsField">
+              <label class="form-label" for="totalSeasons">Total Seasons</label>
+              <input type="number" id="totalSeasons" class="form-input" placeholder="1" min="0">
+            </div>
+            <div class="form-group series-fields" id="seriesSeasonField">
+              <label class="form-label" for="seasonNumber">Default Season #</label>
+              <input type="number" id="seasonNumber" class="form-input" value="1" min="1">
+            </div>
+
+            <div class="form-group full" style="display:flex; gap:20px; align-items:center; margin-top:6px;">
+              <label class="form-toggle">
+                <div class="toggle" id="isFeatured"></div> Featured (Hero)
+              </label>
+              <label class="form-toggle">
+                <div class="toggle" id="isTrending"></div> Trending Slider
+              </label>
             </div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label" for="poster">Poster URL (Vertical)</label>
-            <input type="url" id="poster" class="form-input" placeholder="https://...">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="backdrop">Backdrop URL (Horizontal)</label>
-            <input type="url" id="backdrop" class="form-input" placeholder="https://...">
-          </div>
-          <div class="form-group full">
-            <label class="form-label" for="description">Description</label>
-            <textarea id="description" class="form-textarea"></textarea>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="genre">Genres (comma separated)</label>
-            <input type="text" id="genre" class="form-input" placeholder="Action, Drama, Sci-Fi">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="year">Year</label>
-            <input type="number" id="year" class="form-input" placeholder="2024">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="rating">Rating (0-10)</label>
-            <input type="number" step="0.1" id="rating" class="form-input" placeholder="8.5">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="quality">Quality</label>
-            <select id="quality" class="form-select">
-              <option value="8K">8K</option>
-              <option value="4K">4K</option>
-              <option value="1440p">1440p</option>
-              <option value="1080p" selected>1080p</option>
-              <option value="720p">720p</option>
-              <option value="480p">480p</option>
-              <option value="360p">360p</option>
-              <option value="SD">SD</option>
-              <option value="CAM">CAM</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="duration">Duration</label>
-            <input type="text" id="duration" class="form-input" placeholder="2h 15m">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="streamEmbed">Stream Embed URL (iframe src)</label>
-            <input type="url" id="streamEmbed" class="form-input" placeholder="https://vidsrc.me/...">
+          <!-- Existing card downloads preview when merging -->
+          <div class="existing-links-box" id="existingLinksBox">
+            <div style="font-size:0.78rem;font-weight:700;color:#6ee7b7;margin-bottom:6px;" id="existingLinksTitle">Existing Links Already Saved:</div>
+            <div id="existingLinksList" style="display:flex;flex-wrap:wrap;gap:6px;font-size:0.73rem;color:var(--text2);"></div>
           </div>
 
-          <!-- Series-only fields -->
-          <div class="form-group series-fields" id="seriesFields">
-            <label class="form-label" for="seriesStatus">Status</label>
-            <select id="seriesStatus" class="form-select">
-              <option value="Ongoing">Ongoing</option>
-              <option value="Completed">Completed</option>
-            </select>
-          </div>
-          <div class="form-group series-fields" id="seriesSeasonField">
-            <label class="form-label" for="seasonNumber">Season Number</label>
-            <input type="number" id="seasonNumber" class="form-input" value="1" min="1">
+          <!-- Manual Cleaner Helper (Paste raw release lines -> structured rows, Zero JSON) -->
+          <div class="manual-clean-box">
+            <div class="manual-clean-head">
+              <span style="font-size:0.8rem;font-weight:700;color:#93c5fd;">✦ Clean &amp; Extract Filenames / Links into Structured Rows (Optional)</span>
+              <span style="font-size:0.72rem;color:var(--text2);">No JSON — converts raw release lines straight into fields</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">
+              <textarea id="manualCleanerInput" rows="2" class="form-input" style="flex:1;min-width:240px;font-size:0.78rem;" placeholder="Paste filename + URL(s) here to auto-clean & fill rows below..."></textarea>
+              <button type="button" class="btn-sm" onclick="cleanManualBoxToRows()" style="height:40px;padding:0 14px;white-space:nowrap;">✦ Clean &amp; Add Rows</button>
+            </div>
           </div>
 
-          <div class="form-group full" style="display:flex; gap:20px; align-items:center; margin-top:10px;">
-            <label class="form-toggle">
-              <div class="toggle" id="isFeatured"></div> Featured (Hero)
-            </label>
-            <label class="form-toggle">
-              <div class="toggle" id="isTrending"></div> Trending Slider
-            </label>
+          <!-- Structured Download Links Builder (Zero JSON!) -->
+          <div style="margin:18px 0 10px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <h3 style="margin:0; font-size:0.98rem; display:flex; align-items:center; gap:8px;">
+              Download Links
+              <span style="font-size:0.72rem; font-weight:600; color:#6ee7b7; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.25); border-radius:6px; padding:2px 8px;">Structured Fields · Auto-Cleaned Hosts</span>
+            </h3>
+            <button type="button" class="btn-sm" onclick="cleanAllManualRows()" title="Clean filenames, detect codec/audio/season, and normalize URLs in all rows">✦ Clean All Rows</button>
           </div>
-        </div>
+          <div class="dl-builder" id="dlBuilder"></div>
+          <button type="button" class="btn-dl-add" onclick="addDlRow()">+ Add Download Link Row</button>
 
-        <!-- ── Download Links builder ───────────────────────── -->
-        <h3 style="margin:24px 0 12px; font-size:1rem; display:flex; align-items:center; gap:8px;">
-          Download Links
-          <span style="font-size:0.72rem; font-weight:400; color:var(--text2); background:rgba(255,255,255,0.06); border-radius:6px; padding:2px 8px;">structured — no JSON needed</span>
-        </h3>
-        <div class="dl-builder" id="dlBuilder"></div>
-        <button type="button" class="btn-dl-add" onclick="addDlRow()">+ Add Download Link</button>
-
-        <div style="margin-top:24px; display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
-          <button type="submit" class="btn-primary" id="publishBtn">Publish Content</button>
-          <span id="form-status" style="font-size:0.84rem; font-weight:600;"></span>
-        </div>
-      </form>
+          <div style="margin-top:24px; display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
+            <button type="submit" class="btn-primary" id="publishBtn">Publish Content</button>
+            <button type="button" class="btn-sm" onclick="resetManualForm()" style="padding:10px 16px;">Reset Form</button>
+            <span id="form-status" style="font-size:0.84rem; font-weight:600;"></span>
+          </div>
+        </form>
+      </div>
     </main>
   </div>
 
@@ -272,92 +407,92 @@
   <script>
     checkAuth();
 
+    /* ══════════════════════════════════════════════════════════════
+       STATE
+    ══════════════════════════════════════════════════════════════ */
+    let isFeatured   = false;
+    let isTrending   = false;
+    let selectedMode = 'auto';   // 'auto' | 'movie' | 'series' | 'anime'
+    let detectedType = 'movie';  // resolved content type ('movie' | 'series' | 'anime')
+    let editingId    = null;     // existing card _id if in merge mode
+    let forceNew     = false;    // set true only if user explicitly dismisses near-match panel
+
     // Handle ?type= URL param (e.g. redirect from add-series.html)
     (function applyUrlType() {
       const p = new URLSearchParams(window.location.search);
       const t = p.get('type');
-      if (t === 'series' || t === 'anime') {
-        document.addEventListener('DOMContentLoaded', () => setContentType(t));
+      if (t === 'series' || t === 'anime' || t === 'movie') {
+        document.addEventListener('DOMContentLoaded', () => setTypeMode(t, false));
       }
     })();
 
     /* ══════════════════════════════════════════════════════════════
-       STATE
-    ══════════════════════════════════════════════════════════════ */
-    let isFeatured = false;
-    let isTrending = false;
-    let contentType = 'movie'; // 'movie' | 'series' | 'anime'
-    let editingId   = null;    // _id of existing doc we're merging into
-
-    /* ── host detection (mirror of server-side) ─────────────── */
-    function detectHost(url) {
-      const u = String(url || '').toLowerCase();
-      if (/gdflix|gdlink/.test(u))           return 'GDFlix';
-      if (/hubcloud|drivehub/.test(u))       return 'HubCloud';
-      if (/tmbcloud/.test(u))                return 'TMBCloud';
-      if (/filepress|fpgo/.test(u))          return 'FilePress';
-      if (/dtflix|dotflix/.test(u))          return 'DTFlix';
-      if (/drivenext/.test(u))               return 'DriveNext';
-      if (/appdrive/.test(u))                return 'AppDrive';
-      if (/filebee/.test(u))                 return 'FileBee';
-      if (/pixeldrain/.test(u))              return 'PixelDrain';
-      if (/buzzheavier/.test(u))             return 'BuzzHeavier';
-      if (/streamtape/.test(u))              return 'StreamTape';
-      if (/mixdrop/.test(u))                 return 'MixDrop';
-      if (/dood/.test(u))                    return 'DoodStream';
-      if (/1fichier/.test(u))                return '1Fichier';
-      if (/catbox/.test(u))                  return 'CatBox';
-      if (/gofile/.test(u))                  return 'GoFile';
-      if (/terabox/.test(u))                 return 'TeraBox';
-      if (/drive\.google/.test(u))           return 'Google Drive';
-      if (/gdtot|extralink|gplinks|softurl|arolinks|vplink|ouo|droplink/.test(u)) return 'Shortlink';
-      return 'Download';
-    }
-
-    /* ══════════════════════════════════════════════════════════════
-       CONTENT TYPE SELECTOR
+       CONTENT TYPE AUTO-DETECTION & SELECTOR
     ══════════════════════════════════════════════════════════════ */
     document.querySelectorAll('.ctype-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        setContentType(btn.dataset.type);
+        setTypeMode(btn.dataset.type, false);
       });
     });
 
-    function setContentType(type, autoDetected = false) {
-      contentType = type;
-      document.querySelectorAll('.ctype-btn').forEach(b => b.classList.toggle('active', b.dataset.type === type));
+    function getEffectiveType() {
+      return selectedMode === 'auto' ? detectedType : selectedMode;
+    }
 
-      const seriesVisible = type === 'series' || type === 'anime';
-      document.querySelectorAll('.series-fields').forEach(el => el.classList.toggle('visible', seriesVisible));
+    function setTypeMode(mode, wasAutoDetected = false, detectedActualType = null) {
+      selectedMode = mode;
+      if (mode !== 'auto') {
+        detectedType = mode;
+      } else if (detectedActualType) {
+        detectedType = detectedActualType;
+      }
 
-      const labels = { movie:'🎬 Movie', series:'📺 Series', anime:'🌸 Anime' };
+      document.querySelectorAll('.ctype-btn').forEach(b => b.classList.toggle('active', b.dataset.type === mode));
+
+      const activeType = getEffectiveType();
+      const showSeries = activeType === 'series' || activeType === 'anime';
+      document.querySelectorAll('.series-fields').forEach(el => el.classList.toggle('visible', showSeries));
+
+      const labels = { movie: '🎬 Movie', series: '📺 Series', anime: '🌸 Anime' };
       const badgeEl = document.getElementById('detected-badge');
-      if (autoDetected) {
+      if (mode === 'auto' || wasAutoDetected) {
         badgeEl.style.display = 'inline-flex';
-        badgeEl.className = `ctype-badge ${type}`;
-        badgeEl.textContent = `Auto-detected: ${labels[type]}`;
+        badgeEl.className = `ctype-badge ${activeType}`;
+        badgeEl.textContent = wasAutoDetected
+          ? `Auto-Detected: ${labels[activeType]}`
+          : `Detected: ${labels[activeType]}`;
       } else {
         badgeEl.style.display = 'none';
       }
 
       const publishBtn = document.getElementById('publishBtn');
-      const typeLabel = labels[type] || 'Content';
-      publishBtn.textContent = editingId ? `Update ${typeLabel}` : `Publish ${typeLabel}`;
+      publishBtn.textContent = editingId
+        ? `Update & Merge (${labels[activeType]})`
+        : `Publish ${labels[activeType]}`;
     }
 
     /* ══════════════════════════════════════════════════════════════
-       EDIT MODE
+       EDIT / MERGE MODE
     ══════════════════════════════════════════════════════════════ */
     function enterEditMode(movie) {
-      editingId = movie._id;
+      editingId = String(movie._id);
+      forceNew = false;
       document.getElementById('editingId').value = editingId;
+
       const banner = document.getElementById('editModeBanner');
       banner.classList.add('visible');
       document.getElementById('editModeBannerText').textContent =
-        `Merging new download links into: "${movie.title}" (${movie.year || '?'})`;
+        `Merging links into existing DB card: "${movie.title}" (${movie.year || '?'})`;
 
-      // Pre-fill form
-      if (movie.type) setContentType(movie.type);
+      const watchLink = document.getElementById('editModeWatchLink');
+      watchLink.href = `/watch?id=${encodeURIComponent(editingId)}`;
+      watchLink.style.display = 'inline';
+
+      if (movie.tmdbId) document.getElementById('tmdbId').value = movie.tmdbId;
+      if (movie.imdbId) document.getElementById('imdbId').value = movie.imdbId;
+      if (movie.originalLanguage) document.getElementById('originalLanguage').value = movie.originalLanguage;
+      if (movie.releaseDate) document.getElementById('releaseDate').value = movie.releaseDate;
+
       if (movie.title)       document.getElementById('title').value = movie.title;
       if (movie.year)        document.getElementById('year').value  = movie.year;
       if (movie.poster)      document.getElementById('poster').value = movie.poster;
@@ -366,85 +501,159 @@
       if (movie.genre)       document.getElementById('genre').value = Array.isArray(movie.genre) ? movie.genre.join(', ') : movie.genre;
       if (movie.rating)      document.getElementById('rating').value = movie.rating;
       if (movie.duration)    document.getElementById('duration').value = movie.duration;
+      if (movie.totalSeasons) document.getElementById('totalSeasons').value = movie.totalSeasons;
 
-      setContentType(movie.type || 'movie');
-      document.getElementById('publishBtn').textContent = 'Update & Merge Links';
+      setTypeMode(movie.type || 'movie', false);
+
+      // Show existing download summary so admin doesn't re-add duplicates
+      const box = document.getElementById('existingLinksBox');
+      const list = document.getElementById('existingLinksList');
+      const dls = Array.isArray(movie.downloads) ? movie.downloads : [];
+      if (dls.length) {
+        box.classList.add('visible');
+        document.getElementById('existingLinksTitle').textContent =
+          `Existing DB Card Has ${dls.length} Variant(s) — Only New Links Below Will Be Merged:`;
+        list.innerHTML = dls.slice(0, 18).map(d => {
+          const ep = d.season != null ? `S${String(d.season).padStart(2,'0')}${d.episode != null ? 'E'+String(d.episode).padStart(2,'0') : ''} ` : '';
+          const hosts = (d.links || []).map(l => l.host || XloopFormats.detectHost(l.url)).join('/');
+          return `<span style="padding:3px 8px;border-radius:6px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);">${escHtml(ep + (d.quality || 'HD') + (d.size ? ' · ' + d.size : '') + (hosts ? ' [' + hosts + ']' : ''))}</span>`;
+        }).join('') + (dls.length > 18 ? `<span>+${dls.length - 18} more</span>` : '');
+      } else {
+        box.classList.remove('visible');
+      }
     }
 
     function clearEditMode() {
       editingId = null;
       document.getElementById('editingId').value = '';
       document.getElementById('editModeBanner').classList.remove('visible');
+      document.getElementById('editModeWatchLink').style.display = 'none';
+      document.getElementById('existingLinksBox').classList.remove('visible');
+      setTypeMode(selectedMode, false);
+    }
+
+    function resetManualForm() {
+      editingId = null;
+      forceNew = false;
+      document.getElementById('editingId').value = '';
+      document.getElementById('tmdbId').value = '';
+      document.getElementById('imdbId').value = '';
+      document.getElementById('originalLanguage').value = '';
+      document.getElementById('releaseDate').value = '';
       document.getElementById('contentForm').reset();
+      document.getElementById('editModeBanner').classList.remove('visible');
+      document.getElementById('editModeWatchLink').style.display = 'none';
+      document.getElementById('existingLinksBox').classList.remove('visible');
+      document.getElementById('nearMatchPanel').classList.remove('visible');
+      document.getElementById('form-status').textContent = '';
       clearDlRows();
-      setContentType('movie');
+      addDlRow();
       isFeatured = false; isTrending = false;
       document.getElementById('isFeatured').classList.remove('on');
       document.getElementById('isTrending').classList.remove('on');
-      document.getElementById('nearMatchPanel').classList.remove('visible');
+      setTypeMode('auto', false, 'movie');
     }
 
     /* ══════════════════════════════════════════════════════════════
-       NEAR-TITLE MATCH
+       MANUAL NEAR-TITLE + URL DB DETECTION & TITLE CLEANING
     ══════════════════════════════════════════════════════════════ */
-    function normTitle(s) {
-      return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    }
-    function levenshtein(a, b) {
-      const m = a.length, n = b.length;
-      const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
-      for (let j = 0; j <= n; j++) dp[0][j] = j;
-      for (let i = 1; i <= m; i++)
-        for (let j = 1; j <= n; j++)
-          dp[i][j] = a[i-1] === b[j-1]
-            ? dp[i-1][j-1]
-            : 1 + Math.min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]);
-      return dp[m][n];
-    }
-    function isSimilar(a, b) {
-      const na = normTitle(a), nb = normTitle(b);
-      if (!na || !nb) return false;
-      if (na === nb) return true;
-      if (na.includes(nb) || nb.includes(na)) return true;
-      const maxLen = Math.max(na.length, nb.length);
-      return maxLen > 0 && levenshtein(na, nb) / maxLen < 0.3;
-    }
-
     let nearMatchTimer = null;
-    document.getElementById('title').addEventListener('input', () => {
+    const scheduleNearMatch = () => {
       clearTimeout(nearMatchTimer);
-      nearMatchTimer = setTimeout(doNearMatch, 600);
+      nearMatchTimer = setTimeout(() => doNearMatch(), 420);
+    };
+
+    document.getElementById('title').addEventListener('input', () => {
+      forceNew = false;
+      scheduleNearMatch();
     });
+    document.getElementById('year').addEventListener('change', scheduleNearMatch);
+
+    async function cleanManualTitleAndCheck() {
+      const titleInput = document.getElementById('title');
+      const raw = titleInput.value.trim();
+      if (!raw) return showToast('Enter a title or raw filename first', true);
+
+      try {
+        const res = await XloopCleaner.checkNearMatches({
+          title: raw,
+          year: document.getElementById('year').value.trim() || null,
+          type: selectedMode === 'auto' ? 'all' : selectedMode,
+          urls: collectAllUrls(),
+          tmdbId: document.getElementById('tmdbId').value.trim(),
+        });
+
+        if (res.cleaned?.title) {
+          titleInput.value = res.cleaned.title;
+        }
+        if (res.cleaned?.year && !document.getElementById('year').value.trim()) {
+          document.getElementById('year').value = res.cleaned.year;
+        }
+        if (res.cleaned?.detectedType && selectedMode === 'auto') {
+          setTypeMode('auto', true, res.cleaned.detectedType);
+        }
+        if (res.cleaned?.season && !document.getElementById('seasonNumber').value) {
+          document.getElementById('seasonNumber').value = res.cleaned.season;
+        }
+        renderNearMatches(res.candidates || [], res.bestMatchId);
+        showToast(res.candidates?.length
+          ? `Cleaned title & found ${res.candidates.length} matching DB card(s)!`
+          : `Cleaned title: "${res.cleaned?.title || raw}"`);
+      } catch (err) {
+        showToast('Clean check failed: ' + err.message, true);
+      }
+    }
 
     async function doNearMatch() {
-      if (editingId) return; // already in edit mode
-      const q = document.getElementById('title').value.trim();
-      if (q.length < 3) {
+      if (editingId) return;
+      const title = document.getElementById('title').value.trim();
+      const urls = collectAllUrls();
+      if (title.length < 2 && !urls.length) {
         document.getElementById('nearMatchPanel').classList.remove('visible');
         return;
       }
-      try {
-        const data = await apiFetch(`/api/movies?search=${encodeURIComponent(q)}&limit=6&type=all`);
-        const movies = data.movies || data.results || (Array.isArray(data) ? data : []);
-        const matches = movies.filter(m => isSimilar(m.title, q));
-        renderNearMatches(matches);
-      } catch (_) {}
+      const res = await XloopCleaner.checkNearMatches({
+        title,
+        year: document.getElementById('year').value.trim() || null,
+        type: selectedMode === 'auto' ? 'all' : selectedMode,
+        urls,
+        tmdbId: document.getElementById('tmdbId').value.trim(),
+        imdbId: document.getElementById('imdbId').value.trim(),
+      });
+      if (res.cleaned?.detectedType && selectedMode === 'auto' && !document.getElementById('tmdbId').value) {
+        setTypeMode('auto', false, res.cleaned.detectedType);
+      }
+      renderNearMatches(res.candidates || [], res.bestMatchId);
     }
 
-    function renderNearMatches(matches) {
+    function dismissNearMatches() {
+      forceNew = true;
+      document.getElementById('nearMatchPanel').classList.remove('visible');
+      showToast('Dismissed — submitting will create a separate new card');
+    }
+
+    function renderNearMatches(matches, bestMatchId = null) {
       const panel = document.getElementById('nearMatchPanel');
       const list  = document.getElementById('nearMatchList');
-      if (!matches.length) { panel.classList.remove('visible'); return; }
+      if (!matches || !matches.length) {
+        panel.classList.remove('visible');
+        return;
+      }
       panel.classList.add('visible');
       list.innerHTML = matches.slice(0, 4).map(m => `
-        <div class="nm-card">
+        <div class="nm-card" style="${String(m._id) === String(bestMatchId) ? 'border-color:rgba(16,185,129,0.5);' : ''}">
+          ${m.poster ? `<img class="nm-poster" src="${escHtml(m.poster)}" alt="">` : ''}
           <div class="nm-info">
-            <div class="nm-title">${escHtml(m.title)}</div>
-            <div class="nm-meta">${[m.year, m.type, (m.downloads||[]).length + ' link(s)'].filter(Boolean).join(' · ')}</div>
+            <div class="nm-title">${escHtml(m.title)} ${m.year ? `(${escHtml(m.year)})` : ''}</div>
+            <div class="nm-meta">
+              <span>${escHtml((m.type || 'movie').toUpperCase())}</span>
+              <span>· ${m.linkCount || 0} link(s)</span>
+              <span class="nm-reason">· ${escHtml(m.reason || 'Match')}</span>
+            </div>
           </div>
           <div class="nm-action">
-            <button class="btn-nm-use" onclick="useExisting('${m._id}')">Use this</button>
-            <button class="btn-nm-skip" onclick="document.getElementById('nearMatchPanel').classList.remove('visible')">Ignore</button>
+            <button type="button" class="btn-nm-use" onclick="useExisting('${escHtml(m._id)}')">Merge Links</button>
+            <a href="/watch?id=${encodeURIComponent(m._id)}" target="_blank" class="btn-nm-skip" style="text-decoration:none;">View ↗</a>
           </div>
         </div>
       `).join('');
@@ -452,101 +661,318 @@
 
     async function useExisting(id) {
       try {
-        const movie = await apiFetch(`/api/movies/${id}`);
+        const movie = await apiFetch(`/api/movies/${encodeURIComponent(id)}`);
         enterEditMode(movie);
         document.getElementById('nearMatchPanel').classList.remove('visible');
-        showToast(`Loaded "${movie.title}" — add your download links below`);
-      } catch (err) { showToast('Could not load: ' + err.message, true); }
+        showToast(`Loaded "${movie.title}" — add your new download links below`);
+      } catch (err) {
+        showToast('Could not load card: ' + err.message, true);
+      }
     }
 
     function escHtml(s) {
-      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      return String(s ?? '')
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+        .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     }
 
     /* ══════════════════════════════════════════════════════════════
-       DOWNLOAD LINK BUILDER
+       STRUCTURED DOWNLOAD LINK BUILDER (ZERO JSON)
     ══════════════════════════════════════════════════════════════ */
-    function addDlRow(prefill = {}) {
+    function addDlRow(prefill = {}, insertAtTop = false) {
       const builder = document.getElementById('dlBuilder');
-      const row = document.createElement('div');
-      row.className = 'dl-row';
-      row.innerHTML = `
-        <select class="dl-quality">
-          ${['8K','4K','1440p','1080p','720p','480p','360p','SD','CAM'].map(q =>
-            `<option${q === (prefill.quality||'1080p') ? ' selected' : ''}>${q}</option>`
-          ).join('')}
-        </select>
-        <input class="dl-size" type="text" placeholder="1.5 GB" value="${escHtml(prefill.size||'')}">
-        <input class="dl-url" type="url" placeholder="https://..." value="${escHtml(prefill.url||'')}">
-        <div class="dl-host">${escHtml(prefill.host || (prefill.url ? detectHost(prefill.url) : 'Host'))}</div>
-        <button type="button" class="btn-dl-remove" title="Remove" onclick="this.closest('.dl-row').remove()">✕</button>
+      const card = document.createElement('div');
+      card.className = 'dl-row-card';
+      const normUrl = prefill.url ? XloopFormats.normalizeUrl(prefill.url) : '';
+      const detectedHost = prefill.host || (normUrl ? XloopFormats.detectHost(normUrl) : 'Host');
+      const hasExtraMeta = Boolean(prefill.filename || prefill.codec || prefill.hdr || prefill.audio || prefill.source || prefill.language || prefill.season != null || prefill.episode != null);
+
+      card.innerHTML = `
+        <div class="dl-row-main">
+          <select class="dl-quality" title="Quality">
+            ${['8K','4K','1440p','1080p','720p','480p','360p','SD','CAM','HD'].map(q =>
+              `<option value="${q}"${q === (prefill.quality || '1080p') ? ' selected' : ''}>${q}</option>`
+            ).join('')}
+          </select>
+          <input class="dl-size" type="text" placeholder="1.5 GB" value="${escHtml(prefill.size || '')}" title="File Size">
+          <input class="dl-url" type="url" placeholder="https://gdflix.dev/file/..." value="${escHtml(normUrl)}" title="Download URL">
+          <div class="dl-host" title="Detected Host">${escHtml(detectedHost)}</div>
+          <button type="button" class="btn-dl-toggle" title="Toggle Technical Metadata" onclick="toggleDlMeta(this)">Specs ▾</button>
+          <button type="button" class="btn-dl-remove" title="Remove Row" onclick="this.closest('.dl-row-card').remove()">✕</button>
+        </div>
+        <div class="dl-row-meta ${hasExtraMeta ? 'open' : ''}">
+          <input class="dl-filename" type="text" placeholder="Cleaned Filename.mkv" value="${escHtml(prefill.filename || '')}" style="grid-column:span 2;" title="Release Filename">
+          <input class="dl-lang" type="text" placeholder="Languages (e.g. Telugu, Hindi)" value="${escHtml(prefill.language || '')}" title="Language">
+          <input class="dl-codec" type="text" placeholder="Codec (HEVC / AVC)" value="${escHtml(prefill.codec || '')}" title="Video Codec">
+          <input class="dl-hdr" type="text" placeholder="HDR (HDR10+ / DV)" value="${escHtml(prefill.hdr || '')}" title="HDR Format">
+          <input class="dl-audio" type="text" placeholder="Audio (DDP 5.1)" value="${escHtml(prefill.audio || '')}" title="Audio Spec">
+          <input class="dl-source" type="text" placeholder="Source (WEB-DL)" value="${escHtml(prefill.source || '')}" title="Source">
+          <input class="dl-season" type="number" placeholder="Season #" min="0" value="${prefill.season != null ? escHtml(prefill.season) : ''}" title="Season Number">
+          <input class="dl-episode" type="number" placeholder="Episode #" min="0" value="${prefill.episode != null ? escHtml(prefill.episode) : ''}" title="Episode Number">
+        </div>
       `;
-      // Live-update host as URL changes
-      const urlInput  = row.querySelector('.dl-url');
-      const hostLabel = row.querySelector('.dl-host');
-      urlInput.addEventListener('input', () => { hostLabel.textContent = detectHost(urlInput.value); });
-      builder.appendChild(row);
+
+      const urlInput = card.querySelector('.dl-url');
+      const hostLabel = card.querySelector('.dl-host');
+      const fnInput = card.querySelector('.dl-filename');
+
+      urlInput.addEventListener('input', () => {
+        hostLabel.textContent = urlInput.value.trim() ? XloopFormats.detectHost(urlInput.value) : 'Host';
+        scheduleNearMatch();
+      });
+      urlInput.addEventListener('blur', () => {
+        if (urlInput.value.trim()) {
+          urlInput.value = XloopFormats.normalizeUrl(urlInput.value);
+          hostLabel.textContent = XloopFormats.detectHost(urlInput.value);
+        }
+      });
+      fnInput.addEventListener('blur', () => {
+        if (fnInput.value.trim()) autoExtractSpecsForRow(card);
+      });
+
+      if (insertAtTop && builder.firstChild) builder.insertBefore(card, builder.firstChild);
+      else builder.appendChild(card);
+      return card;
+    }
+
+    function toggleDlMeta(btn) {
+      const meta = btn.closest('.dl-row-card')?.querySelector('.dl-row-meta');
+      if (meta) meta.classList.toggle('open');
     }
 
     function clearDlRows() {
       document.getElementById('dlBuilder').innerHTML = '';
     }
 
-    function collectDownloads() {
-      const rows = document.querySelectorAll('#dlBuilder .dl-row');
-      const groups = {};
-      rows.forEach(row => {
-        const quality = row.querySelector('.dl-quality').value;
-        const size    = row.querySelector('.dl-size').value.trim();
-        const url     = row.querySelector('.dl-url').value.trim();
-        const host    = row.querySelector('.dl-host').textContent.trim();
-        if (!url) return;
-        if (!groups[quality]) groups[quality] = { quality, size, links: [] };
-        if (size && !groups[quality].size) groups[quality].size = size;
-        groups[quality].links.push({ host, url, isFast: ['GDFlix','HubCloud','TMBCloud','DriveNext'].includes(host) });
-      });
-      return Object.values(groups);
+    function collectAllUrls() {
+      return [...document.querySelectorAll('#dlBuilder .dl-url')]
+        .map(el => XloopFormats.normalizeUrl(el.value))
+        .filter(Boolean);
     }
 
-    // Pre-fill from cleaner handoff
-    function applyCleanerToForm(data) {
+    function autoExtractSpecsForRow(card) {
+      const fn = card.querySelector('.dl-filename').value.trim();
+      if (!fn) return;
+      const q = XloopFormats.normQuality(fn);
+      if (q && q !== 'HD' && card.querySelector(`.dl-quality option[value="${q}"]`)) {
+        card.querySelector('.dl-quality').value = q;
+      }
+      const sizeEl = card.querySelector('.dl-size');
+      if (!sizeEl.value.trim()) {
+        const sm = fn.match(/(\d[\d,.]*\s*(?:TB|GB|MB))/i);
+        if (sm) sizeEl.value = sm[1].trim();
+      }
+      const codec = XloopFormats.normCodec(fn);
+      if (codec && codec !== 'Other' && !card.querySelector('.dl-codec').value.trim()) {
+        card.querySelector('.dl-codec').value = codec === 'H.264' ? 'AVC' : codec;
+      }
+      const hdr = XloopFormats.normHDR(fn);
+      if (hdr && !card.querySelector('.dl-hdr').value.trim()) card.querySelector('.dl-hdr').value = hdr;
+      const audio = XloopFormats.normAudio(fn);
+      if (audio && !card.querySelector('.dl-audio').value.trim()) card.querySelector('.dl-audio').value = audio;
+      const source = XloopFormats.normSource(fn);
+      if (source && !card.querySelector('.dl-source').value.trim()) card.querySelector('.dl-source').value = source;
+      const se = fn.match(/\bS(\d{1,2})(?:E(\d{1,3}))?\b/i);
+      if (se) {
+        if (!card.querySelector('.dl-season').value) card.querySelector('.dl-season').value = parseInt(se[1], 10);
+        if (se[2] && !card.querySelector('.dl-episode').value) card.querySelector('.dl-episode').value = parseInt(se[2], 10);
+        if (selectedMode === 'auto') setTypeMode('auto', true, 'series');
+      }
+    }
+
+    async function cleanManualBoxToRows() {
+      const ta = document.getElementById('manualCleanerInput');
+      const raw = ta.value.trim();
+      if (!raw) return showToast('Paste release filename(s) + link(s) in the clean box first', true);
+      try {
+        const data = await XloopCleaner.callCleanerApi({ rawText: raw });
+        applyCleanerToForm(data, { appendRows: true, rawText: raw });
+        ta.value = '';
+        await doNearMatch();
+        showToast(`Cleaned & added ${(data.json || []).length} structured row(s)!`);
+      } catch (err) {
+        showToast('Cleaner failed: ' + err.message, true);
+      }
+    }
+
+    async function cleanAllManualRows() {
+      const cards = [...document.querySelectorAll('#dlBuilder .dl-row-card')];
+      const structuredEntries = [];
+      let cleanedUrlCount = 0;
+
+      cards.forEach(card => {
+        const urlEl = card.querySelector('.dl-url');
+        const hostEl = card.querySelector('.dl-host');
+        if (urlEl.value.trim()) {
+          urlEl.value = XloopFormats.normalizeUrl(urlEl.value);
+          hostEl.textContent = XloopFormats.detectHost(urlEl.value);
+          cleanedUrlCount++;
+        }
+        autoExtractSpecsForRow(card);
+        const fn = card.querySelector('.dl-filename').value.trim();
+        if (fn) {
+          structuredEntries.push({
+            filename: fn,
+            size: card.querySelector('.dl-size').value.trim(),
+            urls: urlEl.value.trim() ? [urlEl.value.trim()] : [],
+          });
+        }
+      });
+
+      if (structuredEntries.length) {
+        try {
+          const data = await XloopCleaner.callCleanerApi({ entries: structuredEntries });
+          const fns = data.cleanedFilenames || [];
+          const items = data.json || [];
+          let idx = 0;
+          cards.forEach(card => {
+            const fnEl = card.querySelector('.dl-filename');
+            if (!fnEl.value.trim()) return;
+            if (fns[idx]) fnEl.value = fns[idx];
+            const item = items[idx] || {};
+            if (item.quality && card.querySelector(`.dl-quality option[value="${item.quality}"]`)) card.querySelector('.dl-quality').value = item.quality;
+            if (item.size) card.querySelector('.dl-size').value = item.size;
+            if (item.language) card.querySelector('.dl-lang').value = item.language;
+            if (item.codec) card.querySelector('.dl-codec').value = item.codec;
+            if (item.hdr) card.querySelector('.dl-hdr').value = item.hdr;
+            if (item.audio) card.querySelector('.dl-audio').value = item.audio;
+            if (item.source) card.querySelector('.dl-source').value = item.source;
+            idx++;
+          });
+        } catch (_) {}
+      }
+
+      if (document.getElementById('title').value.trim()) await cleanManualTitleAndCheck();
+      else showToast(`Normalized ${cleanedUrlCount} link(s) & cleaned row metadata!`);
+    }
+
+    function collectDownloads() {
+      const cards = document.querySelectorAll('#dlBuilder .dl-row-card');
+      const slotMap = new Map();
+
+      cards.forEach(card => {
+        const quality  = card.querySelector('.dl-quality').value;
+        const size     = card.querySelector('.dl-size').value.trim();
+        const url      = XloopFormats.normalizeUrl(card.querySelector('.dl-url').value.trim());
+        const filename = card.querySelector('.dl-filename').value.trim();
+        const language = card.querySelector('.dl-lang').value.trim();
+        const codec    = card.querySelector('.dl-codec').value.trim();
+        const hdr      = card.querySelector('.dl-hdr').value.trim();
+        const audio    = card.querySelector('.dl-audio').value.trim();
+        const source   = card.querySelector('.dl-source').value.trim();
+        const seasonRaw  = card.querySelector('.dl-season').value.trim();
+        const episodeRaw = card.querySelector('.dl-episode').value.trim();
+        const season   = seasonRaw !== '' ? parseInt(seasonRaw, 10) : null;
+        const episode  = episodeRaw !== '' ? parseInt(episodeRaw, 10) : null;
+
+        if (!url) return;
+        const host = XloopFormats.detectHost(url);
+        const linkObj = {
+          host,
+          url,
+          isFast: ['GDFlix', 'HubCloud', 'TMBCloud', 'FilePress', 'FileBee', 'DriveNext', 'AppDrive'].includes(host),
+        };
+
+        // Group mirrors into same download variant only if filename/specs match
+        const key = filename
+          ? `fn:${filename.toLowerCase()}`
+          : `${quality}|${size}|${codec}|${hdr}|${audio}|${language}|${season ?? ''}|${episode ?? ''}`;
+
+        if (!slotMap.has(key)) {
+          slotMap.set(key, {
+            quality,
+            size,
+            ...(filename ? { filename } : {}),
+            ...(language ? { language } : {}),
+            ...(codec ? { codec } : {}),
+            ...(hdr ? { hdr } : {}),
+            ...(audio ? { audio } : {}),
+            ...(source ? { source } : {}),
+            ...(season != null ? { season } : {}),
+            ...(episode != null ? { episode } : {}),
+            links: [linkObj],
+          });
+        } else {
+          const slot = slotMap.get(key);
+          if (!slot.links.some(l => l.url === url)) slot.links.push(linkObj);
+        }
+      });
+
+      return Array.from(slotMap.values());
+    }
+
+    // Apply cleaned data from Quick Paste / Handoff / Manual Clean box into structured fields (NO JSON!)
+    function applyCleanerToForm(data, { appendRows = false, rawText = '' } = {}) {
       if (!data) return;
       if (data.title && !document.getElementById('title').value.trim()) {
         document.getElementById('title').value = data.title;
-        doNearMatch();
       }
-      if (data.year && !document.getElementById('year').value.trim())
+      if (data.year && !document.getElementById('year').value.trim()) {
         document.getElementById('year').value = data.year;
-
-      // Auto-detect series from filename S01E01 pattern
-      const fns = Array.isArray(data.cleanedFilenames) ? data.cleanedFilenames : [];
-      if (fns.some(fn => /\bS\d{1,2}E\d{1,3}\b/i.test(fn))) {
-        setContentType('series', true);
-        const se = fns[0].match(/\bS(\d{1,2})E(\d{1,3})\b/i);
-        if (se) document.getElementById('seasonNumber').value = parseInt(se[1], 10);
       }
 
-      // Add dl rows from JSON
+      const fns = Array.isArray(data.cleanedFilenames) ? data.cleanedFilenames : [];
+      const detected = data.detectedType || XloopFormats.detectContentType(rawText, fns, data.contentType);
+      if (selectedMode === 'auto' || detected !== 'movie') {
+        setTypeMode(selectedMode === 'auto' ? 'auto' : detected, true, detected);
+      }
+
+      const seFirst = fns.map(fn => fn.match(/\bS(\d{1,2})(?:E(\d{1,3}))?\b/i)).find(Boolean);
+      if (seFirst) {
+        document.getElementById('seasonNumber').value = parseInt(seFirst[1], 10);
+      }
+
       const items = Array.isArray(data.json) ? data.json : [];
-      clearDlRows();
-      items.forEach(entry => {
-        const links = Array.isArray(entry.links) ? entry.links : [];
-        links.forEach(lnk => addDlRow({ quality: entry.quality, size: entry.size, url: lnk.url, host: lnk.host }));
-        if (!links.length) addDlRow({ quality: entry.quality, size: entry.size });
-      });
+      if (items.length) {
+        const order = ['8K', '4K', '1440p', '1080p', '720p', '480p', '360p', 'SD', 'CAM', 'HD'];
+        const bestQ = order.find(q => items.some(it => it.quality === q));
+        if (bestQ && document.querySelector(`#quality option[value="${bestQ}"]`)) {
+          document.getElementById('quality').value = bestQ;
+        }
+
+        const existingEmptyOnly = [...document.querySelectorAll('#dlBuilder .dl-row-card')]
+          .every(c => !c.querySelector('.dl-url').value.trim() && !c.querySelector('.dl-filename').value.trim());
+        if (!appendRows || existingEmptyOnly) clearDlRows();
+
+        items.forEach((entry, idx) => {
+          const fn = fns[idx] || '';
+          const se = fn.match(/\bS(\d{1,2})(?:E(\d{1,3}))?\b/i);
+          const links = Array.isArray(entry.links) ? entry.links : [];
+          const baseMeta = {
+            quality: entry.quality || '1080p',
+            size: entry.size || '',
+            filename: fn,
+            language: entry.language || '',
+            codec: entry.codec || '',
+            hdr: entry.hdr || '',
+            audio: entry.audio || '',
+            source: entry.source || '',
+            season: se ? parseInt(se[1], 10) : null,
+            episode: se && se[2] ? parseInt(se[2], 10) : null,
+          };
+          if (links.length) {
+            links.forEach(lnk => addDlRow({ ...baseMeta, url: lnk.url, host: lnk.host }));
+          } else {
+            addDlRow(baseMeta);
+          }
+        });
+      }
+
+      if (data.nearMatch?.candidates?.length && !editingId) {
+        renderNearMatches(data.nearMatch.candidates, data.nearMatch.bestMatchId);
+      }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      // Start with one empty row
       addDlRow();
       XloopCleaner.wireQuickPasteCleaner({
-        onApplyCleaned: applyCleanerToForm,
-        onApplyJson:    applyCleanerToForm,
+        onApplyCleaned: (data) => applyCleanerToForm(data, { appendRows: false }),
+        onSelectExisting: (candidate) => useExisting(candidate._id),
       });
     });
 
     /* ══════════════════════════════════════════════════════════════
-       TOGGLE LOGIC
+       TOGGLES
     ══════════════════════════════════════════════════════════════ */
     document.getElementById('isFeatured').addEventListener('click', function() {
       isFeatured = !isFeatured;
@@ -558,87 +984,100 @@
     });
 
     /* ══════════════════════════════════════════════════════════════
-       AUTO FILL TMDB
+       AUTO FILL TMDB (Auto-Detects Movie vs Series vs Anime!)
     ══════════════════════════════════════════════════════════════ */
     async function autoFillTmdb() {
-      const title = document.getElementById('title').value.trim();
-      const year  = document.getElementById('year').value.trim();
-      if (!title) { showToast('Enter a title first!', true); return; }
+      const rawTitle = document.getElementById('title').value.trim();
+      const year = document.getElementById('year').value.trim();
+      if (!rawTitle) { showToast('Enter a title first!', true); return; }
 
       const btn = document.getElementById('tmdbBtn');
       const oldText = btn.textContent;
-      btn.textContent = '⏳ Fetching...'; btn.disabled = true;
+      btn.textContent = '⏳ Detecting...';
+      btn.disabled = true;
 
       try {
-        // Try movie first, then TV
-        const [movieRes, tvRes] = await Promise.allSettled([
-          apiFetch('/api/import/fetch-meta', { method:'POST', body: JSON.stringify({ title, year, isSeries: false }) }),
-          apiFetch('/api/import/fetch-meta', { method:'POST', body: JSON.stringify({ title, year, isSeries: true  }) }),
-        ]);
+        const payload = {
+          title: rawTitle,
+          year: year || null,
+          autoDetect: selectedMode === 'auto',
+          isSeries: selectedMode === 'series' || selectedMode === 'anime',
+          season: (selectedMode === 'series' || selectedMode === 'anime')
+            ? (parseInt(document.getElementById('seasonNumber').value, 10) || null)
+            : null,
+          tmdbKey: localStorage.getItem('tmdb_key') || '',
+          omdbKey: localStorage.getItem('omdb_key') || '',
+        };
 
-        let data = null, detectedType = contentType;
-        const mv = movieRes.status === 'fulfilled' ? movieRes.value : null;
-        const tv = tvRes.status    === 'fulfilled' ? tvRes.value    : null;
-
-        if (mv && mv.title && tv && tv.title) {
-          // Pick the better match by title similarity
-          const normQ = normTitle(title);
-          const mvSim = levenshtein(normTitle(mv.title), normQ);
-          const tvSim = levenshtein(normTitle(tv.title), normQ);
-          if (tvSim < mvSim) { data = tv; detectedType = tv.isAnime ? 'anime' : 'series'; }
-          else               { data = mv; detectedType = 'movie'; }
-        } else if (tv && tv.title) { data = tv; detectedType = tv.isAnime ? 'anime' : 'series'; }
-        else if (mv && mv.title)   { data = mv; detectedType = 'movie'; }
+        const data = await apiFetch('/api/import/fetch-meta', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
 
         if (data && data.title) {
-          if (data.poster)      document.getElementById('poster').value      = data.poster;
-          if (data.backdrop)    document.getElementById('backdrop').value    = data.backdrop;
-          if (data.description) document.getElementById('description').value = data.description;
-          if (data.duration)    document.getElementById('duration').value    = data.duration;
-          if (data.genre?.length) document.getElementById('genre').value = data.genre.join(', ');
-          if (data.year)        document.getElementById('year').value        = data.year;
-          if (data.rating)      document.getElementById('rating').value      = data.rating;
-          setContentType(detectedType, true);
-          showToast(`TMDB data fetched! Detected as ${detectedType}.`);
+          document.getElementById('title').value = data.title;
+          if (data.tmdbId)           document.getElementById('tmdbId').value = data.tmdbId;
+          if (data.imdbId)           document.getElementById('imdbId').value = data.imdbId;
+          if (data.originalLanguage) document.getElementById('originalLanguage').value = data.originalLanguage;
+          if (data.releaseDate)      document.getElementById('releaseDate').value = data.releaseDate;
+          if (data.poster)           document.getElementById('poster').value = data.poster;
+          if (data.backdrop)         document.getElementById('backdrop').value = data.backdrop;
+          if (data.description)      document.getElementById('description').value = data.description;
+          if (data.duration)         document.getElementById('duration').value = data.duration;
+          if (data.genre?.length)    document.getElementById('genre').value = data.genre.join(', ');
+          if (data.year)             document.getElementById('year').value = data.year;
+          if (data.rating)           document.getElementById('rating').value = data.rating;
+          if (data.totalSeasons)     document.getElementById('totalSeasons').value = data.totalSeasons;
+
+          const resType = data.detectedType || (data.isAnime ? 'anime' : (data.type === 'series' ? 'series' : 'movie'));
+          setTypeMode(selectedMode === 'auto' ? 'auto' : resType, true, resType);
+          showToast(`TMDB matched "${data.title}" (${resType.toUpperCase()})!`);
+          await doNearMatch();
         } else {
           showToast('No TMDB match found', true);
         }
       } catch (err) {
         showToast('TMDB fetch failed: ' + err.message, true);
       } finally {
-        btn.textContent = oldText; btn.disabled = false;
+        btn.textContent = oldText;
+        btn.disabled = false;
       }
     }
 
     /* ══════════════════════════════════════════════════════════════
-       FORM SUBMIT — create or merge
+       FORM SUBMIT — CREATE OR MERGE (DUPLICATE SAFE)
     ══════════════════════════════════════════════════════════════ */
     document.getElementById('contentForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const statusEl = document.getElementById('form-status');
       const downloads = collectDownloads();
       const genres = document.getElementById('genre').value.split(',').map(s => s.trim()).filter(Boolean);
+      const activeType = getEffectiveType();
 
       const payload = {
-        title:       document.getElementById('title').value.trim(),
-        poster:      document.getElementById('poster').value.trim(),
-        backdrop:    document.getElementById('backdrop').value.trim(),
-        description: document.getElementById('description').value.trim(),
-        genre:       genres,
-        year:        parseInt(document.getElementById('year').value) || null,
-        rating:      parseFloat(document.getElementById('rating').value) || 0,
-        quality:     document.getElementById('quality').value,
-        duration:    document.getElementById('duration').value.trim(),
-        streamEmbed: document.getElementById('streamEmbed').value.trim(),
-        type:        contentType,
+        title:            document.getElementById('title').value.trim(),
+        tmdbId:           document.getElementById('tmdbId').value.trim(),
+        imdbId:           document.getElementById('imdbId').value.trim(),
+        originalLanguage: document.getElementById('originalLanguage').value.trim(),
+        releaseDate:      document.getElementById('releaseDate').value.trim(),
+        poster:           document.getElementById('poster').value.trim(),
+        backdrop:         document.getElementById('backdrop').value.trim(),
+        description:      document.getElementById('description').value.trim(),
+        genre:            genres,
+        year:             parseInt(document.getElementById('year').value, 10) || null,
+        rating:           parseFloat(document.getElementById('rating').value) || 0,
+        quality:          document.getElementById('quality').value,
+        duration:         document.getElementById('duration').value.trim(),
+        streamEmbed:      document.getElementById('streamEmbed').value.trim(),
+        type:             activeType,
         isFeatured,
         isTrending,
         downloads,
       };
-
-      if (contentType === 'series' || contentType === 'anime') {
-        payload.status = document.getElementById('seriesStatus').value;
+      if (activeType === 'series' || activeType === 'anime') {
+        payload.totalSeasons = parseInt(document.getElementById('totalSeasons').value, 10) || 0;
       }
+      if (forceNew) payload.forceNew = true;
 
       const publishBtn = document.getElementById('publishBtn');
       const oldLabel   = publishBtn.textContent;
@@ -647,50 +1086,72 @@
 
       try {
         if (editingId) {
-          // PATCH — merge downloads into existing
-          await apiFetch(`/api/movies/${editingId}/merge-links`, {
+          const res = await apiFetch(`/api/movies/${encodeURIComponent(editingId)}/merge-links`, {
             method: 'POST',
-            body: JSON.stringify({ downloads }),
+            body: JSON.stringify({ downloads, meta: payload }),
           });
-          showToast('Links merged into existing entry!');
-          clearEditMode();
+          showToast(`Merged ${res.addedLinks ?? downloads.length} new link(s) into "${res.movie?.title || payload.title}"!`);
+          resetManualForm();
         } else {
-          await apiFetch('/api/movies', { method: 'POST', body: JSON.stringify(payload) });
-          showToast('Content published successfully!');
-          e.target.reset();
+          const res = await apiFetch('/api/movies', { method: 'POST', body: JSON.stringify(payload) });
+          if (res.updated) {
+            showToast(`Updated existing card "${res.movie?.title || payload.title}" (+${res.addedLinks || 0} link(s)) — no duplicate!`);
+            statusEl.innerHTML = `✓ Merged into existing DB card: <a href="/watch?id=${encodeURIComponent(res.movie?._id || '')}" target="_blank" style="color:#6ee7b7;text-decoration:underline;">${escHtml(res.movie?.title || payload.title)} ↗</a>`;
+          } else {
+            showToast(`Published new ${activeType} "${res.title || payload.title}"!`);
+            statusEl.innerHTML = `✨ Published new card: <a href="/watch?id=${encodeURIComponent(res._id || '')}" target="_blank" style="color:#6ee7b7;text-decoration:underline;">${escHtml(res.title || payload.title)} ↗</a>`;
+          }
+          document.getElementById('contentForm').reset();
           clearDlRows(); addDlRow();
+          document.getElementById('tmdbId').value = '';
+          document.getElementById('imdbId').value = '';
+          document.getElementById('nearMatchPanel').classList.remove('visible');
           document.getElementById('isFeatured').classList.remove('on');
           document.getElementById('isTrending').classList.remove('on');
-          isFeatured = false; isTrending = false;
-          setContentType('movie');
+          isFeatured = false; isTrending = false; forceNew = false;
+          setTypeMode('auto', false, 'movie');
         }
       } catch (err) {
         showToast(err.message, true);
         statusEl.textContent = '⚠ ' + err.message;
         statusEl.style.color = 'var(--red)';
       } finally {
-        publishBtn.disabled = false; publishBtn.textContent = oldLabel;
+        publishBtn.disabled = false;
+        if (!editingId) publishBtn.textContent = oldLabel;
       }
     });
 
     /* ══════════════════════════════════════════════════════════════
-       QUICK PASTE
+       QUICK PASTE AUTO-IMPORT (TELEGRAM TOTAL LINKS -> DEDUP / UPDATE)
     ══════════════════════════════════════════════════════════════ */
     async function submitQuickPaste() {
       const text = document.getElementById('quick-paste-text').value.trim();
       const statusEl = document.getElementById('quick-paste-status');
       const detailsEl = document.getElementById('quick-paste-details');
-      if (!text) { statusEl.textContent = 'Paste some text first!'; statusEl.style.color = 'var(--red)'; return; }
+      if (!text) {
+        statusEl.textContent = 'Paste some text first!';
+        statusEl.style.color = 'var(--red)';
+        return;
+      }
 
-      const btn = document.querySelector('button[onclick="submitQuickPaste()"]');
+      const btn = document.getElementById('quickPastePublishBtn');
       btn.disabled = true;
-      if (detailsEl) detailsEl.textContent = '';
-      statusEl.textContent = '⏳ Processing...'; statusEl.style.color = 'var(--text2)';
+      if (detailsEl) detailsEl.innerHTML = '';
+      statusEl.textContent = '⏳ Checking DB, fetching TMDB, & publishing...';
+      statusEl.style.color = 'var(--text2)';
 
       try {
+        const previewEl = document.getElementById('quick-paste-cleaner-preview');
+        const matchedMovieId = editingId || previewEl?.dataset?.matchedMovieId || '';
+
         const data = await apiFetch('/api/import/bulk', {
           method: 'POST',
-          body: JSON.stringify({ messages: [{ text }] }),
+          body: JSON.stringify({
+            messages: [{ text }],
+            tmdbKey: localStorage.getItem('tmdb_key') || '',
+            omdbKey: localStorage.getItem('omdb_key') || '',
+            ...(matchedMovieId ? { targetMovieId: matchedMovieId } : {}),
+          }),
         });
 
         const added     = data.successCount  || 0;
@@ -700,30 +1161,58 @@
         const skipped   = data.skippedCount  || 0;
 
         if (data.errors?.length) {
-          statusEl.textContent = '⚠ ' + data.errors[0]; statusEl.style.color = 'var(--red)';
-        } else if (added > 0 || updated > 0) {
-          if (detailsEl && Array.isArray(data.detectedFiles)) {
-            detailsEl.textContent = data.detectedFiles.map((f, i) => {
-              const ep   = f.season != null ? `S${String(f.season).padStart(2,'0')}${f.episode != null ? 'E'+String(f.episode).padStart(2,'0') : ''}` : '';
-              const meta = [ep, f.quality, f.size, f.codec, f.hdr, f.language, f.audio, f.source].filter(Boolean).join(' · ');
-              return `${i+1}. ${f.filename || f.title} — ${meta}`;
-            }).join('\n');
+          statusEl.textContent = '⚠ ' + data.errors[0];
+          statusEl.style.color = 'var(--red)';
+        } else if (added > 0 || updated > 0 || duplicate > 0) {
+          if (added > 0 && updated === 0) {
+            statusEl.textContent = `✨ Created "${data.addedTitle || 'content'}" (${added} new)`;
+            statusEl.style.color = '#10b981';
+          } else if (updated > 0) {
+            statusEl.textContent = `✓ Updated existing DB card "${data.addedTitle || 'content'}" (no duplicate created!)`;
+            statusEl.style.color = '#10b981';
+          } else {
+            statusEl.textContent = '✓ All links already exist in DB card — no duplicate created.';
+            statusEl.style.color = '#60a5fa';
           }
-          statusEl.textContent = added > 0 ? `✓ Added "${data.addedTitle || 'content'}"` : '✓ Updated existing entry with new link!';
-          statusEl.style.color = '#10b981';
+
+          if (detailsEl) {
+            const cardsHtml = Array.isArray(data.matchedCards) && data.matchedCards.length
+              ? `<div class="qp-result-cards">${data.matchedCards.map(c => `
+                  <div class="qp-res-row ${c.action === 'duplicate' ? 'dup' : ''}">
+                    <span><strong>${escHtml(c.title)}</strong> ${c.year ? `(${escHtml(c.year)})` : ''} · ${escHtml((c.type || '').toUpperCase())} — <strong>${c.action === 'created' ? 'Created New' : c.action === 'updated' ? `Updated (+${c.addedLinks} link${c.addedLinks === 1 ? '' : 's'} · ${escHtml(c.matchReason)})` : 'Already Synced'}</strong></span>
+                    ${c._id ? `<a href="/watch?id=${encodeURIComponent(c._id)}" target="_blank" style="color:#93c5fd;font-weight:700;text-decoration:none;flex-shrink:0;">View ↗</a>` : ''}
+                  </div>
+                `).join('')}</div>`
+              : '';
+            const filesSummary = Array.isArray(data.detectedFiles)
+              ? data.detectedFiles.map((f, i) => {
+                  const ep   = f.season != null ? `S${String(f.season).padStart(2,'0')}${f.episode != null ? 'E'+String(f.episode).padStart(2,'0') : ''}` : '';
+                  const meta = [ep, f.quality, f.size, f.codec, f.hdr, f.language, f.audio, f.source].filter(Boolean).join(' · ');
+                  return `<div style="margin-top:4px;opacity:0.8;">${i + 1}. ${escHtml(f.filename || f.title)} — ${escHtml(meta)}</div>`;
+                }).join('')
+              : '';
+            detailsEl.innerHTML = cardsHtml + filesSummary;
+          }
+
           document.getElementById('quick-paste-text').value = '';
-        } else if (duplicate > 0) {
-          statusEl.textContent = '✓ Already in database — no changes needed.'; statusEl.style.color = '#10b981';
-          document.getElementById('quick-paste-text').value = '';
+          if (previewEl) {
+            previewEl.style.display = 'none';
+            previewEl.innerHTML = '';
+            delete previewEl.dataset.matchedMovieId;
+          }
         } else if (low > 0) {
-          statusEl.textContent = '⚠ Low confidence — add title on first line.'; statusEl.style.color = '#f59e0b';
+          statusEl.textContent = '⚠ Low TMDB confidence — add title + year on the first line.';
+          statusEl.style.color = '#f59e0b';
         } else if (skipped > 0) {
-          statusEl.textContent = '⚠ Could not detect title. Paste filename + link together.'; statusEl.style.color = '#f59e0b';
+          statusEl.textContent = '⚠ Could not detect title. Paste filename + download URL together.';
+          statusEl.style.color = '#f59e0b';
         } else {
-          statusEl.textContent = 'Nothing imported. ' + (data.message || ''); statusEl.style.color = '#f59e0b';
+          statusEl.textContent = 'Nothing imported. ' + (data.message || '');
+          statusEl.style.color = '#f59e0b';
         }
       } catch (err) {
-        statusEl.textContent = '⚠ ' + err.message; statusEl.style.color = 'var(--red)';
+        statusEl.textContent = '⚠ ' + err.message;
+        statusEl.style.color = 'var(--red)';
       } finally {
         btn.disabled = false;
       }

@@ -267,7 +267,7 @@
   <!-- Tabs -->
   <div class="tabs">
     <button class="tab-btn active" onclick="switchTab('search')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg> Search &amp; Manage</button>
-    <button class="tab-btn" onclick="switchTab('add')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg> Add Movie</button>
+    <button class="tab-btn" onclick="switchTab('add')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg> Add Content</button>
   </div>
 
   <!--  SEARCH TAB  -->
@@ -342,11 +342,15 @@
       <div class="form-row">
         <div class="form-group" style="margin-bottom:0">
           <label>Movie / Show Title *</label>
-          <input type="text" id="add-title" placeholder="e.g. Pushpa The Rule">
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="add-title" placeholder="e.g. Pushpa The Rule or raw filename" oninput="scheduleManagerNearMatch()" style="flex:1;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cleanManagerTitle()" title="Clean filename & check existing DB cards" style="white-space:nowrap;">✦ Clean</button>
+          </div>
+          <div id="manager-near-match" style="margin-top:8px;"></div>
         </div>
         <div class="form-group" style="margin-bottom:0">
           <label>Year (optional)</label>
-          <input type="number" id="add-year" placeholder="e.g. 2024" min="1900" max="2030">
+          <input type="number" id="add-year" placeholder="e.g. 2024" min="1900" max="2030" onchange="scheduleManagerNearMatch()">
         </div>
       </div>
 
@@ -782,23 +786,72 @@ async function fetchPreview() {
   const year  = document.getElementById('add-year').value.trim();
   if (!title) return showStatus('fetch-status', 'Please enter a title first.', 'error');
   const { tmdbKey, omdbKey } = getKeys();
-  showStatus('fetch-status', ' Fetching from TMDB...', 'loading');
+  showStatus('fetch-status', ' Detecting & fetching from TMDB...', 'loading');
   let data;
   try {
-    data = await apiCall('POST', '/api/import/fetch-meta', { title, year: year ? parseInt(year) : null, tmdbKey, omdbKey });
+    data = await apiCall('POST', '/api/import/fetch-meta', {
+      title, year: year ? parseInt(year) : null, autoDetect: true, tmdbKey, omdbKey,
+    });
   } catch (err) {
     return showStatus('fetch-status', err.message || 'Metadata lookup failed. Please try again.', 'error');
   }
   if (data.message) return showStatus('fetch-status', data.message, 'error');
   previewMeta = data;
+  if (data.title) document.getElementById('add-title').value = data.title;
+  if (data.year && !document.getElementById('add-year').value.trim()) document.getElementById('add-year').value = data.year;
+  const resolvedType = data.detectedType || (data.isAnime ? 'anime' : (data.type || 'movie'));
   document.getElementById('preview-poster').src = data.poster || '/images/placeholder.svg';
   document.getElementById('preview-title').textContent = data.title;
-  document.getElementById('preview-meta').textContent = `${data.year || ''} · ${data.language || ''} · ${data.duration || ''} ·  ${data.rating || 'N/A'}`;
+  document.getElementById('preview-meta').textContent = `${data.year || ''} · ${data.originalLanguage || data.language || ''} · ${data.duration || ''} · ${data.rating || 'N/A'}`;
   document.getElementById('preview-desc').textContent = data.description || '';
-  document.getElementById('preview-badges').innerHTML = (data.genre||[]).map(g=>`<span class="badge badge-blue">${g}</span>`).join('')
-    + `<span class="badge ${data.type==='series'?'badge-yellow':'badge-green'}">${data.type||'movie'}</span>`;
+  document.getElementById('preview-badges').innerHTML = (data.genre||[]).map(g=>`<span class="badge badge-blue">${escapeHtml(g)}</span>`).join('')
+    + `<span class="badge ${resolvedType==='movie'?'badge-green':'badge-yellow'}">${escapeHtml(resolvedType.toUpperCase())}</span>`;
   document.getElementById('preview-card').classList.add('show');
-  showStatus('fetch-status', ` Found: ${data.title} (${data.year})`, 'success');
+  showStatus('fetch-status', `✓ Auto-detected ${resolvedType.toUpperCase()}: ${data.title} (${data.year || '?'})`, 'success');
+  checkManagerNearMatch();
+}
+
+let mgrNearTimer = null;
+function scheduleManagerNearMatch() {
+  clearTimeout(mgrNearTimer);
+  mgrNearTimer = setTimeout(checkManagerNearMatch, 420);
+}
+
+async function cleanManagerTitle() {
+  const inp = document.getElementById('add-title');
+  const raw = inp.value.trim();
+  if (!raw) return showStatus('fetch-status', 'Enter a title or filename first.', 'error');
+  const res = await XloopCleaner.checkNearMatches({
+    title: raw,
+    year: document.getElementById('add-year').value.trim() || null,
+    type: 'all',
+  });
+  if (res.cleaned?.title) inp.value = res.cleaned.title;
+  if (res.cleaned?.year && !document.getElementById('add-year').value.trim()) document.getElementById('add-year').value = res.cleaned.year;
+  renderManagerNearMatches(res);
+}
+
+async function checkManagerNearMatch() {
+  const title = document.getElementById('add-title').value.trim();
+  const box = document.getElementById('manager-near-match');
+  if (!box || title.length < 2) { if (box) box.innerHTML = ''; return; }
+  const res = await XloopCleaner.checkNearMatches({
+    title,
+    year: document.getElementById('add-year').value.trim() || null,
+    type: 'all',
+    tmdbId: previewMeta?.tmdbId || '',
+  });
+  renderManagerNearMatches(res);
+}
+
+function renderManagerNearMatches(res) {
+  const box = document.getElementById('manager-near-match');
+  if (!box) return;
+  const list = Array.isArray(res?.candidates) ? res.candidates : [];
+  if (!list.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div style="background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.32);border-radius:8px;padding:8px 10px;font-size:0.76rem;color:#fbbf24;">
+    ⚡ Matching card in DB (will merge automatically on save): ${list.slice(0,2).map(c => `<strong>${escapeHtml(c.title)}</strong> (${c.year||'?'}) [${escapeHtml(c.reason||'Match')}]`).join(' · ')}
+  </div>`;
 }
 
 function clearPreview() {
@@ -825,16 +878,19 @@ async function submitManualAdd(overwrite=false) {
   const links = [];
   rows.forEach(row => {
     const inputs = row.querySelectorAll('input');
-    const url = inputs[0].value.trim();
+    const url = XloopFormats.normalizeUrl(inputs[0].value.trim());
     if (url) links.push({ url, filename: inputs[1].value.trim(), size: inputs[2].value.trim() });
   });
   if (!links.length) return showStatus('add-status', 'Please add at least one download URL.', 'error');
+
+  const detectedFromFn = links.some(l => /\bS\d{1,2}E?\d{0,3}\b|\bSeason\b/i.test(l.filename)) ? 'series' : '';
+  const type = previewMeta?.detectedType || (previewMeta?.isAnime ? 'anime' : previewMeta?.type) || detectedFromFn || undefined;
 
   const { tmdbKey, omdbKey } = getKeys();
   showStatus('add-status', ' Saving...', 'loading');
 
   const payload = {
-    title, year: year ? parseInt(year) : null,
+    title, year: year ? parseInt(year) : null, type,
     duration, genre, rating, poster, backdrop, streamEmbed, isFeatured, isTrending,
     links, tmdbKey, omdbKey, overwrite
   };
@@ -850,8 +906,9 @@ async function submitManualAdd(overwrite=false) {
     document.getElementById('links-container').innerHTML = '';
     document.getElementById('add-title').value = '';
     document.getElementById('add-year').value = '';
+    const box = document.getElementById('manager-near-match'); if (box) box.innerHTML = '';
     clearPreview();
-    debounceSearch(); // Refresh search list
+    debounceSearch();
   } else {
     showStatus('add-status', data.message || 'Error saving movie.', 'error');
   }
@@ -863,21 +920,36 @@ async function submitQuickPaste() {
   if (!text) return showStatus('quick-paste-status', 'Paste some text first!', 'error');
 
   const { tmdbKey, omdbKey } = getKeys();
-  showStatus('quick-paste-status', ' Processing...', 'loading');
+  showStatus('quick-paste-status', ' Checking DB & Processing...', 'loading');
+
+  const previewEl = document.getElementById('quick-paste-cleaner-preview');
+  const matchedMovieId = previewEl?.dataset?.matchedMovieId || '';
 
   const payload = {
     messages: [{ text }],
-    tmdbKey, omdbKey
+    tmdbKey, omdbKey,
+    ...(matchedMovieId ? { targetMovieId: matchedMovieId } : {}),
   };
 
   try {
     const data = await apiCall('POST', '/api/import/bulk', payload);
     if (data.errors && data.errors.length > 0) {
       showStatus('quick-paste-status', data.errors[0], 'error');
-    } else {
-      showStatus('quick-paste-status', ' Imported & Published successfully!', 'success');
+    } else if ((data.updatedCount || 0) > 0) {
+      showStatus('quick-paste-status', `✓ Updated existing DB card "${data.addedTitle || 'content'}" (no duplicate)!`, 'success');
       document.getElementById('quick-paste-text').value = '';
-      debounceSearch(); // refresh list behind the scenes
+      if (previewEl) { previewEl.style.display = 'none'; previewEl.innerHTML = ''; delete previewEl.dataset.matchedMovieId; }
+      debounceSearch();
+    } else if ((data.successCount || 0) > 0) {
+      showStatus('quick-paste-status', `✨ Created "${data.addedTitle || 'content'}" successfully!`, 'success');
+      document.getElementById('quick-paste-text').value = '';
+      if (previewEl) { previewEl.style.display = 'none'; previewEl.innerHTML = ''; delete previewEl.dataset.matchedMovieId; }
+      debounceSearch();
+    } else if ((data.duplicateCount || 0) > 0) {
+      showStatus('quick-paste-status', '✓ Already in database — all links synced!', 'success');
+      document.getElementById('quick-paste-text').value = '';
+    } else {
+      showStatus('quick-paste-status', data.message || 'Could not detect content.', 'error');
     }
   } catch (err) {
     showStatus('quick-paste-status', err.message, 'error');
@@ -1122,7 +1194,6 @@ function applyCleanerToManager(data) {
   if (typeof XloopCleaner !== 'undefined') {
     XloopCleaner.wireQuickPasteCleaner({
       onApplyCleaned: applyCleanerToManager,
-      onApplyJson: applyCleanerToManager,
     });
   }
 })();

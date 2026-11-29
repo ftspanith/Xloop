@@ -1,6 +1,6 @@
 /**
  * public/js/cleaner-autopaste.js
- * Shared Filename Cleaner + Auto-Paste + Format Detection helper across XLOOP Admin Portal.
+ * Shared Filename Cleaner + Auto-Paste + Near-Title DB Match + Format Detection across XLOOP Admin Portal.
  */
 (function (global) {
   'use strict';
@@ -141,6 +141,47 @@
       if (/drive\.google/.test(u)) return 'Google Drive';
       return 'Download';
     },
+
+    normalizeUrl(url) {
+      const trimmed = String(url || '').trim();
+      if (!trimmed) return '';
+      try {
+        const parsed = new URL(trimmed);
+        let host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+        if (host.includes('.filepress.') || host.startsWith('filepress.') || host.includes('.fpgo.') || host.startsWith('fpgo.') || host.includes('.filebee.') || host.startsWith('filebee.')) {
+          parsed.protocol = 'https:';
+          parsed.hostname = 'rt.filepress.baby';
+          parsed.port = '';
+          return parsed.toString();
+        }
+        const gdflix = ['gdflix.dev', 'gdflix.to', 'gdflix.one', 'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.io', 'gdflix.xyz', 'gdlink.dev'];
+        const hubcloud = ['hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx', 'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in', 'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev', 'hubcloud.me', 'hubcloud.best', 'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online'];
+        if (gdflix.some(d => host === d || host.endsWith('.' + d))) {
+          parsed.protocol = 'https:';
+          parsed.hostname = 'gdflix.dev';
+          parsed.port = '';
+          return parsed.toString();
+        }
+        if (hubcloud.some(d => host === d || host.endsWith('.' + d))) {
+          parsed.protocol = 'https:';
+          parsed.hostname = 'hubcloud.one';
+          parsed.port = '';
+          return parsed.toString();
+        }
+        return trimmed;
+      } catch (_) {
+        return trimmed;
+      }
+    },
+
+    detectContentType(rawText, filenames = [], cleanedType = '') {
+      if (cleanedType === 'anime' || /\banime\b/i.test(String(rawText || ''))) return 'anime';
+      const joined = [String(rawText || ''), ...filenames].join('\n');
+      if (cleanedType === 'series' || /\bS\d{1,2}\s*E\d{1,3}\b|\bS\d{1,2}\b|\bSeason\s*\d+|\bEpisode\s*\d+/i.test(joined)) {
+        return 'series';
+      }
+      return 'movie';
+    },
   };
 
   function getAuthToken() {
@@ -206,6 +247,31 @@
     return data;
   }
 
+  /**
+   * Query server-side upgraded near-title / URL / TMDB match endpoint.
+   */
+  async function checkNearMatches({ title = '', year = null, type = '', urls = [], tmdbId = '', imdbId = '' } = {}) {
+    const token = getAuthToken();
+    try {
+      const res = await fetch('/api/movies/near-match', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ title, year, type, urls, tmdbId, imdbId }),
+      });
+      if (res.status === 401 || res.status === 403) {
+        if (typeof global.logout === 'function') global.logout();
+        return { bestMatchId: null, candidates: [] };
+      }
+      const data = await res.json().catch(() => ({}));
+      return res.ok ? data : { bestMatchId: null, candidates: [] };
+    } catch (_) {
+      return { bestMatchId: null, candidates: [] };
+    }
+  }
+
   async function autoPasteClipboard(textareaEl, onAfterPaste) {
     if (!textareaEl) return false;
     if (!navigator.clipboard || !navigator.clipboard.readText) {
@@ -258,10 +324,10 @@
     }
   }
 
-  // Convert cleaner JSON + cleanedFilenames into Quick-Paste text preserving exact sizes & URLs
+  // Convert cleaned items + cleanedFilenames into Quick-Paste lines preserving exact sizes & URLs
   function buildCleanedQuickPasteText(data) {
     const fns = Array.isArray(data?.cleanedFilenames) ? data.cleanedFilenames : [];
-    const items = Array.isArray(data?.json) ? data.json : [];
+    const items = Array.isArray(data?.json) ? data.json : (Array.isArray(data?.entries) ? data.entries : []);
     const chunks = [];
     for (let i = 0; i < Math.max(fns.length, items.length); i++) {
       const fn = fns[i] || '';
@@ -276,61 +342,142 @@
     return chunks.join('\n\n');
   }
 
+  function renderDbMatchBox(matchContainer, nearData, onSelectExisting) {
+    if (!matchContainer) return;
+    const candidates = Array.isArray(nearData?.candidates) ? nearData.candidates : [];
+    const bestId = nearData?.bestMatchId || null;
+
+    if (!candidates.length) {
+      matchContainer.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;padding:8px 11px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);font-size:0.76rem;color:#6ee7b7;font-weight:600;">
+          <span>✦ New Content — No duplicate card found in DB (will create a new card)</span>
+        </div>`;
+      return;
+    }
+
+    matchContainer.innerHTML = `
+      <div style="background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.34);border-radius:10px;padding:10px 12px;">
+        <div style="font-size:0.75rem;font-weight:700;color:#fbbf24;margin-bottom:7px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span>⚡ Existing DB Card Detected — Quick Paste will merge into existing instead of duplicating</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${candidates.slice(0, 3).map(c => `
+            <div style="display:flex;align-items:center;gap:10px;background:rgba(0,0,0,0.32);border:1px solid ${String(c._id) === String(bestId) ? 'rgba(16,185,129,0.45)' : 'rgba(255,255,255,0.08)'};border-radius:8px;padding:6px 9px;">
+              ${c.poster ? `<img src="${escapeHtml(c.poster)}" alt="" style="width:28px;height:40px;object-fit:cover;border-radius:4px;flex-shrink:0;">` : ''}
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:0.78rem;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  ${escapeHtml(c.title)} ${c.year ? `(${escapeHtml(c.year)})` : ''}
+                </div>
+                <div style="font-size:0.7rem;color:rgba(255,255,255,0.6);display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+                  <span>${escapeHtml((c.type || 'movie').toUpperCase())}</span>
+                  <span>· ${c.linkCount || 0} link(s)</span>
+                  <span style="color:#6ee7b7;font-weight:700;">· ${escapeHtml(c.reason || 'Matched')}</span>
+                </div>
+              </div>
+              <div style="display:flex;gap:5px;flex-shrink:0;">
+                ${typeof onSelectExisting === 'function' ? `<button type="button" class="btn-secondary btn-sm qp-use-existing" data-id="${escapeHtml(c._id)}" style="font-size:0.69rem;padding:4px 9px;">Load Card</button>` : ''}
+                <a href="/watch?id=${encodeURIComponent(c._id)}" target="_blank" class="btn-secondary btn-sm" style="font-size:0.69rem;padding:4px 8px;text-decoration:none;">View ↗</a>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
+
+    if (typeof onSelectExisting === 'function') {
+      matchContainer.querySelectorAll('.qp-use-existing').forEach(btn => {
+        const hit = candidates.find(c => String(c._id) === String(btn.dataset.id));
+        if (hit) btn.addEventListener('click', () => onSelectExisting(hit));
+      });
+    }
+  }
+
   function renderCleanerPreviewPanel(container, data, options = {}) {
     if (!container) return;
     const fns = Array.isArray(data?.cleanedFilenames) ? data.cleanedFilenames : [];
-    const jsonArr = Array.isArray(data?.json) ? data.json : [];
-    if (!fns.length && !jsonArr.length) {
+    const items = Array.isArray(data?.json) ? data.json : [];
+    if (!fns.length && !items.length) {
       container.style.display = 'none';
       container.innerHTML = '';
       return;
     }
 
-    const jsonStr = JSON.stringify(jsonArr, null, 2);
+    const detectedType = XloopFormats.detectContentType(options.rawText || '', fns, data.contentType);
+    const typeEmoji = detectedType === 'anime' ? '🌸 Anime' : detectedType === 'series' ? '📺 Series' : '🎬 Movie';
     const metaLine = [
-      data.title ? `Title: ${data.title}` : '',
-      data.year ? `Year: ${data.year}` : '',
-      `${fns.length} version${fns.length === 1 ? '' : 's'}`,
+      data.title ? `${data.title}` : '',
+      data.year ? `${data.year}` : '',
+      typeEmoji,
+      `${Math.max(fns.length, items.length)} release${Math.max(fns.length, items.length) === 1 ? '' : 's'}`,
     ].filter(Boolean).join(' · ');
 
     container.style.display = 'block';
     container.innerHTML = `
-      <div style="margin-top:14px;background:rgba(15,23,42,0.55);border:1px solid rgba(99,179,237,0.28);border-radius:12px;padding:14px;">
+      <div style="margin-top:14px;background:rgba(15,23,42,0.62);border:1px solid rgba(99,179,237,0.28);border-radius:12px;padding:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-          <div style="font-size:0.78rem;font-weight:700;color:#93c5fd;">✦ Cleaned Output · ${escapeHtml(metaLine)}</div>
+          <div style="font-size:0.8rem;font-weight:700;color:#93c5fd;">✦ Cleaned &amp; Auto-Detected · ${escapeHtml(metaLine)}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn-secondary btn-sm cleaner-copy-all-fn" style="font-size:0.72rem;padding:4px 10px;">Copy All Filenames</button>
-            <button type="button" class="btn-secondary btn-sm cleaner-copy-json" style="font-size:0.72rem;padding:4px 10px;">Copy JSON</button>
-            ${typeof options.onFillForm === 'function' ? '<button type="button" class="btn-primary btn-sm cleaner-fill-form" style="font-size:0.72rem;padding:4px 10px;">Fill Form & JSON</button>' : ''}
+            ${typeof options.onFillForm === 'function' ? '<button type="button" class="btn-primary btn-sm cleaner-fill-form" style="font-size:0.72rem;padding:4px 10px;">⬇ Fill Manual Form</button>' : ''}
           </div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
-          ${fns.map((fn, idx) => `
-            <div style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.35);border:1px solid rgba(255,255,255,0.07);border-radius:8px;padding:6px 10px;">
-              <code style="flex:1;font-size:0.74rem;color:#e2e8f0;word-break:break-all;">${escapeHtml(fn)}</code>
-              <button type="button" class="btn-secondary btn-sm cleaner-copy-one" data-idx="${idx}" style="font-size:0.68rem;padding:3px 9px;flex-shrink:0;">Copy</button>
-            </div>
-          `).join('')}
+        <div id="quick-paste-db-matches" style="margin-bottom:10px;">
+          <div style="font-size:0.74rem;color:rgba(255,255,255,0.55);">⏳ Checking database for existing card / near titles...</div>
         </div>
-        <details>
-          <summary style="cursor:pointer;font-size:0.75rem;color:rgba(255,255,255,0.6);font-weight:600;">View XLOOP JSON Array</summary>
-          <pre style="margin:8px 0 0;padding:10px;background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:8px;font-size:0.72rem;color:#93c5fd;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;">${escapeHtml(jsonStr)}</pre>
-        </details>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${items.map((entry, idx) => {
+            const fn = fns[idx] || '';
+            const specs = [
+              entry.quality, entry.size, entry.source, entry.hdr, entry.codec, entry.audio, entry.language,
+            ].filter(Boolean);
+            const links = Array.isArray(entry.links) ? entry.links : [];
+            return `
+              <div style="background:rgba(0,0,0,0.35);border:1px solid rgba(255,255,255,0.08);border-radius:9px;padding:9px 11px;">
+                ${fn ? `
+                  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                    <code style="flex:1;font-size:0.74rem;color:#e2e8f0;word-break:break-all;">${escapeHtml(fn)}</code>
+                    <button type="button" class="btn-secondary btn-sm cleaner-copy-one" data-idx="${idx}" style="font-size:0.68rem;padding:3px 9px;flex-shrink:0;">Copy</button>
+                  </div>
+                ` : ''}
+                ${specs.length ? `
+                  <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:${links.length ? '6px' : '0'};">
+                    ${specs.map(s => `<span style="font-size:0.68rem;padding:2px 7px;border-radius:5px;background:rgba(255,255,255,0.07);color:#cbd5e1;font-weight:600;">${escapeHtml(s)}</span>`).join('')}
+                  </div>
+                ` : ''}
+                ${links.length ? `
+                  <div style="display:flex;flex-direction:column;gap:3px;">
+                    ${links.map(l => `
+                      <div style="display:flex;align-items:center;gap:6px;font-size:0.71rem;color:rgba(255,255,255,0.6);">
+                        <span style="padding:1px 6px;border-radius:4px;background:rgba(59,130,246,0.2);color:#93c5fd;font-weight:700;flex-shrink:0;">${escapeHtml(l.host || XloopFormats.detectHost(l.url))}</span>
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(l.url)}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
       </div>
     `;
 
     container.querySelector('.cleaner-copy-all-fn')?.addEventListener('click', (e) => copyText(fns.join('\n'), e.currentTarget));
-    container.querySelector('.cleaner-copy-json')?.addEventListener('click', (e) => copyText(jsonStr, e.currentTarget));
     container.querySelectorAll('.cleaner-copy-one').forEach(btn => {
       btn.addEventListener('click', () => copyText(fns[Number(btn.dataset.idx)] || '', btn));
     });
     if (typeof options.onFillForm === 'function') {
-      container.querySelector('.cleaner-fill-form')?.addEventListener('click', () => options.onFillForm(data));
+      container.querySelector('.cleaner-fill-form')?.addEventListener('click', () => options.onFillForm({
+        ...data,
+        detectedType,
+        nearMatch: options.latestNearMatch || null,
+      }));
+    }
+    if (options.nearMatch) {
+      renderDbMatchBox(container.querySelector('#quick-paste-db-matches'), options.nearMatch, options.onSelectExisting);
     }
   }
 
   /**
-   * Wire auto-paste, cleaner preview, and cleaner handoff onto any Quick Paste card.
+   * Wire auto-paste, structured cleaner preview, near-title DB check, and cleaner handoff onto any Quick Paste card.
    */
   function wireQuickPasteCleaner(opts = {}) {
     const textarea = document.getElementById(opts.textareaId || 'quick-paste-text');
@@ -339,7 +486,6 @@
     const actionsRow = textarea.nextElementSibling;
     const statusEl = document.getElementById(opts.statusId || 'quick-paste-status');
 
-    // Create preview container inside quick-paste card
     let previewEl = document.getElementById('quick-paste-cleaner-preview');
     if (!previewEl && actionsRow) {
       previewEl = document.createElement('div');
@@ -348,7 +494,44 @@
       actionsRow.parentNode.insertBefore(previewEl, actionsRow.nextSibling);
     }
 
-    // Add toolbar controls right above or inside actionsRow
+    const triggerNearCheckAndRender = async (data, rawText) => {
+      const fns = Array.isArray(data?.cleanedFilenames) ? data.cleanedFilenames : [];
+      const detectedType = XloopFormats.detectContentType(rawText || '', fns, data?.contentType);
+      const urls = (Array.isArray(data?.json) ? data.json : [])
+        .flatMap(entry => (entry.links || []).map(l => l && l.url))
+        .filter(Boolean);
+
+      const renderOpts = {
+        rawText,
+        onFillForm: (d) => {
+          if (typeof opts.onApplyCleaned === 'function') opts.onApplyCleaned(d);
+        },
+        onSelectExisting: opts.onSelectExisting,
+      };
+      renderCleanerPreviewPanel(previewEl, data, renderOpts);
+
+      const nearMatch = await checkNearMatches({
+        title: data?.title || '',
+        year: data?.year || null,
+        type: detectedType,
+        urls,
+      });
+      renderOpts.latestNearMatch = nearMatch;
+      renderOpts.nearMatch = nearMatch;
+      if (previewEl) {
+        previewEl.dataset.matchedMovieId = nearMatch?.bestMatchId || '';
+        renderDbMatchBox(previewEl.querySelector('#quick-paste-db-matches'), nearMatch, opts.onSelectExisting);
+        const fillBtn = previewEl.querySelector('.cleaner-fill-form');
+        if (fillBtn && typeof opts.onApplyCleaned === 'function') {
+          fillBtn.onclick = () => opts.onApplyCleaned({ ...data, detectedType, nearMatch });
+        }
+      }
+      if (typeof opts.onNearMatchResult === 'function') {
+        opts.onNearMatchResult(nearMatch, { ...data, detectedType });
+      }
+      return nearMatch;
+    };
+
     if (actionsRow && !actionsRow.dataset.cleanerWired) {
       actionsRow.dataset.cleanerWired = '1';
       actionsRow.style.flexWrap = 'wrap';
@@ -363,7 +546,7 @@
       cleanBtn.type = 'button';
       cleanBtn.className = 'btn btn-secondary btn-secondary-action';
       cleanBtn.style.cssText = 'font-size:0.8rem;padding:8px 13px;';
-      cleanBtn.textContent = '✦ Clean & Preview JSON';
+      cleanBtn.textContent = '✦ Clean & Check DB';
 
       const openCleanerLink = document.createElement('a');
       openCleanerLink.href = '/admin/cleaner.html';
@@ -391,37 +574,24 @@
           if (statusEl) statusEl.textContent = 'Paste some text first!';
           return null;
         }
-        // If user pasted JSON array directly into Quick Paste, populate form/JSON cleanly
-        if (/^\s*\[/.test(raw)) {
-          try {
-            const parsedJson = JSON.parse(raw);
-            if (Array.isArray(parsedJson) && parsedJson.length && typeof opts.onApplyJson === 'function') {
-              opts.onApplyJson({ json: parsedJson, cleanedFilenames: [] });
-              if (statusEl) {
-                statusEl.textContent = `✓ Loaded ${parsedJson.length} JSON version(s) into form!`;
-                statusEl.style.color = '#10b981';
-              }
-              return null;
-            }
-          } catch (_) {}
-        }
         try {
           if (statusEl) {
-            statusEl.textContent = ' ✦ Cleaning & detecting formats...';
+            statusEl.textContent = '✦ Cleaning & detecting DB matches...';
             statusEl.style.color = '#93c5fd';
           }
           const data = await callCleanerApi({ rawText: raw });
-          renderCleanerPreviewPanel(previewEl, data, {
-            onFillForm: (d) => {
-              if (typeof opts.onApplyCleaned === 'function') opts.onApplyCleaned(d);
-            },
-          });
+          const detectedType = XloopFormats.detectContentType(raw, data.cleanedFilenames, data.contentType);
+          const nearMatch = await triggerNearCheckAndRender(data, raw);
+
           if (autoFill && typeof opts.onApplyCleaned === 'function') {
-            opts.onApplyCleaned(data);
+            opts.onApplyCleaned({ ...data, detectedType, nearMatch });
           }
           if (statusEl) {
+            const matchNote = nearMatch?.bestMatchId
+              ? ' — Existing card found in DB (will update)'
+              : (nearMatch?.candidates?.length ? ' — Similar title found in DB' : '');
             statusEl.textContent = data.cleanedFilenames?.length
-              ? `✓ Cleaned ${data.cleanedFilenames.length} version(s) — JSON ready!`
+              ? `✓ Cleaned ${data.cleanedFilenames.length} version(s) (${detectedType.toUpperCase()})${matchNote}`
               : 'No downloadable filenames detected.';
             statusEl.style.color = data.cleanedFilenames?.length ? '#10b981' : '#f59e0b';
           }
@@ -443,17 +613,16 @@
       });
     }
 
-    // Consume ?from=cleaner handoff if arriving from Cleaner page
     const handoff = consumeCleanerHandoff();
     if (handoff) {
       const pasteText = buildCleanedQuickPasteText(handoff) || handoff.rawText || '';
       if (pasteText) textarea.value = pasteText;
-      renderCleanerPreviewPanel(previewEl, handoff, {
-        onFillForm: (d) => {
-          if (typeof opts.onApplyCleaned === 'function') opts.onApplyCleaned(d);
-        },
+      triggerNearCheckAndRender(handoff, pasteText).then(nearMatch => {
+        const detectedType = XloopFormats.detectContentType(pasteText, handoff.cleanedFilenames, handoff.contentType);
+        if (typeof opts.onApplyCleaned === 'function') {
+          opts.onApplyCleaned({ ...handoff, detectedType, nearMatch });
+        }
       });
-      if (typeof opts.onApplyCleaned === 'function') opts.onApplyCleaned(handoff);
       if (statusEl && handoff.cleanedFilenames?.length) {
         statusEl.textContent = `✓ Loaded ${handoff.cleanedFilenames.length} cleaned version(s) from Filename Cleaner!`;
         statusEl.style.color = '#10b981';
@@ -465,6 +634,7 @@
   global.XloopCleaner = {
     HANDOFF_KEY,
     callCleanerApi,
+    checkNearMatches,
     autoPasteClipboard,
     saveCleanerHandoff,
     consumeCleanerHandoff,

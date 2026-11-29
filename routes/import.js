@@ -12,11 +12,13 @@ const {
   detectHDR,
   extractAudio,
   extractYear,
+  isMetadataLine,
   detectHost: sharedDetectHost,
   normalizeQuality: sharedNormalizeQuality,
   normalizeGdflixUrl: sharedNormalizeGdflixUrl,
 } = require('../utils/parser');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, stringSimilarity: sharedStringSimilarity } = require('../utils/tmdbSearch');
+const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
 
 
 // ── Server-side API keys (fallback when client doesn't pass them) ──
@@ -184,6 +186,15 @@ const TMDB_LANG_MAP = { te: 'Telugu', ta: 'Tamil', hi: 'Hindi', ml: 'Malayalam',
 //  (same logic as pipeline_full.js auto-import)
 // ═══════════════════════════════════════════════════════════════
 
+function detectIsAnime(meta, parsed) {
+  if (parsed?.contentType === 'anime' || meta?.isAnime) return true;
+  const genres = (meta?.genre || []).map(g => String(g || '').toLowerCase());
+  const isAnim = genres.some(g => /animation|anime/i.test(g));
+  const orig = String(meta?.originalLanguage || '').toLowerCase();
+  const isEastAsian = /^(japanese|korean|chinese|mandarin|cantonese|ja|ko|zh)$/.test(orig);
+  return isAnim && isEastAsian;
+}
+
 async function fetchTMDB(parsed, tmdbKey) {
   const isSeries = !!parsed.isSeries || parsed.contentType === 'series' || parsed.contentType === 'anime';
   const yearHints = [...new Set([
@@ -209,7 +220,7 @@ async function fetchTMDB(parsed, tmdbKey) {
   return {
     ...result,
     confidenceReasons: [`Matched via algorithm ${result._algo || 'A1'} (${result.confidence}pts)`],
-    isAnime: false,
+    isAnime: detectIsAnime(result, parsed),
   };
 }
 
@@ -360,21 +371,37 @@ router.post('/bulk', auth, async (req, res) => {
   }
 
   // ── Smart block segmenter ──────────────────────────────────────────────────
-  // Handles all common paste formats from users:
+  // Handles all common paste formats from users while preserving shared headers:
   //  A. Blank-line separated:     filename\nURL\n\nfilename\nURL
   //  B. Dense no-blank:           filename\nURL\nfilename\nURL
   //  C. Numbered list:            1. filename\nURL\n2. filename\nURL
-  //  D. Orphan URL (blank+link):  filename\n\nURL\n\nfilename
-  const isUrl = (l) => /^https?:\/\//i.test((l||'').trim());
+  //  D. Orphan URL / Orphan Title: Heading\n\nfilename\n\nURL\n\n720p\nURL
+  const isUrl = (l) => /^[>\u2022•\-*»➣➤]*\s*https?:\/\//i.test((l||'').trim());
+  const isHostOrNoiseLine = (l) => {
+    const t = (l||'').trim();
+    if (!t) return true;
+    if (/^(?:GDFlix|HubCloud|GDLink|TMBCloud|FilePress|FileBee|DriveNext|AppDrive|TeraBox|GoFile|PixelDrain|1Fichier|StreamTape|Download|Link\s*\d*|Mirror\s*\d*|Server\s*\d*|Click\s*Here|Backup|Size\s*:?|File\s*Size\s*:?)\s*:?$/i.test(t)) return true;
+    if (/^(?:Size|File\s*Size)\s*[:=\-]/i.test(t)) return true;
+    if (/^[\s\[\](){}|,:;=\-]*(?:\d+(?:[.,]\d+)?)\s*(?:TB|GB|MB|KB|TiB|GiB|MiB)[\s\[\](){}|,:;=\-]*$/i.test(t)) return true;
+    if (typeof isMetadataLine === 'function' && isMetadataLine(t)) return true;
+    return false;
+  };
   const isFilename = (l) => {
     const t = (l||'').trim();
-    return t.length > 5 && (
-      /\.(mkv|mp4|avi|zip|rar|m2ts|mov)\b/i.test(t) ||
-      /\b(2160p|1080p|720p|480p|4K|UHD|WEB[-\s]?DL|WEBRip|BluRay|HEVC|x265|x264)\b/i.test(t) ||
-      /\b\d+(?:\.\d+)?\s*(?:GB|MB)\b/i.test(t)
-    ) && !isUrl(t);
+    return t.length > 5 && !isUrl(t) && !isHostOrNoiseLine(t) && (
+      /\.(mkv|mp4|avi|zip|rar|m2ts|mov|iso)\b/i.test(t) ||
+      /\b(4320p|2160p|1440p|1080p|720p|480p|4K|UHD|WEB[-\s]?DL|WEBRip|BluRay|REMUX|HEVC|x265|x264)\b/i.test(t)
+    );
   };
-  const isUrlOnlyBlock = (b) => b.split('\n').every(l => !l.trim() || isUrl(l));
+  const isUrlOnlyBlock = (b) => b.split('\n').every(l => !l.trim() || isUrl(l) || isHostOrNoiseLine(l));
+  const blockHasUrl = (b) => b.split('\n').some(isUrl);
+  const blockHasDistinctTitle = (b) => {
+    const lines = b.split('\n').map(l => l.trim()).filter(l => l && !isUrl(l) && !isHostOrNoiseLine(l));
+    return lines.some(l => {
+      const cleaned = cleanTitleForApi(l);
+      return cleaned && cleaned.length >= 2 && !/^(?:\d{3,4}p|4k|uhd|hdr|web|hevc|avc|x26[45]|s\d{1,2}(?:e\d{1,3})?)$/i.test(cleaned);
+    });
+  };
   const NUMBERED_SPLIT_RE = /(?=\n\d+\.\s+.{5,})/;
   const expandedMessages = [];
 
@@ -395,7 +422,7 @@ router.post('/bulk', auth, async (req, res) => {
     // Strategy A/D: double-newline split
     let rawBlocks = normText.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
     if (rawBlocks.length > 1) {
-      // Merge orphan URL-only blocks back into preceding block
+      // 1) Merge URL/label-only blocks BACKWARD into preceding block
       const merged = [];
       for (const block of rawBlocks) {
         if (merged.length > 0 && isUrlOnlyBlock(block)) {
@@ -404,15 +431,37 @@ router.post('/bulk', auth, async (req, res) => {
           merged.push(block);
         }
       }
-      // Sub-split each merged block in case it still has multiple filename+URL pairs
+      // 2) Merge header-only (no URL) blocks FORWARD into the next block & remember shared post header
+      const resolvedBlocks = [];
+      let pendingHeader = '';
+      let sharedPostHeader = '';
       for (const block of merged) {
+        if (!blockHasUrl(block)) {
+          if (!sharedPostHeader && blockHasDistinctTitle(block)) {
+            sharedPostHeader = block.split('\n')[0].trim();
+          }
+          pendingHeader = pendingHeader ? (pendingHeader + '\n' + block) : block;
+          continue;
+        }
+        let fullBlock = pendingHeader ? (pendingHeader + '\n' + block) : block;
+        pendingHeader = '';
+        if (!blockHasDistinctTitle(fullBlock) && sharedPostHeader) {
+          fullBlock = sharedPostHeader + '\n' + fullBlock;
+        }
+        resolvedBlocks.push(fullBlock);
+      }
+      if (pendingHeader && resolvedBlocks.length) {
+        resolvedBlocks[resolvedBlocks.length - 1] += '\n' + pendingHeader;
+      }
+
+      // Sub-split each merged block only when it has multiple filename+URL slots
+      for (const block of (resolvedBlocks.length ? resolvedBlocks : merged)) {
         const bLines = block.split('\n').map(l => l.trim()).filter(Boolean);
         const urlCount = bLines.filter(isUrl).length;
         if (urlCount <= 1) {
           expandedMessages.push({ ...msgObj, text: block });
           continue;
         }
-        // Multiple URLs in one block — split on URL→filename boundary
         const subBlocks = [];
         let cur = [];
         let seenUrl = false;
@@ -422,7 +471,7 @@ router.post('/bulk', auth, async (req, res) => {
             seenUrl = true;
           } else if (seenUrl && isFilename(line)) {
             if (cur.length) subBlocks.push(cur.join('\n'));
-            cur = [line];
+            cur = sharedPostHeader && !blockHasDistinctTitle(line) ? [sharedPostHeader, line] : [line];
             seenUrl = false;
           } else {
             cur.push(line);
@@ -436,7 +485,7 @@ router.post('/bulk', auth, async (req, res) => {
       continue;
     }
 
-    // Strategy B: dense single-newline, multiple URLs → split on URL→filename boundary
+    // Strategy B: dense single-newline, multiple URLs — never break on size/host/metadata lines
     const lines = normText.split('\n').map(l => l.trim()).filter(Boolean);
     const urlCount = lines.filter(isUrl).length;
     if (urlCount >= 2) {
@@ -447,8 +496,7 @@ router.post('/bulk', auth, async (req, res) => {
         if (isUrl(line)) {
           cur.push(line);
           seenUrl = true;
-        } else if (seenUrl) {
-          // Any non-URL line after URL = next movie
+        } else if (seenUrl && !isHostOrNoiseLine(line) && (isFilename(line) || blockHasDistinctTitle(line))) {
           if (cur.length) subBlocks.push(cur.join('\n'));
           cur = [line];
           seenUrl = false;
@@ -470,9 +518,9 @@ router.post('/bulk', auth, async (req, res) => {
   }
 
 
-  // ── Smart block segmenter ──────────────────────────────────────────────────
   let successCount = 0, updatedCount = 0, skippedCount = 0, lowConfidence = 0, duplicateCount = 0;
   const errors = [];
+  const matchedCards = [];
 
   // fetchMeta with 12s timeout — if TMDB hangs, fall back to empty meta
   async function fetchMetaSafe(parsed) {
@@ -500,6 +548,9 @@ router.post('/bulk', auth, async (req, res) => {
   // Multiple parsed blocks can originate from one Telegram message ID.
   // Count a repeated source message once, not once per file variant.
   const countedDuplicateMessageIds = new Set();
+  const batchDocs = [];
+  const targetMovieId = String(req.body?.targetMovieId || '').trim();
+
   for (const item of processedItems) {
     if (item.skip) {
       skippedCount++;
@@ -520,49 +571,82 @@ router.post('/bulk', auth, async (req, res) => {
     const finalTitle = meta.title  || title;
     const finalType  = resolveType(parsed, meta);
 
-    // ── Smart Deduplication ───────────────────────────────
+    // ── Smart Deduplication (TMDB ID, IMDb ID, URL/FileID, Exact + Near Title) ──
     const expectedTypes = finalType === 'anime' || finalType === 'series'
       ? { $in: ['series', 'anime'] } : 'movie';
-    let existing = tmdbId ? await Movie.findOne({ tmdbId, type: expectedTypes }) : null;
-    if (!existing) {
-      existing = await Movie.findOne({
-        title: new RegExp('^' + escapeRegex(finalTitle) + '$', 'i'),
-        type: expectedTypes,
-      });
-    }
-    if (!existing && finalTitle !== title) {
-      existing = await Movie.findOne({
-        title: new RegExp('^' + escapeRegex(title) + '$', 'i'),
-        type: expectedTypes,
-      });
-    }
-    const { shouldSplitMetadataIdentity, buildTrustedMetadataUpdate } = require('../pipeline_full');
-    if (existing && shouldSplitMetadataIdentity(existing, meta, parsed.messageYear || year)) existing = null;
+    const incomingUrls = (downloads || [])
+      .flatMap(d => (d.links || []).map(l => normalizeGdflixUrl(l.url) || l.url))
+      .filter(Boolean);
 
+    let existing = null;
+    let matchReason = null;
+
+    if (targetMovieId && typeof Movie.findById === 'function') {
+      existing = await Movie.findById(targetMovieId);
+      if (existing) matchReason = 'targetId';
+    }
+
+    if (!existing) {
+      const dbMatch = await findBestDatabaseMatch(Movie, {
+        title: finalTitle,
+        altTitle: title,
+        rawTitle: parsed.rawTitle,
+        year,
+        messageYear: parsed.messageYear,
+        type: finalType,
+        expectedTypes,
+        tmdbId: tmdbId || '',
+        imdbId: meta.imdbId || parsed.imdbId || '',
+        urls: incomingUrls,
+        confidence: meta.confidence || 0,
+      });
+      existing = dbMatch.best;
+      matchReason = dbMatch.matchReason;
+    }
+
+    // Also dedup against docs newly created inside this exact /bulk request
+    if (!existing && batchDocs.length) {
+      const sameTypeDocs = batchDocs.filter(d =>
+        finalType === 'movie' ? d.type === 'movie' : (d.type === 'series' || d.type === 'anime')
+      );
+      existing = sameTypeDocs.find(d => {
+        if (tmdbId && d.tmdbId && String(d.tmdbId) === String(tmdbId)) return true;
+        if (incomingUrls.some(u => hasDownloadUrl(d.downloads, u))) return true;
+        const sim = scoreTitleSimilarity(finalTitle, d.title, {
+          year: parsed.messageYear || year,
+          candidateYear: d.year,
+          isSeries: finalType !== 'movie',
+        });
+        return !sim.sequelConflict && !sim.yearConflict && sim.score >= 0.84;
+      }) || null;
+      if (existing) matchReason = 'batchNearTitle';
+    }
+
+    const { shouldSplitMetadataIdentity, buildTrustedMetadataUpdate } = require('../pipeline_full');
+    if (existing && matchReason !== 'urlMatch' && matchReason !== 'targetId' &&
+        typeof shouldSplitMetadataIdentity === 'function' &&
+        shouldSplitMetadataIdentity(existing, meta, parsed.messageYear || year)) {
+      existing = null;
+      matchReason = null;
+    }
 
     if (existing) {
-      // A Telegram message may contain several file variants. Do not skip the
-      // remaining variants just because this message ID was already processed.
-
+      // A Telegram message may contain several file variants and mirrors.
       let updated = false;
+      let addedLinksThisItem = 0;
       for (const newDl of downloads) {
-        // 1. Check if the URL already exists anywhere in this movie
         newDl.links = (newDl.links || []).map(link => {
           const nUrl = normalizeGdflixUrl(link.url);
           return { ...link, url: nUrl, host: detectHost(nUrl), isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(nUrl) };
         });
-        const newUrl = newDl.links[0]?.url;
-        const hasUrl = hasDownloadUrl(existing.downloads, newUrl);
-        
-        if (hasUrl) {
-          // Link already exists, skip it entirely
-          continue;
-        }
 
-        // 2. If it's a new URL, try to group it with an existing download by filename/size
-        // Never merge distinct file variants merely because quality/language match.
-        // Prefer exact filename identity; only use a strict metadata signature when
-        // one or both legacy records have no filename.
+        // Filter to only mirror URLs NOT yet present anywhere in existing.downloads
+        const freshLinks = newDl.links.filter(link => link.url && !hasDownloadUrl(existing.downloads, link.url));
+        if (!freshLinks.length) continue;
+
+        const dlToMerge = { ...newDl, links: freshLinks };
+
+        // Group with existing slot ONLY when exact filename matches, or strict technical signature matches
         const existingDl = existing.downloads.find(d => {
           const oldName = String(d.filename || '').trim().toLowerCase();
           const newName = String(newDl.filename || '').trim().toLowerCase();
@@ -581,15 +665,17 @@ router.post('/bulk', auth, async (req, res) => {
         });
 
         if (existingDl) {
-          for (const link of newDl.links) {
+          for (const link of dlToMerge.links) {
             if (!hasDownloadUrl([{ links: existingDl.links }], link.url)) {
               existingDl.links.push(link);
               updated = true;
+              addedLinksThisItem++;
             }
           }
         } else {
-          existing.downloads.push(newDl);
+          existing.downloads.push(dlToMerge);
           updated = true;
+          addedLinksThisItem += dlToMerge.links.length;
         }
       }
       if (msgObj.id && !existing.telegramMessageIds?.includes(msgObj.id)) {
@@ -599,30 +685,43 @@ router.post('/bulk', auth, async (req, res) => {
       }
       if (meta.tmdbId && Number(meta.confidence || 0) >= 65) {
         if (!existing.tmdbId) existing.tmdbId = String(meta.tmdbId);
-        const trustedFields = buildTrustedMetadataUpdate(existing, meta, parsed.season || downloads.find(file => file.season)?.season || null);
-        for (const field of Object.keys(trustedFields)) existing.set(field, trustedFields[field]);
-        if (Object.keys(trustedFields).length) updated = true;
+        if (typeof buildTrustedMetadataUpdate === 'function') {
+          const trustedFields = buildTrustedMetadataUpdate(existing, meta, parsed.season || downloads.find(file => file.season)?.season || null);
+          for (const field of Object.keys(trustedFields)) {
+            if (typeof existing.set === 'function') existing.set(field, trustedFields[field]);
+            else existing[field] = trustedFields[field];
+          }
+          if (Object.keys(trustedFields).length) updated = true;
+        }
       }
       if (updated) {
-        // Keep per-season release years separate from the parent's premiere year.
         for (const file of downloads) {
           if (file.season && file.fileYear && !existing.seasonYears?.[`s${file.season}`]) {
-            existing.set(`seasonYears.s${file.season}`, Number(file.fileYear));
+            if (typeof existing.set === 'function') existing.set(`seasonYears.s${file.season}`, Number(file.fileYear));
           }
         }
         const importedSeason = parsed.season || downloads.find(file => file.season)?.season;
-        if (importedSeason && meta.seasonYear) {
+        if (importedSeason && meta.seasonYear && typeof existing.set === 'function') {
           existing.set(`seasonYears.s${importedSeason}`, Number(meta.seasonYear));
         }
         if (meta.tmdbId && meta.releaseDate && String(existing.tmdbId || '') === String(meta.tmdbId) && meta.year) {
           existing.year = meta.year;
           existing.releaseDate = meta.releaseDate;
         }
-        // Keep movie-level aggregate fields in sync with newly added variants.
         const { recomputeAggregates } = require('../pipeline_full');
-        recomputeAggregates(existing);
+        if (typeof recomputeAggregates === 'function') recomputeAggregates(existing);
         await existing.save();
         updatedCount++;
+        lastAddedTitle = existing.title || finalTitle;
+        matchedCards.push({
+          _id: existing._id ? String(existing._id) : '',
+          title: existing.title || finalTitle,
+          year: existing.year || null,
+          type: existing.type || finalType,
+          action: 'updated',
+          matchReason: matchReason || 'matched',
+          addedLinks: addedLinksThisItem,
+        });
       } else {
         const duplicateMessageId = msgObj.id != null ? String(msgObj.id) : null;
         if (!duplicateMessageId || !countedDuplicateMessageIds.has(duplicateMessageId)) {
@@ -630,6 +729,15 @@ router.post('/bulk', auth, async (req, res) => {
         }
         if (duplicateMessageId) countedDuplicateMessageIds.add(duplicateMessageId);
         skippedCount++;
+        matchedCards.push({
+          _id: existing._id ? String(existing._id) : '',
+          title: existing.title || finalTitle,
+          year: existing.year || null,
+          type: existing.type || finalType,
+          action: 'duplicate',
+          matchReason: matchReason || 'matched',
+          addedLinks: 0,
+        });
       }
       continue;
     }
@@ -669,9 +777,19 @@ router.post('/bulk', auth, async (req, res) => {
     try {
       const { recomputeAggregates } = require('../pipeline_full');
       if (typeof recomputeAggregates === 'function') recomputeAggregates(movieData);
-      await Movie.create(movieData);
+      const created = await Movie.create(movieData);
+      if (created) batchDocs.push(created);
       successCount++;
       lastAddedTitle = finalTitle;
+      matchedCards.push({
+        _id: created?._id ? String(created._id) : '',
+        title: finalTitle,
+        year: movieData.year || null,
+        type: finalType,
+        action: 'created',
+        matchReason: 'new',
+        addedLinks: downloads.reduce((s, d) => s + (d.links?.length || 0), 0),
+      });
     } catch (dbErr) {
       errors.push(`DB Error for "${title}": ${dbErr.message}`);
     }
@@ -681,6 +799,7 @@ router.post('/bulk', auth, async (req, res) => {
     message: `Added ${successCount} new | Updated ${updatedCount} existing | Skipped ${skippedCount} (${lowConfidence} low confidence)`,
     successCount, updatedCount, skippedCount, lowConfidence, duplicateCount,
     addedTitle: lastAddedTitle,
+    matchedCards,
     detectedFiles: processedItems.filter(item => !item.skip && item.parsed).flatMap(item =>
       (item.parsed.downloads || []).map(file => ({
         title: item.meta?.title || item.parsed.title,
@@ -721,68 +840,88 @@ router.post('/preview', auth, async (req, res) => {
 });
 
 // ── POST /api/import/fetch-meta ──────────────────────────────
-// Used by both bulk import and the Fix Posters admin tool.
-// Returns full metadata including poster AND backdrop from TMDB + OMDB.
+// Used by Add Content (with optional autoDetect), bulk import, and Fix Posters.
+// Returns full metadata including poster, backdrop, isAnime, and detectedType.
 router.post('/fetch-meta', auth, async (req, res) => {
-  const { title, year, messageYear, yearCandidates = [], isSeries, season, filename, fileYear } = req.body;
+  const { title, year, messageYear, yearCandidates = [], isSeries, autoDetect, season, filename, fileYear } = req.body;
   const { tmdbKey, omdbKey } = resolveKeys(req);
   if (!title) return res.status(400).json({ message: 'Title required' });
 
-  const parsed = {
+  const makeParsed = (seriesFlag) => ({
     title,
     year: year ? parseInt(year, 10) : null,
-    messageYear: messageYear ? parseInt(messageYear, 10) : (isSeries && year ? parseInt(year, 10) : null),
+    messageYear: messageYear ? parseInt(messageYear, 10) : (seriesFlag && year ? parseInt(year, 10) : null),
     yearCandidates: [...new Set([...(yearCandidates || []), year, fileYear]
       .map(Number).filter(value => Number.isInteger(value) && value >= 1900 && value <= 2099))],
-    isSeries: !!isSeries,
-    contentType: isSeries ? 'series' : 'movie',
+    isSeries: !!seriesFlag,
+    contentType: seriesFlag ? 'series' : 'movie',
     season: season || null,
     downloads: filename ? [{ filename, fileYear: Number(fileYear || extractYear([filename])) || null, season: season || null }] : [],
-  };
+  });
 
+  let parsed = makeParsed(Boolean(isSeries));
   let tmdb = null, omdb = null;
 
-  // Run both in parallel for speed
-  const [tmdbResult, omdbResult] = await Promise.all([
-    tmdbKey ? fetchTMDB(parsed, tmdbKey) : Promise.resolve(null),
-    omdbKey ? fetchOMDB(parsed, omdbKey) : Promise.resolve(null),
-  ]);
+  if (autoDetect) {
+    // Query both movie and TV in parallel so unified Add Content auto-detects accurate type
+    const movieParsed = makeParsed(false);
+    const tvParsed = makeParsed(true);
+    const [mvTmdb, tvTmdb, mvOmdb, tvOmdb] = await Promise.all([
+      tmdbKey ? fetchTMDB(movieParsed, tmdbKey) : Promise.resolve(null),
+      tmdbKey ? fetchTMDB(tvParsed, tmdbKey) : Promise.resolve(null),
+      omdbKey ? fetchOMDB(movieParsed, omdbKey) : Promise.resolve(null),
+      omdbKey ? fetchOMDB(tvParsed, omdbKey) : Promise.resolve(null),
+    ]);
 
-  tmdb = tmdbResult;
-  omdb = omdbResult;
+    const mvScore = (mvTmdb ? (mvTmdb.confidence || 60) : 0) + (mvTmdb && mvOmdb && mvTmdb.imdbId && mvOmdb.imdbId && mvTmdb.imdbId === mvOmdb.imdbId ? 10 : 0);
+    const tvScore = (tvTmdb ? (tvTmdb.confidence || 60) : 0) + (season != null ? 15 : 0) + (tvTmdb && tvOmdb && tvTmdb.imdbId && tvOmdb.imdbId && tvTmdb.imdbId === tvOmdb.imdbId ? 10 : 0);
 
-  // Do not discard an explicit release-year hint after a failed match.
-  // A false negative is safer than attaching a same-name movie from another year.
+    const pickTv = (!mvTmdb && tvTmdb) || (tvTmdb && mvTmdb && tvScore > mvScore) || (!mvTmdb && !mvOmdb && (tvTmdb || tvOmdb));
+    parsed = pickTv ? tvParsed : movieParsed;
+    tmdb = pickTv ? tvTmdb : mvTmdb;
+    omdb = pickTv ? tvOmdb : mvOmdb;
+  } else {
+    const [tmdbResult, omdbResult] = await Promise.all([
+      tmdbKey ? fetchTMDB(parsed, tmdbKey) : Promise.resolve(null),
+      omdbKey ? fetchOMDB(parsed, omdbKey) : Promise.resolve(null),
+    ]);
+    tmdb = tmdbResult;
+    omdb = omdbResult;
+  }
 
-  // 3-Tier Fallback for manual poster fix
   let imdbFallback = null;
   if (!(tmdb && tmdb.poster) && !(omdb && omdb.poster)) {
     imdbFallback = await fetchIMDB(parsed);
   }
 
-  // Build the best combined result
   if (!tmdb && !omdb && !imdbFallback) {
     return res.status(404).json({ message: `No results found for "${title}" on TMDB, OMDB, or IMDB` });
   }
 
-  // Merge: TMDB is primary (has backdrop), OMDB fills gaps
+  const baseType = tmdb?.type || omdb?.type || imdbFallback?.type || (parsed.isSeries ? 'series' : 'movie');
+  const mergedGenres = tmdb?.genre?.length ? tmdb.genre : (omdb?.genre || []);
+  const isAnime = detectIsAnime({ genre: mergedGenres, originalLanguage: (tmdb?.originalLanguage || ''), isAnime: tmdb?.isAnime }, parsed);
+  const detectedType = isAnime ? 'anime' : (baseType === 'series' ? 'series' : 'movie');
+
   const result = {
-    title:       (tmdb?.title || omdb?.title || title),
-    year:        (tmdb?.year || omdb?.year || parsed.messageYear || (isSeries ? null : year) || null),
-    releaseDate: (tmdb?.releaseDate || ''),
-    seasonYear: (tmdb?.seasonYear || null),
+    title:            (tmdb?.title || omdb?.title || title),
+    year:             (tmdb?.year || omdb?.year || parsed.messageYear || (parsed.isSeries ? null : year) || null),
+    releaseDate:      (tmdb?.releaseDate || ''),
+    seasonYear:       (tmdb?.seasonYear || null),
+    totalSeasons:     (tmdb?.totalSeasons || 0),
     originalLanguage: (tmdb?.originalLanguage || ''),
-    poster:      (tmdb?.poster    || omdb?.poster    || ''),
-    backdrop:    (tmdb?.backdrop  || ''),                      // Only TMDB has backdrops
-    rating:      (tmdb?.rating    || omdb?.rating    || 0),
-    description: (tmdb?.description || omdb?.description || ''),
-    genre:       (tmdb?.genre?.length ? tmdb.genre : (omdb?.genre || [])),
-    duration:    (tmdb?.duration  || omdb?.duration  || ''),
-    tmdbId:      (tmdb?.tmdbId    || ''),
-    imdbId:      (omdb?.imdbId    || ''),
-    type:        (tmdb?.type      || omdb?.type      || 'movie'),
-    confidence:  (tmdb?.confidence || 0),
-    // If TMDB has no poster, try OMDB poster as backup, then IMDB fallback
+    poster:           (tmdb?.poster    || omdb?.poster    || ''),
+    backdrop:         (tmdb?.backdrop  || ''),
+    rating:           (tmdb?.rating    || omdb?.rating    || 0),
+    description:      (tmdb?.description || omdb?.description || ''),
+    genre:            mergedGenres,
+    duration:         (tmdb?.duration  || omdb?.duration  || ''),
+    tmdbId:           (tmdb?.tmdbId    || ''),
+    imdbId:           (omdb?.imdbId    || tmdb?.imdbId   || imdbFallback?.imdbId || ''),
+    type:             baseType,
+    isAnime,
+    detectedType,
+    confidence:       (tmdb?.confidence || 0),
     posterSources: {
       tmdb: tmdb?.poster   || '',
       omdb: omdb?.poster   || '',
@@ -792,7 +931,7 @@ router.post('/fetch-meta', auth, async (req, res) => {
       tmdb: tmdb?.backdrop || '',
     },
   };
-  
+
   if (!result.poster) {
     result.poster = imdbFallback?.poster || '';
   }
@@ -939,19 +1078,19 @@ router.post('/manual-add', auth, async (req, res) => {
     if (!downloads.length) return res.status(400).json({ message: 'No valid download URLs found' });
 
     const tmdbId = meta.tmdbId || '';
-    let existing = tmdbId
-      ? await Movie.findOne({ tmdbId: String(tmdbId), type: expectedTypes })
-      : null;
-    const escapedTitle = [...finalTitle].map(char =>
-      '$^.*+?()[]{}|'.includes(char) || char === String.fromCharCode(92)
-        ? String.fromCharCode(92) + char : char
-    ).join('');
-    if (!existing) {
-      existing = await Movie.findOne({
-        title: new RegExp('^' + escapedTitle + '$', 'i'),
-        type: expectedTypes,
-      });
-    }
+    const manualUrls = downloads.flatMap(d => (d.links || []).map(l => l.url)).filter(Boolean);
+    const dbMatch = await findBestDatabaseMatch(Movie, {
+      title: finalTitle,
+      altTitle: title,
+      year: parsed.year,
+      messageYear: parsed.messageYear,
+      type: finalType,
+      expectedTypes,
+      tmdbId: String(tmdbId),
+      imdbId: String(meta.imdbId || ''),
+      urls: manualUrls,
+    });
+    let existing = dbMatch.best;
 
     const seasonYearsFromDownloads = { ...(existing?.seasonYears || {}) };
     for (const download of downloads) {
@@ -1246,17 +1385,25 @@ router.post('/manual-batch', auth, async (req, res) => {
 
       const finalTitle = meta.title || rep.title;
       const expectedTypes = isSeries ? { $in: ['series', 'anime'] } : 'movie';
-      const escapedTitle = [...finalTitle].map(char =>
-        '$^.*+?()[]{}|'.includes(char) || char === String.fromCharCode(92)
-          ? String.fromCharCode(92) + char : char
-      ).join('');
-      const titleRegex = new RegExp('^' + escapedTitle + '$', 'i');
-      let existing = meta.tmdbId
-        ? await Movie.findOne({ tmdbId: String(meta.tmdbId), type: expectedTypes })
-        : null;
-      if (!existing) existing = await Movie.findOne({ title: titleRegex, type: expectedTypes });
+      const batchUrls = items.flatMap(it => (it.links || []).map(l => normalizeGdflixUrl(l.url || ''))).filter(Boolean);
+      const dbMatch = await findBestDatabaseMatch(Movie, {
+        title: finalTitle,
+        altTitle: rep.title,
+        year: titleYearHint,
+        messageYear: rep.messageYear,
+        type: finalType,
+        expectedTypes,
+        tmdbId: String(meta.tmdbId || ''),
+        imdbId: String(meta.imdbId || ''),
+        urls: batchUrls,
+      });
+      let existing = dbMatch.best;
       const { shouldSplitMetadataIdentity, buildTrustedMetadataUpdate } = require('../pipeline_full');
-      if (existing && shouldSplitMetadataIdentity(existing, meta, titleYearHint)) existing = null;
+      if (existing && dbMatch.matchReason !== 'urlMatch' &&
+          typeof shouldSplitMetadataIdentity === 'function' &&
+          shouldSplitMetadataIdentity(existing, meta, titleYearHint)) {
+        existing = null;
+      }
 
       const downloads = [];
       for (const item of items) {

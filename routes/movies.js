@@ -3,6 +3,14 @@ const Movie  = require('../models/Movie');
 const auth   = require('../middleware/auth');
 
 const axios  = require('axios');
+const { findBestDatabaseMatch } = require('../utils/nearTitleMatch');
+const {
+  cleanTitleForApi,
+  normalizeGdflixUrl,
+  detectHost: parserDetectHost,
+  parseManualInput,
+  extractYear,
+} = require('../utils/parser');
 
 // TMDB Memory Cache
 const tmdbCache = {
@@ -331,6 +339,66 @@ router.get('/', async (req, res) => {
   }
 });
 
+// ── GET / POST /api/movies/near-match  (MUST be before /:id) ─────────────────
+// Detects matching/near-matching DB cards by title, year, tmdbId, imdbId, and URLs,
+// plus cleans a raw filename string into structured title/year/type metadata.
+async function handleNearMatch(req, res) {
+  try {
+    const src = req.method === 'POST' ? (req.body || {}) : (req.query || {});
+    const rawTitle = String(src.title || '').trim();
+    const year = src.year ? (parseInt(src.year, 10) || null) : extractYear([rawTitle]);
+    const type = String(src.type || '').trim().toLowerCase();
+    const tmdbId = String(src.tmdbId || '').trim();
+    const imdbId = String(src.imdbId || '').trim();
+    const urls = Array.isArray(src.urls)
+      ? src.urls
+      : (typeof src.urls === 'string' && src.urls.trim() ? src.urls.split(',') : []);
+
+    const parsedManual = rawTitle ? parseManualInput(rawTitle) : null;
+    const cleanedTitle = cleanTitleForApi(rawTitle, year) || parsedManual?.title || rawTitle;
+    const detectedType = parsedManual?.type || (type === 'series' || type === 'anime' ? type : 'movie');
+
+    const expectedTypes = (type === 'movie')
+      ? 'movie'
+      : (type === 'series' || type === 'anime')
+        ? { $in: ['series', 'anime'] }
+        : null; // 'all' or 'auto' searches across movies + series + anime
+
+    const match = (rawTitle || tmdbId || imdbId || urls.length)
+      ? await findBestDatabaseMatch(Movie, {
+          title: cleanedTitle || rawTitle,
+          rawTitle,
+          year,
+          type: detectedType,
+          expectedTypes,
+          tmdbId,
+          imdbId,
+          urls,
+          includeAllCandidates: true,
+        })
+      : { best: null, matchReason: null, score: 0, candidates: [] };
+
+    res.json({
+      cleaned: {
+        title: cleanedTitle,
+        year: year || parsedManual?.year || null,
+        detectedType,
+        season: parsedManual?.season ?? null,
+        episode: parsedManual?.episode ?? null,
+      },
+      bestMatchId: match.best ? String(match.best._id) : null,
+      matchReason: match.matchReason || null,
+      score: match.score || 0,
+      candidates: match.candidates || [],
+    });
+  } catch (err) {
+    res.status(500).json({ message: 'Near-match lookup failed: ' + err.message, candidates: [] });
+  }
+}
+
+router.get('/near-match', auth, handleNearMatch);
+router.post('/near-match', auth, handleNearMatch);
+
 // ── GET /api/movies/:id ───────────────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
   try {
@@ -347,89 +415,146 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// ── Helpers for near-title dedup ─────────────────────────────────────────────
-function normTitleServer(s) {
-  return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-function levenshteinServer(a, b) {
-  const m = a.length, n = b.length;
-  const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-  for (let i = 1; i <= m; i++)
-    for (let j = 1; j <= n; j++)
-      dp[i][j] = a[i-1] === b[j-1]
-        ? dp[i-1][j-1]
-        : 1 + Math.min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]);
-  return dp[m][n];
-}
-function isSimilarServer(a, b) {
-  const na = normTitleServer(a), nb = normTitleServer(b);
-  if (!na || !nb) return false;
-  if (na === nb) return true;
-  if (na.includes(nb) || nb.includes(na)) return true;
-  const maxLen = Math.max(na.length, nb.length);
-  return maxLen > 0 && levenshteinServer(na, nb) / maxLen < 0.3;
+// ── Download normalization & merge helpers ────────────────────────────────────
+function normalizeIncomingDownloads(downloads = []) {
+  return (Array.isArray(downloads) ? downloads : [])
+    .map(dl => {
+      const links = (Array.isArray(dl.links) ? dl.links : [])
+        .map(l => {
+          const url = normalizeGdflixUrl(String(l?.url || '').trim()) || String(l?.url || '').trim();
+          if (!url) return null;
+          const host = l?.host && l.host !== 'Host' && l.host !== 'Download' ? l.host : parserDetectHost(url);
+          return {
+            host,
+            url,
+            isFast: typeof l?.isFast === 'boolean'
+              ? l.isFast
+              : /gdflix|hubcloud|gdlink|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive/i.test(url),
+          };
+        })
+        .filter(Boolean);
+      if (!links.length) return null;
+      return {
+        ...dl,
+        quality: dl.quality || '1080p',
+        size: String(dl.size || '').trim(),
+        filename: String(dl.filename || '').trim(),
+        language: String(dl.language || '').trim(),
+        codec: dl.codec || undefined,
+        hdr: dl.hdr || undefined,
+        audio: dl.audio || undefined,
+        source: dl.source || undefined,
+        season: dl.season != null && dl.season !== '' ? Number(dl.season) : undefined,
+        episode: dl.episode != null && dl.episode !== '' ? Number(dl.episode) : undefined,
+        links,
+      };
+    })
+    .filter(Boolean);
 }
 
-/** Merge new download links into an existing doc; skip exact URL duplicates. */
-async function mergeDownloadsInto(existingId, newDownloads) {
+/** Merge new download variants into an existing doc; never duplicate URLs or collapse distinct encodes/episodes. */
+async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
   const doc = await Movie.findById(existingId);
   if (!doc) return null;
   const existing = Array.isArray(doc.downloads) ? doc.downloads : [];
   const existingUrls = new Set(
-    existing.flatMap(d => (d.links || []).map(l => l.url)).filter(Boolean)
+    existing.flatMap(d => (d.links || []).map(l => normalizeGdflixUrl(String(l?.url || '')) || String(l?.url || ''))).filter(Boolean)
   );
-  for (const nd of (newDownloads || [])) {
-    const freshLinks = (nd.links || []).filter(l => l.url && !existingUrls.has(l.url));
+
+  const normalizedIncoming = normalizeIncomingDownloads(newDownloads);
+  let addedLinks = 0;
+
+  for (const nd of normalizedIncoming) {
+    const freshLinks = nd.links.filter(l => !existingUrls.has(l.url));
     if (!freshLinks.length) continue;
-    // Find matching quality group or push a new one
-    const grp = existing.find(d => d.quality === nd.quality);
-    if (grp) {
-      grp.links = [...(grp.links || []), ...freshLinks];
+
+    // Group into same release slot ONLY when exact filename matches, or full signature matches
+    const slot = existing.find(d => {
+      const oldName = String(d.filename || '').trim().toLowerCase();
+      const newName = String(nd.filename || '').trim().toLowerCase();
+      if (oldName && newName) return oldName === newName;
+      if (!!d.isRepack !== !!nd.isRepack) return false;
+      return (
+        d.quality === nd.quality &&
+        String(d.size || '') === String(nd.size || '') &&
+        String(d.codec || '') === String(nd.codec || '') &&
+        String(d.hdr || '') === String(nd.hdr || '') &&
+        String(d.audio || '') === String(nd.audio || '') &&
+        String(d.language || '') === String(nd.language || '') &&
+        (d.season ?? null) === (nd.season ?? null) &&
+        (d.episode ?? null) === (nd.episode ?? null)
+      );
+    });
+
+    if (slot) {
+      slot.links = [...(slot.links || []), ...freshLinks];
     } else {
       existing.push({ ...nd, links: freshLinks });
     }
     freshLinks.forEach(l => existingUrls.add(l.url));
+    addedLinks += freshLinks.length;
   }
+
   doc.downloads = existing;
   doc.markModified('downloads');
+
+  // Backfill only missing metadata fields cleanly (never erase existing populated data)
+  if (!doc.tmdbId && metaPatch.tmdbId) doc.tmdbId = String(metaPatch.tmdbId);
+  if (!doc.imdbId && metaPatch.imdbId) doc.imdbId = String(metaPatch.imdbId);
+  for (const field of ['poster', 'backdrop', 'description', 'duration', 'originalLanguage', 'releaseDate', 'totalSeasons']) {
+    if (!doc[field] && metaPatch[field]) doc[field] = metaPatch[field];
+  }
+  if ((!doc.genre || !doc.genre.length) && Array.isArray(metaPatch.genre) && metaPatch.genre.length) {
+    doc.genre = metaPatch.genre;
+  }
+  if (!doc.rating && Number(metaPatch.rating) > 0) doc.rating = Number(metaPatch.rating);
+  if (!doc.year && metaPatch.year) doc.year = Number(metaPatch.year);
+  if (metaPatch.type === 'anime' && doc.type !== 'anime') doc.type = 'anime';
+
+  try {
+    const { recomputeAggregates } = require('../pipeline_full');
+    if (typeof recomputeAggregates === 'function') recomputeAggregates(doc);
+  } catch (_) {}
+
   await doc.save();
-  return doc;
+  return { doc, addedLinks };
 }
 
 // ── POST /api/movies ──────────────────────────────────────────────────────────
-// Checks for existing entry by tmdbId OR near-title+year before creating.
+// Checks for existing entry by tmdbId, imdbId, download URLs, or near-title+year before creating.
 router.post('/', auth, async (req, res) => {
   try {
-    const payload = { ...(req.body || {}) };
-    const title   = String(payload.title || '').trim();
-    const year    = parseInt(payload.year) || null;
+    const rawPayload = { ...(req.body || {}) };
+    const forceNew = Boolean(rawPayload.forceNew);
+    delete rawPayload.forceNew;
 
-    // 1. Check by tmdbId
-    if (payload.tmdbId) {
-      const byId = await Movie.findOne({ tmdbId: String(payload.tmdbId) });
-      if (byId) {
-        const merged = await mergeDownloadsInto(byId._id, payload.downloads);
-        return res.status(200).json({ updated: true, movie: merged });
-      }
-    }
+    const payload = {
+      ...rawPayload,
+      downloads: normalizeIncomingDownloads(rawPayload.downloads || []),
+    };
+    const title = String(payload.title || '').trim();
+    const year  = parseInt(payload.year, 10) || null;
+    const urls  = payload.downloads.flatMap(d => (d.links || []).map(l => l.url)).filter(Boolean);
+    const expectedTypes = payload.type === 'series' || payload.type === 'anime'
+      ? { $in: ['series', 'anime'] }
+      : (payload.type === 'movie' ? 'movie' : null);
 
-    // 2. Near-title + year match
-    if (title) {
-      const candidates = await Movie.find({
-        title: { $regex: normTitleServer(title).slice(0, 6), $options: 'i' },
-      }).limit(20);
-      const match = candidates.find(c => {
-        const yearOk = !year || !c.year || Math.abs((c.year || 0) - year) <= 1;
-        return yearOk && isSimilarServer(c.title, title);
+    if (!forceNew && (title || payload.tmdbId || payload.imdbId || urls.length)) {
+      const match = await findBestDatabaseMatch(Movie, {
+        title,
+        year,
+        type: payload.type || 'movie',
+        expectedTypes,
+        tmdbId: payload.tmdbId || '',
+        imdbId: payload.imdbId || '',
+        urls,
       });
-      if (match) {
-        const merged = await mergeDownloadsInto(match._id, payload.downloads);
-        return res.status(200).json({ updated: true, movie: merged });
+      if (match.best) {
+        const { doc, addedLinks } = await mergeDownloadsInto(match.best._id, payload.downloads, payload);
+        return res.status(200).json({ updated: true, matchReason: match.matchReason, addedLinks, movie: doc });
       }
     }
 
-    // 3. Create new
     if (Array.isArray(payload.downloads) && payload.downloads.length) {
       try {
         const { recomputeAggregates } = require('../pipeline_full');
@@ -444,12 +569,12 @@ router.post('/', auth, async (req, res) => {
 });
 
 // ── POST /api/movies/:id/merge-links ─────────────────────────────────────────
-// Merge download links into an existing movie by _id (used by unified add page).
+// Merge download links (and optional missing metadata) into an existing movie by _id.
 router.post('/:id/merge-links', auth, async (req, res) => {
   try {
-    const doc = await mergeDownloadsInto(req.params.id, req.body.downloads || []);
-    if (!doc) return res.status(404).json({ message: 'Not found' });
-    res.json({ message: 'Links merged', movie: doc });
+    const resMerge = await mergeDownloadsInto(req.params.id, req.body.downloads || [], req.body.meta || {});
+    if (!resMerge || !resMerge.doc) return res.status(404).json({ message: 'Not found' });
+    res.json({ message: 'Links merged', addedLinks: resMerge.addedLinks, movie: resMerge.doc });
   } catch (err) {
     if (err.name === 'CastError') return res.status(404).json({ message: 'Not found' });
     res.status(500).json({ message: err.message });
