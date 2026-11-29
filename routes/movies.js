@@ -347,18 +347,112 @@ router.get('/:id', async (req, res) => {
   }
 });
 
+// ── Helpers for near-title dedup ─────────────────────────────────────────────
+function normTitleServer(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+function levenshteinServer(a, b) {
+  const m = a.length, n = b.length;
+  const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++)
+    for (let j = 1; j <= n; j++)
+      dp[i][j] = a[i-1] === b[j-1]
+        ? dp[i-1][j-1]
+        : 1 + Math.min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]);
+  return dp[m][n];
+}
+function isSimilarServer(a, b) {
+  const na = normTitleServer(a), nb = normTitleServer(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.includes(nb) || nb.includes(na)) return true;
+  const maxLen = Math.max(na.length, nb.length);
+  return maxLen > 0 && levenshteinServer(na, nb) / maxLen < 0.3;
+}
+
+/** Merge new download links into an existing doc; skip exact URL duplicates. */
+async function mergeDownloadsInto(existingId, newDownloads) {
+  const doc = await Movie.findById(existingId);
+  if (!doc) return null;
+  const existing = Array.isArray(doc.downloads) ? doc.downloads : [];
+  const existingUrls = new Set(
+    existing.flatMap(d => (d.links || []).map(l => l.url)).filter(Boolean)
+  );
+  for (const nd of (newDownloads || [])) {
+    const freshLinks = (nd.links || []).filter(l => l.url && !existingUrls.has(l.url));
+    if (!freshLinks.length) continue;
+    // Find matching quality group or push a new one
+    const grp = existing.find(d => d.quality === nd.quality);
+    if (grp) {
+      grp.links = [...(grp.links || []), ...freshLinks];
+    } else {
+      existing.push({ ...nd, links: freshLinks });
+    }
+    freshLinks.forEach(l => existingUrls.add(l.url));
+  }
+  doc.downloads = existing;
+  doc.markModified('downloads');
+  await doc.save();
+  return doc;
+}
+
 // ── POST /api/movies ──────────────────────────────────────────────────────────
+// Checks for existing entry by tmdbId OR near-title+year before creating.
 router.post('/', auth, async (req, res) => {
   try {
     const payload = { ...(req.body || {}) };
+    const title   = String(payload.title || '').trim();
+    const year    = parseInt(payload.year) || null;
+
+    // 1. Check by tmdbId
+    if (payload.tmdbId) {
+      const byId = await Movie.findOne({ tmdbId: String(payload.tmdbId) });
+      if (byId) {
+        const merged = await mergeDownloadsInto(byId._id, payload.downloads);
+        return res.status(200).json({ updated: true, movie: merged });
+      }
+    }
+
+    // 2. Near-title + year match
+    if (title) {
+      const candidates = await Movie.find({
+        title: { $regex: normTitleServer(title).slice(0, 6), $options: 'i' },
+      }).limit(20);
+      const match = candidates.find(c => {
+        const yearOk = !year || !c.year || Math.abs((c.year || 0) - year) <= 1;
+        return yearOk && isSimilarServer(c.title, title);
+      });
+      if (match) {
+        const merged = await mergeDownloadsInto(match._id, payload.downloads);
+        return res.status(200).json({ updated: true, movie: merged });
+      }
+    }
+
+    // 3. Create new
     if (Array.isArray(payload.downloads) && payload.downloads.length) {
-      const { recomputeAggregates } = require('../pipeline_full');
-      if (typeof recomputeAggregates === 'function') recomputeAggregates(payload);
+      try {
+        const { recomputeAggregates } = require('../pipeline_full');
+        if (typeof recomputeAggregates === 'function') recomputeAggregates(payload);
+      } catch (_) {}
     }
     const movie = await Movie.create(payload);
     res.status(201).json(movie);
   } catch (err) {
     res.status(400).json({ message: err.message });
+  }
+});
+
+// ── POST /api/movies/:id/merge-links ─────────────────────────────────────────
+// Merge download links into an existing movie by _id (used by unified add page).
+router.post('/:id/merge-links', auth, async (req, res) => {
+  try {
+    const doc = await mergeDownloadsInto(req.params.id, req.body.downloads || []);
+    if (!doc) return res.status(404).json({ message: 'Not found' });
+    res.json({ message: 'Links merged', movie: doc });
+  } catch (err) {
+    if (err.name === 'CastError') return res.status(404).json({ message: 'Not found' });
+    res.status(500).json({ message: err.message });
   }
 });
 
