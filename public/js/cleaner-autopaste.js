@@ -202,7 +202,7 @@
       if (!btn) return;
       const orig = btn.innerHTML;
       btn.classList.add('copied');
-      btn.textContent = '✓ Copied';
+      btn.textContent = 'Copied';
       setTimeout(() => {
         btn.classList.remove('copied');
         btn.innerHTML = orig;
@@ -349,16 +349,16 @@
 
     if (!candidates.length) {
       matchContainer.innerHTML = `
-        <div style="display:flex;align-items:center;gap:8px;padding:8px 11px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);font-size:0.76rem;color:#6ee7b7;font-weight:600;">
-          <span>✦ New Content — No duplicate card found in DB (will create a new card)</span>
+        <div style="display:flex;align-items:center;padding:8px 11px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);font-size:0.76rem;color:#6ee7b7;font-weight:600;">
+          <span>New title — no duplicate in DB</span>
         </div>`;
       return;
     }
 
     matchContainer.innerHTML = `
       <div style="background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.34);border-radius:10px;padding:10px 12px;">
-        <div style="font-size:0.75rem;font-weight:700;color:#fbbf24;margin-bottom:7px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <span>⚡ Existing DB Card Detected — Quick Paste will merge into existing instead of duplicating</span>
+        <div style="font-size:0.75rem;font-weight:700;color:#fbbf24;margin-bottom:7px;">
+          <span>Existing DB match — will update on publish</span>
         </div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           ${candidates.slice(0, 3).map(c => `
@@ -375,8 +375,8 @@
                 </div>
               </div>
               <div style="display:flex;gap:5px;flex-shrink:0;">
-                ${typeof onSelectExisting === 'function' ? `<button type="button" class="btn-secondary btn-sm qp-use-existing" data-id="${escapeHtml(c._id)}" style="font-size:0.69rem;padding:4px 9px;">Load Card</button>` : ''}
-                <a href="/watch?id=${encodeURIComponent(c._id)}" target="_blank" class="btn-secondary btn-sm" style="font-size:0.69rem;padding:4px 8px;text-decoration:none;">View ↗</a>
+                ${typeof onSelectExisting === 'function' ? `<button type="button" class="btn-secondary btn-sm qp-use-existing" data-id="${escapeHtml(c._id)}" style="height:28px;font-size:0.7rem;padding:0 10px;">Load</button>` : ''}
+                <a href="/watch?id=${encodeURIComponent(c._id)}" target="_blank" class="btn-secondary btn-sm" style="height:28px;font-size:0.7rem;padding:0 9px;text-decoration:none;">View</a>
               </div>
             </div>
           `).join('')}
@@ -402,26 +402,26 @@
     }
 
     const detectedType = XloopFormats.detectContentType(options.rawText || '', fns, data.contentType);
-    const typeEmoji = detectedType === 'anime' ? '🌸 Anime' : detectedType === 'series' ? '📺 Series' : '🎬 Movie';
+    const typeLabel = detectedType === 'anime' ? 'Anime' : detectedType === 'series' ? 'Series' : 'Movie';
     const metaLine = [
       data.title ? `${data.title}` : '',
       data.year ? `${data.year}` : '',
-      typeEmoji,
-      `${Math.max(fns.length, items.length)} release${Math.max(fns.length, items.length) === 1 ? '' : 's'}`,
+      typeLabel,
+      `${Math.max(fns.length, items.length)} file${Math.max(fns.length, items.length) === 1 ? '' : 's'}`,
     ].filter(Boolean).join(' · ');
 
     container.style.display = 'block';
     container.innerHTML = `
-      <div style="margin-top:14px;background:rgba(15,23,42,0.62);border:1px solid rgba(99,179,237,0.28);border-radius:12px;padding:14px;">
+      <div style="margin-top:14px;background:rgba(15,23,42,0.58);border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:13px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-          <div style="font-size:0.8rem;font-weight:700;color:#93c5fd;">✦ Cleaned &amp; Auto-Detected · ${escapeHtml(metaLine)}</div>
+          <div style="font-size:0.79rem;font-weight:700;color:#93c5fd;">${escapeHtml(metaLine)}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn-secondary btn-sm cleaner-copy-all-fn" style="font-size:0.72rem;padding:4px 10px;">Copy All Filenames</button>
-            ${typeof options.onFillForm === 'function' ? '<button type="button" class="btn-primary btn-sm cleaner-fill-form" style="font-size:0.72rem;padding:4px 10px;">⬇ Fill Manual Form</button>' : ''}
+            <button type="button" class="btn-secondary btn-sm cleaner-copy-all-fn" style="height:29px;font-size:0.72rem;padding:0 11px;">Copy Filenames</button>
+            ${typeof options.onFillForm === 'function' ? '<button type="button" class="btn-primary btn-sm cleaner-fill-form" style="height:29px;font-size:0.72rem;padding:0 11px;">Fill Manual Form</button>' : ''}
           </div>
         </div>
         <div id="quick-paste-db-matches" style="margin-bottom:10px;">
-          <div style="font-size:0.74rem;color:rgba(255,255,255,0.55);">⏳ Checking database for existing card / near titles...</div>
+          <div style="font-size:0.74rem;color:rgba(255,255,255,0.55);">Checking DB...</div>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px;">
           ${items.map((entry, idx) => {
@@ -435,7 +435,7 @@
                 ${fn ? `
                   <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
                     <code style="flex:1;font-size:0.74rem;color:#e2e8f0;word-break:break-all;">${escapeHtml(fn)}</code>
-                    <button type="button" class="btn-secondary btn-sm cleaner-copy-one" data-idx="${idx}" style="font-size:0.68rem;padding:3px 9px;flex-shrink:0;">Copy</button>
+                    <button type="button" class="btn-secondary btn-sm cleaner-copy-one" data-idx="${idx}" style="height:26px;font-size:0.68rem;padding:0 9px;flex-shrink:0;">Copy</button>
                   </div>
                 ` : ''}
                 ${specs.length ? `
@@ -539,29 +539,26 @@
       const pasteBtn = document.createElement('button');
       pasteBtn.type = 'button';
       pasteBtn.className = 'btn btn-secondary btn-secondary-action';
-      pasteBtn.style.cssText = 'font-size:0.8rem;padding:8px 13px;';
-      pasteBtn.textContent = '📋 Auto-Paste';
+      pasteBtn.textContent = 'Auto-Paste';
 
       const cleanBtn = document.createElement('button');
       cleanBtn.type = 'button';
       cleanBtn.className = 'btn btn-secondary btn-secondary-action';
-      cleanBtn.style.cssText = 'font-size:0.8rem;padding:8px 13px;';
-      cleanBtn.textContent = '✦ Clean & Check DB';
+      cleanBtn.textContent = 'Clean & Check';
 
       const openCleanerLink = document.createElement('a');
       openCleanerLink.href = '/admin/cleaner.html';
       openCleanerLink.className = 'btn btn-secondary btn-secondary-action';
-      openCleanerLink.style.cssText = 'font-size:0.8rem;padding:8px 12px;text-decoration:none;';
-      openCleanerLink.textContent = '↗ Full Cleaner';
+      openCleanerLink.textContent = 'Full Cleaner';
 
       const autoLabel = document.createElement('label');
-      autoLabel.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font-size:0.75rem;color:rgba(255,255,255,0.65);cursor:pointer;margin:0;text-transform:none;letter-spacing:0;font-weight:600;';
+      autoLabel.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:rgba(255,255,255,0.68);cursor:pointer;margin:0 0 0 auto;text-transform:none;letter-spacing:0;font-weight:600;white-space:nowrap;';
       const autoCheck = document.createElement('input');
       autoCheck.type = 'checkbox';
       autoCheck.checked = true;
-      autoCheck.style.cssText = 'width:15px;height:15px;margin:0;min-height:0;';
+      autoCheck.style.cssText = 'width:15px;height:15px;margin:0;min-height:0;accent-color:var(--accent);';
       autoLabel.appendChild(autoCheck);
-      autoLabel.appendChild(document.createTextNode('Auto-clean on paste'));
+      autoLabel.appendChild(document.createTextNode('Auto-clean'));
 
       actionsRow.insertBefore(pasteBtn, actionsRow.firstChild);
       actionsRow.appendChild(cleanBtn);
@@ -571,12 +568,12 @@
       const runClean = async (autoFill) => {
         const raw = textarea.value.trim();
         if (!raw) {
-          if (statusEl) statusEl.textContent = 'Paste some text first!';
+          if (statusEl) statusEl.textContent = 'Paste text first';
           return null;
         }
         try {
           if (statusEl) {
-            statusEl.textContent = '✦ Cleaning & detecting DB matches...';
+            statusEl.textContent = 'Checking DB...';
             statusEl.style.color = '#93c5fd';
           }
           const data = await callCleanerApi({ rawText: raw });
@@ -588,17 +585,17 @@
           }
           if (statusEl) {
             const matchNote = nearMatch?.bestMatchId
-              ? ' — Existing card found in DB (will update)'
-              : (nearMatch?.candidates?.length ? ' — Similar title found in DB' : '');
+              ? ' · Existing match'
+              : (nearMatch?.candidates?.length ? ' · Similar in DB' : '');
             statusEl.textContent = data.cleanedFilenames?.length
-              ? `✓ Cleaned ${data.cleanedFilenames.length} version(s) (${detectedType.toUpperCase()})${matchNote}`
-              : 'No downloadable filenames detected.';
+              ? `${data.cleanedFilenames.length} cleaned (${detectedType.toUpperCase()})${matchNote}`
+              : 'No downloadable files found';
             statusEl.style.color = data.cleanedFilenames?.length ? '#10b981' : '#f59e0b';
           }
           return data;
         } catch (err) {
           if (statusEl) {
-            statusEl.textContent = `Cleaner error: ${err.message}`;
+            statusEl.textContent = err.message;
             statusEl.style.color = '#f87171';
           }
           return null;
@@ -624,7 +621,7 @@
         }
       });
       if (statusEl && handoff.cleanedFilenames?.length) {
-        statusEl.textContent = `✓ Loaded ${handoff.cleanedFilenames.length} cleaned version(s) from Filename Cleaner!`;
+        statusEl.textContent = `Loaded ${handoff.cleanedFilenames.length} file(s)`;
         statusEl.style.color = '#10b981';
       }
     }

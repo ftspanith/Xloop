@@ -324,27 +324,24 @@
     
     <!-- QUICK PASTE SECTION -->
     <div class="card" style="margin-bottom:20px; border-color:var(--accent);">
-      <div class="card-title"><span aria-hidden="true">↳</span> Quick Paste Auto-Import</div>
-      <p style="font-size:0.85rem; color:var(--text2); margin-bottom:12px;">
-        Paste text exactly as you would send it on Telegram (filename + URL). The system will automatically detect the movie, fetch TMDB posters, and publish it immediately.
-      </p>
-      <textarea id="quick-paste-text" rows="5" class="form-input" placeholder="Pushpa.2.The.Rule.2024.1080p.mkv&#10;https://gdflix.com/..."></textarea>
-      <div style="margin-top:12px; display:flex; align-items:center; gap:15px;">
-        <button class="btn btn-primary" onclick="submitQuickPaste()"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="m5 5 2 2m10 10 2 2"/></svg>Auto Process &amp; Publish</button>
-        <span id="quick-paste-status" style="font-size:0.85rem; font-weight:600;"></span>
+      <div class="card-title">Quick Paste</div>
+      <textarea id="quick-paste-text" rows="5" class="form-input" placeholder="Paste filename + links..."></textarea>
+      <div style="margin-top:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="submitQuickPaste()">Process &amp; Publish</button>
+        <span id="quick-paste-status" style="font-size:0.84rem; font-weight:600;"></span>
       </div>
     </div>
 
     <!-- MANUAL ADD SECTION -->
     <div class="card">
-      <div class="card-title"><span aria-hidden="true">✎</span> Manual Entry (Overrides)</div>
+      <div class="card-title">Manual Entry</div>
 
       <div class="form-row">
         <div class="form-group" style="margin-bottom:0">
-          <label>Movie / Show Title *</label>
+          <label>Title *</label>
           <div style="display:flex;gap:8px;">
-            <input type="text" id="add-title" placeholder="e.g. Pushpa The Rule or raw filename" oninput="scheduleManagerNearMatch()" style="flex:1;">
-            <button type="button" class="btn btn-secondary btn-sm" onclick="cleanManagerTitle()" title="Clean filename & check existing DB cards" style="white-space:nowrap;">✦ Clean</button>
+            <input type="text" id="add-title" placeholder="Title or filename" oninput="scheduleManagerNearMatch()" style="flex:1;">
+            <button type="button" class="btn btn-secondary-action" onclick="cleanManagerTitle()" style="white-space:nowrap;">Clean</button>
           </div>
           <div id="manager-near-match" style="margin-top:8px;"></div>
         </div>
@@ -807,7 +804,7 @@ async function fetchPreview() {
   document.getElementById('preview-badges').innerHTML = (data.genre||[]).map(g=>`<span class="badge badge-blue">${escapeHtml(g)}</span>`).join('')
     + `<span class="badge ${resolvedType==='movie'?'badge-green':'badge-yellow'}">${escapeHtml(resolvedType.toUpperCase())}</span>`;
   document.getElementById('preview-card').classList.add('show');
-  showStatus('fetch-status', `✓ Auto-detected ${resolvedType.toUpperCase()}: ${data.title} (${data.year || '?'})`, 'success');
+  showStatus('fetch-status', `Detected ${resolvedType.toUpperCase()}: ${data.title} (${data.year || '?'})`, 'success');
   checkManagerNearMatch();
 }
 
@@ -820,7 +817,7 @@ function scheduleManagerNearMatch() {
 async function cleanManagerTitle() {
   const inp = document.getElementById('add-title');
   const raw = inp.value.trim();
-  if (!raw) return showStatus('fetch-status', 'Enter a title or filename first.', 'error');
+  if (!raw) return showStatus('fetch-status', 'Enter title first.', 'error');
   const res = await XloopCleaner.checkNearMatches({
     title: raw,
     year: document.getElementById('add-year').value.trim() || null,
@@ -850,7 +847,7 @@ function renderManagerNearMatches(res) {
   const list = Array.isArray(res?.candidates) ? res.candidates : [];
   if (!list.length) { box.innerHTML = ''; return; }
   box.innerHTML = `<div style="background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.32);border-radius:8px;padding:8px 10px;font-size:0.76rem;color:#fbbf24;">
-    ⚡ Matching card in DB (will merge automatically on save): ${list.slice(0,2).map(c => `<strong>${escapeHtml(c.title)}</strong> (${c.year||'?'}) [${escapeHtml(c.reason||'Match')}]`).join(' · ')}
+    DB Match (merges on save): ${list.slice(0,2).map(c => `<strong>${escapeHtml(c.title)}</strong> (${c.year||'?'})`).join(' · ')}
   </div>`;
 }
 
@@ -936,17 +933,17 @@ async function submitQuickPaste() {
     if (data.errors && data.errors.length > 0) {
       showStatus('quick-paste-status', data.errors[0], 'error');
     } else if ((data.updatedCount || 0) > 0) {
-      showStatus('quick-paste-status', `✓ Updated existing DB card "${data.addedTitle || 'content'}" (no duplicate)!`, 'success');
+      showStatus('quick-paste-status', `Updated existing "${data.addedTitle || 'content'}"`, 'success');
       document.getElementById('quick-paste-text').value = '';
       if (previewEl) { previewEl.style.display = 'none'; previewEl.innerHTML = ''; delete previewEl.dataset.matchedMovieId; }
       debounceSearch();
     } else if ((data.successCount || 0) > 0) {
-      showStatus('quick-paste-status', `✨ Created "${data.addedTitle || 'content'}" successfully!`, 'success');
+      showStatus('quick-paste-status', `Published "${data.addedTitle || 'content'}"`, 'success');
       document.getElementById('quick-paste-text').value = '';
       if (previewEl) { previewEl.style.display = 'none'; previewEl.innerHTML = ''; delete previewEl.dataset.matchedMovieId; }
       debounceSearch();
     } else if ((data.duplicateCount || 0) > 0) {
-      showStatus('quick-paste-status', '✓ Already in database — all links synced!', 'success');
+      showStatus('quick-paste-status', 'Already synced in DB', 'success');
       document.getElementById('quick-paste-text').value = '';
     } else {
       showStatus('quick-paste-status', data.message || 'Could not detect content.', 'error');

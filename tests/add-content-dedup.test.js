@@ -201,10 +201,12 @@ test('Unified Add Content UI and cleaner-autopaste remove JSON format and separa
   // Redirect page keeps working without full old duplicate form
   assert.match(addSeriesHtml, /add-movie\.html\?type=series/);
 
-  // Auto-paste removes all JSON UI prompts
+  // Auto-paste removes all JSON UI prompts and distracting emoji icons
   assert.doesNotMatch(autopasteJs, /Clean & Preview JSON|Copy JSON|Fill Form & JSON|View XLOOP JSON Array|JSON ready!/i);
+  assert.doesNotMatch(addHtml, /[⚡📋✦🎬📺🌸✏✨]/);
+  assert.doesNotMatch(autopasteJs, /[⚡📋✦🎬📺🌸✏✨]/);
   assert.match(autopasteJs, /checkNearMatches/);
-  assert.match(autopasteJs, /Clean & Check DB/);
+  assert.match(autopasteJs, /Clean & Check/);
 
   // Sidebars use unified "+ Add Content" instead of separate "+ Add Movie" / "+ Add Series"
   const adminPages = [
