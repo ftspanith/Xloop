@@ -532,12 +532,13 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
   let added = 0, updated = 0, skipped = 0, noMeta = 0;
 
-  // ── Group by title+year for TMDB efficiency ───────────────────────────────────────
+  // ── Group by title+year+contentType so movie and series/anime never collapse ─
   const groups = {};
   for (const item of deduped) {
     const seriesEntry = !!(item.isSeries || item.contentType === 'series' || item.contentType === 'anime');
+    const typeBucket = item.contentType === 'anime' ? 'anime' : (seriesEntry ? 'series' : 'movie');
     const groupYear = seriesEntry ? (item.messageYear || '') : (item.messageYear || item.year || '');
-    const key = `${(item.title || '').toLowerCase().trim()}__${groupYear}`;
+    const key = `${(item.title || '').toLowerCase().trim()}__${groupYear}__${typeBucket}`;
     if (!groups[key]) groups[key] = { items: [], msgDate: item.date || null };
     if (item.date && (!groups[key].msgDate || item.date < groups[key].msgDate)) groups[key].msgDate = item.date;
     groups[key].items.push(item);
@@ -1095,7 +1096,26 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         };
 
         if (dbRec) {
-          const duplicateDownloadIndex = dbRec.downloads?.findIndex(d => d.links?.some(l => l.url === finalUrl)) ?? -1;
+          const sameResourceUrl = (u1, u2) => {
+            const a = String(u1 || '').trim().replace(/^http:\/\//i, 'https://').replace(/\/$/, '').toLowerCase();
+            const b = String(u2 || '').trim().replace(/^http:\/\//i, 'https://').replace(/\/$/, '').toLowerCase();
+            if (!a || !b) return false;
+            if (a === b) return true;
+            try {
+              const pa = new URL(a);
+              const pb = new URL(b);
+              const ha = detectHost(a);
+              const hb = detectHost(b);
+              return ha !== 'Download' && ha === hb && pa.pathname === pb.pathname && pa.search === pb.search;
+            } catch (_) {
+              return false;
+            }
+          };
+          const langSig = (langStr, fnStr) => classifyLanguages(langStr || '', fnStr || '')
+            .languages.slice().sort().join('|');
+          const newLangSig = langSig(language, filename);
+
+          const duplicateDownloadIndex = dbRec.downloads?.findIndex(d => d.links?.some(l => sameResourceUrl(l.url, finalUrl))) ?? -1;
           if (duplicateDownloadIndex >= 0) {
             const trustedSet = buildTrustedMetadataUpdate(dbRec, Object.assign({}, verifiedTmdbMeta, { imdbId: (verifiedTmdbMeta && verifiedTmdbMeta.imdbId) || meta.imdbId || '' }), correctSeason || rep.season || null);
             if (Object.keys(trustedSet).length && applyFieldSet(dbRec, trustedSet)) {
@@ -1121,9 +1141,12 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
               : true;
             if (!seasOk) continue;
 
-            // Never merge a repack with its older main/original release. They remain
-            // separate download rows, and the display ranking puts repacks first.
+            // Never merge distinct repacks, HDR formats, IMAX flags, or explicit language tracks.
             if (!!ex.isRepack !== !!newDl.isRepack) continue;
+            if (String(ex.hdr || '') !== String(newDl.hdr || '')) continue;
+            if (!!ex.isIMAX !== !!newDl.isIMAX) continue;
+            const exLangSig = langSig(ex.language, ex.filename);
+            if (exLangSig && newLangSig && exLangSig !== newLangSig) continue;
 
             // TIER 1 — Filename match: same .mkv/.mp4 name = definitely same file
             const exFn  = (ex.filename  || '').trim().toLowerCase();
@@ -1136,14 +1159,15 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             const exMB    = toMB(ex.size);
             const bothKnown = newMB > 0 && exMB > 0;
             const pct       = bothKnown ? Math.abs(newMB - exMB) / Math.max(newMB, exMB) : 1;
-            // Within 5%: definitely the same encode (was 3%, loosened further)
             const sizeClose = bothKnown && pct < 0.05;
             const exCodec   = (ex.codec || '').toLowerCase().trim();
             const newCodec  = (codec    || '').toLowerCase().trim();
             const codecOk   = !exCodec || !newCodec || exCodec === newCodec;
+            const exHostsInGroup = (ex.links || []).map(l => detectHost(l.url));
+            const sameHostInEx = exHostsInGroup.includes(host);
 
-            // TIER 2 — Quality + size + codec: same quality, size within 5%, same codec
-            if (qualOk && sizeClose && codecOk) {
+            // TIER 2 — Quality + size + codec (+ compatible language, only merge same host when filename isn't a distinct encode)
+            if (qualOk && sizeClose && codecOk && (!sameHostInEx || !exFn || !newFn)) {
               matchedIdx = j;
               if (language && language !== 'Multi' && (!ex.language || ex.language === 'Multi')) {
                 ex.language = language;
@@ -1152,7 +1176,6 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             }
 
             // TIER 3 — Quality + language + both sizes unknown + filename prefix matches
-            // Requires 60%+ filename similarity so we don't collapse two different no-size rips
             const langNorm    = (s) => (s||'').toLowerCase().replace(/\s+/g,'');
             const langOk      = langNorm(ex.language) === langNorm(language);
             const bothUnknown = !size && !ex.size;
@@ -1160,7 +1183,6 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
               if (!exFn || !newFn) return false;
               const shorter = Math.min(exFn.length, newFn.length);
               if (shorter < 6) return false;
-              // Count matching leading characters
               let common = 0;
               while (common < shorter && exFn[common] === newFn[common]) common++;
               return common / shorter >= 0.6;
@@ -1169,14 +1191,10 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
               matchedIdx = j; break;
             }
 
-            // TIER 4 — Quality + host + size bucket: same quality, same host, same size bracket
-            // "Same size bracket" = both sizes unknown OR sizes within 5%.
-            // This prevents 1080p GDFlix and 720p GDFlix from being collapsed.
-            // Also prevents two DIFFERENT 1080p GDFlix rips with different sizes from collapsing.
-            const exHostsInGroup = (ex.links || []).map(l => detectHost(l.url));
-            const hostMatch = qualOk && exHostsInGroup.includes(host);
+            // TIER 4 — Cross-host mirror merge only: add a new mirror host onto matching quality + size + codec slot
+            const hostMatchNewMirror = qualOk && codecOk && !sameHostInEx;
             const sizeBracketOk = bothKnown ? sizeClose : (!size && !ex.size);
-            if (hostMatch && sizeBracketOk) {
+            if (hostMatchNewMirror && sizeBracketOk && (!exFn || !newFn || fnPrefixOk)) {
               matchedIdx = j; break;
             }
           }
@@ -1226,22 +1244,21 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             if (dbRec.downloads[matchedIdx].language) {
               metaSet[`downloads.${matchedIdx}.language`] = dbRec.downloads[matchedIdx].language;
             }
+            const contentLinkCap = (finalType === 'series' || finalType === 'anime') ? 250 : 60;
             const existLinks = dbRec.downloads[matchedIdx]?.links || [];
-            // Skip: exact same URL already stored
-            if (existLinks.some(l => l.url === finalUrl)) { localSkipped++; continue; }
-            // Skip: same host already in this group AND sizes also match (true duplicate mirror).
-            // If sizes differ, the new link is a different rip from the same host — keep it.
-            const sameHostInGroup = existLinks.some(l => detectHost(l.url) === host);
-            const sizesMatchExisting = existLinks.some(l => {
-              const lMB = toMB(dbRec.downloads[matchedIdx]?.size);
-              return detectHost(l.url) === host && sizesWithinFivePercent(newMB, lMB);
-            });
-            if (sameHostInGroup && sizesMatchExisting) { localSkipped++; continue; }
-            // Cap: max 8 links per individual quality group
-            if (existLinks.length >= 8) { localSkipped++; continue; }
-            // Cap: max 30 total links per content
+            // Skip only if the exact URL or exact provider file resource is already stored
+            if (existLinks.some(l => sameResourceUrl(l.url, finalUrl))) { localSkipped++; continue; }
+            const sameHostCount = existLinks.filter(l => detectHost(l.url) === host).length;
+            const exFnMatched = (matchedDownload.filename || '').trim().toLowerCase();
+            const newFnMatched = filename.trim().toLowerCase();
+            // Keep up to 2 mirrors per host if URLs genuinely differ (e.g. rotated backup file IDs)
+            if (sameHostCount >= 2 || (sameHostCount >= 1 && exFnMatched && exFnMatched === newFnMatched && sizesWithinFivePercent(newMB, toMB(matchedDownload.size)))) {
+              // Still allow if same filename lacks another link ID? No, identical file & host backup capped at 2
+              if (sameHostCount >= 2) { localSkipped++; continue; }
+            }
+            if (existLinks.length >= 10) { localSkipped++; continue; }
             const totalLinksInContent = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
-            if (totalLinksInContent >= 30) { localSkipped++; continue; }
+            if (totalLinksInContent >= contentLinkCap) { localSkipped++; continue; }
 
             applyFieldSet(dbRec, metaSet);
             if (!Array.isArray(dbRec.downloads[matchedIdx].links)) dbRec.downloads[matchedIdx].links = [];
@@ -1251,9 +1268,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             pendingLogs.push(`[MERGED] ${dbRec.title} | ${quality} -> ${host}`);
             localUpdated++;
           } else {
-            // New download group — cap at 30 total links per content
+            const contentLinkCap = (finalType === 'series' || finalType === 'anime') ? 250 : 60;
             const totalLinksInContent2 = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
-            if (totalLinksInContent2 >= 30) { localSkipped++; continue; }
+            if (totalLinksInContent2 >= contentLinkCap) { localSkipped++; continue; }
             applyFieldSet(dbRec, metaSet);
             dbRec.downloads.push(newDl);
             recomputeAggregates(dbRec);

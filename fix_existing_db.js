@@ -25,7 +25,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const Movie = require('./models/Movie');
-const { detectHost, toMB, detectCodec, normalizeGdflixUrl } = require('./utils/parser');
+const { detectHost, toMB, detectCodec, normalizeGdflixUrl, classifyLanguages } = require('./utils/parser');
 
 const IS_DRY_RUN = process.argv.includes('--dry-run');
 
@@ -196,6 +196,18 @@ async function run() {
         if (!qOk || !seOk) continue;
         // Never merge a repack into a non-repack group and vice-versa
         if (!!ex.isRepack !== !!dl.isRepack) continue;
+        // Never merge distinct HDR, incompatible codecs, differing explicit languages, or >5% size diffs
+        if (String(ex.hdr || '') !== String(dl.hdr || '')) continue;
+        if (ex.codec && dl.codec && ex.codec !== 'Other' && dl.codec !== 'Other' && ex.codec !== dl.codec) continue;
+        const exLangs = classifyLanguages(ex.language || '', ex.filename || '').languages.slice().sort().join('|');
+        const dlLangs = classifyLanguages(dl.language || '', dl.filename || '').languages.slice().sort().join('|');
+        if (exLangs && dlLangs && exLangs !== dlLangs) continue;
+        const exMB = toMB(ex.size);
+        const dlMB = toMB(dl.size);
+        if (exMB > 0 && dlMB > 0 && Math.abs(exMB - dlMB) / Math.max(exMB, dlMB) >= 0.05) continue;
+        const exFnNorm = String(ex.filename || '').trim().toLowerCase();
+        const dlFnNorm = String(dl.filename || '').trim().toLowerCase();
+        if (exFnNorm && dlFnNorm && exFnNorm !== dlFnNorm) continue;
 
         const exHosts = new Set(ex.links.map(l => l.host || detectHost(l.url)));
         const shared = [...dlHosts].some(h => exHosts.has(h));
@@ -236,12 +248,13 @@ async function run() {
     if (merged.length !== downloads.length) changed = true;
     downloads = merged;
 
-    // 5. Enforce 40-link total cap per movie
+    // 5. Enforce reasonable link cap (higher for multi-season series/anime)
+    const maxLinksForDoc = (movie.type === 'series' || movie.type === 'anime') ? 250 : 60;
     const totalLinks = downloads.reduce((sum, d) => sum + d.links.length, 0);
-    if (totalLinks > MAX_LINKS) {
+    if (totalLinks > maxLinksForDoc) {
       changed = true;
-      changesSummary.cappedLinks += (totalLinks - MAX_LINKS);
-      let remaining = MAX_LINKS;
+      changesSummary.cappedLinks += (totalLinks - maxLinksForDoc);
+      let remaining = maxLinksForDoc;
       downloads = downloads.map(dl => {
         const keep = Math.min(dl.links.length, remaining);
         remaining = Math.max(0, remaining - keep);

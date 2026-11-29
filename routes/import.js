@@ -371,150 +371,14 @@ router.post('/bulk', auth, async (req, res) => {
   }
 
   // ── Smart block segmenter ──────────────────────────────────────────────────
-  // Handles all common paste formats from users while preserving shared headers:
-  //  A. Blank-line separated:     filename\nURL\n\nfilename\nURL
-  //  B. Dense no-blank:           filename\nURL\nfilename\nURL
-  //  C. Numbered list:            1. filename\nURL\n2. filename\nURL
-  //  D. Orphan URL / Orphan Title: Heading\n\nfilename\n\nURL\n\n720p\nURL
-  const isUrl = (l) => /^[>\u2022•\-*»➣➤]*\s*https?:\/\//i.test((l||'').trim());
-  const isHostOrNoiseLine = (l) => {
-    const t = (l||'').trim();
-    if (!t) return true;
-    if (/^(?:GDFlix|HubCloud|GDLink|TMBCloud|FilePress|FileBee|DriveNext|AppDrive|TeraBox|GoFile|PixelDrain|1Fichier|StreamTape|Download|Link\s*\d*|Mirror\s*\d*|Server\s*\d*|Click\s*Here|Backup|Size\s*:?|File\s*Size\s*:?)\s*:?$/i.test(t)) return true;
-    if (/^(?:Size|File\s*Size)\s*[:=\-]/i.test(t)) return true;
-    if (/^[\s\[\](){}|,:;=\-]*(?:\d+(?:[.,]\d+)?)\s*(?:TB|GB|MB|KB|TiB|GiB|MiB)[\s\[\](){}|,:;=\-]*$/i.test(t)) return true;
-    if (typeof isMetadataLine === 'function' && isMetadataLine(t)) return true;
-    return false;
-  };
-  const isFilename = (l) => {
-    const t = (l||'').trim();
-    return t.length > 5 && !isUrl(t) && !isHostOrNoiseLine(t) && (
-      /\.(mkv|mp4|avi|zip|rar|m2ts|mov|iso)\b/i.test(t) ||
-      /\b(4320p|2160p|1440p|1080p|720p|480p|4K|UHD|WEB[-\s]?DL|WEBRip|BluRay|REMUX|HEVC|x265|x264)\b/i.test(t)
-    );
-  };
-  const isUrlOnlyBlock = (b) => b.split('\n').every(l => !l.trim() || isUrl(l) || isHostOrNoiseLine(l));
-  const blockHasUrl = (b) => b.split('\n').some(isUrl);
-  const blockHasDistinctTitle = (b) => {
-    const lines = b.split('\n').map(l => l.trim()).filter(l => l && !isUrl(l) && !isHostOrNoiseLine(l));
-    return lines.some(l => {
-      const cleaned = cleanTitleForApi(l);
-      return cleaned && cleaned.length >= 2 && !/^(?:\d{3,4}p|4k|uhd|hdr|web|hevc|avc|x26[45]|s\d{1,2}(?:e\d{1,3})?)$/i.test(cleaned);
-    });
-  };
-  const NUMBERED_SPLIT_RE = /(?=\n\d+\.\s+.{5,})/;
   const expandedMessages = [];
-
   for (const msgObj of messages) {
     if (!msgObj?.text) continue;
     const normText = msgObj.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
-
-    // Strategy C: numbered list
-    const numberedMatches = normText.match(/^\d+\.\s+/mg) || [];
-    if (numberedMatches.length >= 2) {
-      const chunks = normText.split(NUMBERED_SPLIT_RE)
-        .map(b => b.replace(/^\n/, '').replace(/^\d+\.\s+/, '').trim())
-        .filter(Boolean);
-      for (const c of chunks) expandedMessages.push({ ...msgObj, text: c });
-      continue;
+    if (!normText) continue;
+    for (const block of splitMultiTitleMessage(normText)) {
+      if (block.trim()) expandedMessages.push({ ...msgObj, text: block.trim() });
     }
-
-    // Strategy A/D: double-newline split
-    let rawBlocks = normText.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
-    if (rawBlocks.length > 1) {
-      // 1) Merge URL/label-only blocks BACKWARD into preceding block
-      const merged = [];
-      for (const block of rawBlocks) {
-        if (merged.length > 0 && isUrlOnlyBlock(block)) {
-          merged[merged.length - 1] += '\n' + block;
-        } else {
-          merged.push(block);
-        }
-      }
-      // 2) Merge header-only (no URL) blocks FORWARD into the next block & remember shared post header
-      const resolvedBlocks = [];
-      let pendingHeader = '';
-      let sharedPostHeader = '';
-      for (const block of merged) {
-        if (!blockHasUrl(block)) {
-          if (!sharedPostHeader && blockHasDistinctTitle(block)) {
-            sharedPostHeader = block.split('\n')[0].trim();
-          }
-          pendingHeader = pendingHeader ? (pendingHeader + '\n' + block) : block;
-          continue;
-        }
-        let fullBlock = pendingHeader ? (pendingHeader + '\n' + block) : block;
-        pendingHeader = '';
-        if (!blockHasDistinctTitle(fullBlock) && sharedPostHeader) {
-          fullBlock = sharedPostHeader + '\n' + fullBlock;
-        }
-        resolvedBlocks.push(fullBlock);
-      }
-      if (pendingHeader && resolvedBlocks.length) {
-        resolvedBlocks[resolvedBlocks.length - 1] += '\n' + pendingHeader;
-      }
-
-      // Sub-split each merged block only when it has multiple filename+URL slots
-      for (const block of (resolvedBlocks.length ? resolvedBlocks : merged)) {
-        const bLines = block.split('\n').map(l => l.trim()).filter(Boolean);
-        const urlCount = bLines.filter(isUrl).length;
-        if (urlCount <= 1) {
-          expandedMessages.push({ ...msgObj, text: block });
-          continue;
-        }
-        const subBlocks = [];
-        let cur = [];
-        let seenUrl = false;
-        for (const line of bLines) {
-          if (isUrl(line)) {
-            cur.push(line);
-            seenUrl = true;
-          } else if (seenUrl && isFilename(line)) {
-            if (cur.length) subBlocks.push(cur.join('\n'));
-            cur = sharedPostHeader && !blockHasDistinctTitle(line) ? [sharedPostHeader, line] : [line];
-            seenUrl = false;
-          } else {
-            cur.push(line);
-          }
-        }
-        if (cur.length) subBlocks.push(cur.join('\n'));
-        for (const sb of (subBlocks.length > 1 ? subBlocks : [block])) {
-          if (sb.trim()) expandedMessages.push({ ...msgObj, text: sb.trim() });
-        }
-      }
-      continue;
-    }
-
-    // Strategy B: dense single-newline, multiple URLs — never break on size/host/metadata lines
-    const lines = normText.split('\n').map(l => l.trim()).filter(Boolean);
-    const urlCount = lines.filter(isUrl).length;
-    if (urlCount >= 2) {
-      const subBlocks = [];
-      let cur = [];
-      let seenUrl = false;
-      for (const line of lines) {
-        if (isUrl(line)) {
-          cur.push(line);
-          seenUrl = true;
-        } else if (seenUrl && !isHostOrNoiseLine(line) && (isFilename(line) || blockHasDistinctTitle(line))) {
-          if (cur.length) subBlocks.push(cur.join('\n'));
-          cur = [line];
-          seenUrl = false;
-        } else {
-          cur.push(line);
-        }
-      }
-      if (cur.length) subBlocks.push(cur.join('\n'));
-      if (subBlocks.length > 1) {
-        for (const sb of subBlocks) {
-          if (sb.trim()) expandedMessages.push({ ...msgObj, text: sb.trim() });
-        }
-        continue;
-      }
-    }
-
-    // Single movie — push as-is
-    expandedMessages.push({ ...msgObj, text: normText });
   }
 
 
@@ -550,6 +414,7 @@ router.post('/bulk', auth, async (req, res) => {
   const countedDuplicateMessageIds = new Set();
   const batchDocs = [];
   const targetMovieId = String(req.body?.targetMovieId || '').trim();
+  const validProcessedCount = processedItems.filter(i => !i.skip).length;
 
   for (const item of processedItems) {
     if (item.skip) {
@@ -582,8 +447,19 @@ router.post('/bulk', auth, async (req, res) => {
     let matchReason = null;
 
     if (targetMovieId && typeof Movie.findById === 'function') {
-      existing = await Movie.findById(targetMovieId);
-      if (existing) matchReason = 'targetId';
+      const targetDoc = await Movie.findById(targetMovieId);
+      if (targetDoc) {
+        const sameTypeBucket = (targetDoc.type === 'movie') === (finalType === 'movie');
+        const targetSim = scoreTitleSimilarity(finalTitle, targetDoc.title, {
+          year: parsed.messageYear || year,
+          candidateYear: targetDoc.year,
+          isSeries: finalType !== 'movie',
+        });
+        if (validProcessedCount === 1 || (sameTypeBucket && !targetSim.sequelConflict && !targetSim.yearConflict && targetSim.score >= 0.6)) {
+          existing = targetDoc;
+          matchReason = 'targetId';
+        }
+      }
     }
 
     if (!existing) {
@@ -830,10 +706,16 @@ router.post('/preview', auth, async (req, res) => {
     const tmdbKey = process.env.TMDB_API_KEY;
     if (!tmdbKey) return res.status(500).json({ error: 'TMDB_API_KEY missing in .env' });
 
-    // Use central parser!
-    const parsed = parseMessageBlock(message);
-    if (!parsed) return res.status(400).json({ error: 'Could not parse message' }); 
-    res.json(parsed);
+    const blocks = splitMultiTitleMessage(message);
+    const parsedItems = (blocks.length ? blocks : [message])
+      .map(block => parseMessageBlock(block))
+      .filter(Boolean);
+    if (!parsedItems.length) return res.status(400).json({ error: 'Could not parse message' });
+    res.json({
+      ...parsedItems[0],
+      isMultiTitle: parsedItems.length > 1,
+      items: parsedItems,
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

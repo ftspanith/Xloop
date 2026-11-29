@@ -49,12 +49,12 @@ const {
 
 // ── Download relevance indicators ────────────────────────────
 const DOWNLOAD_PATTERNS = [
-  /\.(mkv|mp4|avi|mov|m2ts|ts|wmv|iso)\b/i,
+  /\.(mkv|mp4|avi|mov|m2ts|ts|wmv|iso|tar|7z)\b/i,
   /\b(gdflix|hubcloud|tmbcloud|gdlink|drivehub|filepress|fpgo|filebee|drivenext|appdrive|gplinks|nowshort|shorturl|aroralinks)\b/i,
-  /(?:gdflix|hubcloud|tmbcloud|gdlink|filepress|fpgo|filebee|drivenext|appdrive)\.[a-z]{2,}/i,
+  /(?:gdflix|hubcloud|tmbcloud|gdlink|drivehub|filepress|fpgo|filebee|drivenext|appdrive)\.[a-z]{2,}/i,
   /https?:\/\/[^\s]+/,
   /[\[(]\d+\.?\d*\s?(?:GB|MB|GiB|MiB)[\])]/i,
-  /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|8K|4K|2K|QHD|UHD|BluRay|BD50|BD25|BDMV|WEB[-.]?DL|WEBRip|DVDRip|REMUX|REPACK|HEVC|x265|x264|AV1|H\.264|H\.265)\b/i,
+  /\b(8K|4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|4K|2K|QHD|UHD|BluRay|BD50|BD25|BDMV|WEB[-.]?DL|WEBRip|DVDRip|REMUX|REPACK|HEVC|x265|x264|AV1|H\.264|H\.265)\b/i,
 ];
 
 const SKIP_PATTERNS = [
@@ -114,14 +114,55 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 // ── Smart message relevance check ────────────────────────────
 function isRelevant(text, msg) {
-  if (SKIP_PATTERNS.some(p => p.test(text.trim()))) return false;
-  
-  // If it has a media attachment (direct video/file upload), keep it!
+  // Keep direct media uploads unconditionally
   if (msg && msg.media) return true;
-  
-  if (!text || text.trim().length < 2) return false;
-  
-  return DOWNLOAD_PATTERNS.some(p => p.test(text));
+
+  const trimmed = String(text || '').trim();
+  if (!trimmed || trimmed.length < 2) return false;
+
+  // Never discard real movie/series posts merely because line 1 starts with "Join ..." / "Channel ..."
+  if (DOWNLOAD_PATTERNS.some(p => p.test(trimmed))) return true;
+  if (SKIP_PATTERNS.some(p => p.test(trimmed))) return false;
+  return false;
+}
+
+// Inject hyperlink entities right after the line they belong to so multi-variant
+// posts don't detach links from their filenames, then append inline button URLs.
+function buildMessageTextWithEntities(msg) {
+  const rawText = String(msg?.message || '');
+  const positioned = [];
+  if (Array.isArray(msg?.entities)) {
+    for (const ent of msg.entities) {
+      if (ent && ent.url && Number.isInteger(ent.offset) && Number.isInteger(ent.length) && ent.offset >= 0) {
+        positioned.push({ end: ent.offset + ent.length, url: String(ent.url).trim() });
+      }
+    }
+  }
+
+  let out = rawText;
+  if (positioned.length && rawText) {
+    const insertions = new Map();
+    for (const { end, url } of positioned) {
+      if (!url || rawText.includes(url)) continue;
+      const nextNl = rawText.indexOf('\n', end);
+      const insertAt = nextNl === -1 ? rawText.length : nextNl;
+      if (!insertions.has(insertAt)) insertions.set(insertAt, []);
+      const list = insertions.get(insertAt);
+      if (!list.includes(url)) list.push(url);
+    }
+    const sortedOffsets = [...insertions.keys()].sort((a, b) => b - a);
+    for (const offset of sortedOffsets) {
+      const inject = '\n' + insertions.get(offset).join('\n');
+      out = out.slice(0, offset) + inject + out.slice(offset);
+    }
+  }
+
+  const remaining = [];
+  for (const url of extractUrls(msg)) {
+    if (url && !out.includes(url) && !remaining.includes(url)) remaining.push(url);
+  }
+  if (remaining.length > 0) out += '\n' + remaining.join('\n');
+  return out;
 }
 
 // ── Extract all URLs from a message (entities + buttons) ─────
@@ -246,9 +287,7 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
       scanned++;
 
       // Build full text including button URLs
-      let text = msg.message || '';
-      const urls = extractUrls(msg);
-      if (urls.length > 0) text += '\n' + urls.join('\n');
+      const text = buildMessageTextWithEntities(msg);
 
       // Relevance filter — skip junk messages
       if (!isRelevant(text, msg)) { skipped++; continue; }

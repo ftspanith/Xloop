@@ -1,0 +1,349 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+const {
+  splitMultiTitleMessage,
+  parseMessageBlock,
+  cleanTitleForApi,
+} = require('../utils/parser');
+const { extractTelegramLinks } = require('../utils/telegram-ingestion');
+const { cleanRawText } = require('../utils/filenameCleaner');
+
+test('recovers previously skipped titles & formats (@Kbps, Anniversary, Soundtrack #1, 1923, Video, 8K ~mkv, glued URLs)', () => {
+  const cases = [
+    {
+      name: '@224Kbps bitrate inside filename (Jeepers Creepers II)',
+      text: [
+        'Jeepers Creepers II (2003) 1080p 10Bit BluRay x265 HEVC [Hindi VCD DD 2.0 @224Kbps - Hindi AMZN DDP 2.0 @224Kbps + English AAC 5.1] ESub ~ (H.K.S) RARBG.mkv [1.95 GB]',
+        'https://gdflix.dev/file/iy5FaCJCWCZVX3Z',
+      ].join('\n'),
+      title: 'Jeepers Creepers II',
+      year: 2003,
+      size: '1.95GB',
+      links: 1,
+    },
+    {
+      name: 'Anniversary standalone title',
+      text: [
+        '🎟 ANNIVERSARY.2025.1080p.AMZN.WEB-DL.DDP5.1.HEVC - Saon [3.8 GB]',
+        'https://hubcloud.foo/drive/snhvsehjhwtwhut',
+      ].join('\n'),
+      title: 'ANNIVERSARY',
+      year: 2025,
+      size: '3.8GB',
+      links: 1,
+    },
+    {
+      name: 'Soundtrack #1 numeric-marker title',
+      text: [
+        '‣  Soundtrack #1 (2022) S01 1080p DSNP WEB-DL Hindi + Korean DDP 5.1 H.264 (HDCTV-lvY) [7.4 GB]',
+        'https://gdflix.dev/pack/fsahZ6V39E',
+        'https://hubcloud.foo/drive/packs/px9dlmfbwopop16',
+      ].join('\n'),
+      title: 'Soundtrack #1',
+      year: 2022,
+      contentType: 'series',
+      links: 2,
+    },
+    {
+      name: '1923 year-titled TV series',
+      text: [
+        '🎟 1923.S01.1080p.NF.WEB-DL.DDP5.1.HEVC - Saon [12.68 GB]',
+        'https://hubcloud.foo/drive/i9vno9pnix1onld',
+      ].join('\n'),
+      title: '1923',
+      year: null,
+      contentType: 'series',
+      links: 1,
+    },
+    {
+      name: 'Video (2026) Kannada release film',
+      text: [
+        '#AMZN #Kannada',
+        'Video.2026.1080p.AMZN.WEB-DL.Kannada.DDP2.0.H.264-JeRi.mkv - [7.53 GB]',
+        'https://gdflix.dev/file/jlupFcRebbS81gy',
+      ].join('\n'),
+      title: 'Video',
+      year: 2026,
+      links: 1,
+    },
+    {
+      name: 'Titanic 8K with ~mkv suffix',
+      text: [
+        'Titanic.1997.8K.SPECIAL.REMAKE.DV.HDR10P.Hindi.BD.DD.5.1.English.TrueHD.7.1.Atmos~mkv',
+        'https://gdflix.vip/file/zlE9C5oOWDUCbzS',
+      ].join('\n'),
+      title: 'Titanic',
+      year: 1997,
+      quality: '8K',
+      links: 1,
+    },
+    {
+      name: 'Glued ZIP apostrophe & bracket-glued URLs',
+      text: [
+        '📥Undekhi.S02.720p.SONY.WEB-DL.Multi.Audio.DDP.5.1.H265-CMZy-NAPA [6.34 GB]',
+        'ZIP:https://gdflix.dev/file/YurxqQspBahXhW8',
+        "ZIP'https://hubcloud.foo/drive/abc123backup",
+        'Avatar.The.Way.of.Water.2022.1080p.iTUNES.WEB-DL.HEVC.mkv',
+        '[5.27 GB]https://gdlink.dev/file/OSWMxBUXmO',
+      ].join('\n'),
+      customCheck(parsedList) {
+        assert.equal(parsedList.length, 2);
+        assert.equal(parsedList[0].title, 'Undekhi');
+        assert.equal(parsedList[0].downloads[0].links.length, 2);
+        assert.equal(parsedList[1].title, 'Avatar The Way of Water');
+        assert.equal(parsedList[1].downloads[0].size, '5.27GB');
+        assert.equal(parsedList[1].downloads[0].links.length, 1);
+      },
+    },
+  ];
+
+  for (const c of cases) {
+    const blocks = splitMultiTitleMessage(c.text);
+    const parsed = blocks.map((b, i) => parseMessageBlock(b, 500 + i)).filter(Boolean);
+    if (c.customCheck) {
+      c.customCheck(parsed);
+      continue;
+    }
+    assert.equal(parsed.length, 1, c.name);
+    assert.equal(parsed[0].title, c.title, c.name);
+    if ('year' in c) assert.equal(parsed[0].year, c.year, c.name);
+    if (c.contentType) assert.equal(parsed[0].contentType, c.contentType, c.name);
+    if (c.quality) assert.equal(parsed[0].downloads[0].quality, c.quality, c.name);
+    if (c.size) assert.equal(parsed[0].downloads[0].size, c.size, c.name);
+    assert.equal(parsed[0].downloads[0].links.length, c.links, c.name);
+  }
+});
+
+test('pairs batched multi-file-before-URLs posts accurately without dropping first qualities or mirrors', () => {
+  const batchedMsg = [
+    '#JHS #Hindi',
+    '',
+    'The.Narmada.Story.2026.1080p.JioHotStar.WEB-DL.Hindi.DDP5.1.H.264-JeRi.mkv - [3.32 GB]',
+    'Hindi : DD+ 5.1 @ 192Kbps',
+    '[ HUBCLOUD | GDFLIX ]',
+    '',
+    'The.Narmada.Story.2026.1080p.JioHotStar.WEB-DL.Hindi.DDP5.1.H.265-JeRi.mkv - [2.52 GB]',
+    'Hindi : DD+ 5.1 @ 192Kbps',
+    '[ HUBCLOUD | GDFLIX ]',
+    '',
+    'The.Narmada.Story.2026.720p.JioHotStar.WEB-DL.Hindi.AAC2.0.H.264-JeRi.mkv - [1.31 GB]',
+    'Hindi : AAC 2.0 @ 128Kbps',
+    '[ HUBCLOUD | GDFLIX ]',
+    '',
+    'The.Narmada.Story.2026.720p.JioHotStar.WEB-DL.Hindi.AAC2.0.H.265-JeRi.mkv - [770.90 MB]',
+    'Hindi : AAC 2.0 @ 128Kbps',
+    '[ HUBCLOUD | GDFLIX ]',
+    '',
+    '@JeRiRipZ',
+    'https://hubcloud.mov/video/ezlu44us41d1144',
+    'https://gdflix.dev/file/3trIijp7bM6eIGG',
+    'https://hubcloud.mov/video/hzrvn8di6zhvvsw',
+    'https://gdflix.dev/file/V8JD7bhjfPkLqy1',
+    'https://hubcloud.mov/video/pbqghepv1lv5qrw',
+    'https://gdflix.dev/file/YJCfkT3OpOATjPp',
+    'https://hubcloud.mov/video/ijw1ojvk9kajvvq',
+    'https://gdflix.dev/file/VOAp5hzjzGPu8jr',
+  ].join('\n');
+
+  const parsed = parseMessageBlock(batchedMsg, 2239);
+  assert.ok(parsed);
+  assert.equal(parsed.title, 'The Narmada Story');
+  assert.equal(parsed.downloads.length, 4);
+  assert.deepEqual(
+    parsed.downloads.map(d => ({ q: d.quality, sz: d.size, links: d.links.length })),
+    [
+      { q: '1080p', sz: '3.32GB', links: 2 },
+      { q: '1080p', sz: '2.52GB', links: 2 },
+      { q: '720p', sz: '1.31GB', links: 2 },
+      { q: '720p', sz: '770.90MB', links: 2 },
+    ]
+  );
+
+  // Also test host-grouped batched layout (F GDFlix links followed by F HubCloud links)
+  const hostGroupedMsg = [
+    'Secret.Untold.Melody.2025.1080p.WEB-DL.mkv [3.5 GB]',
+    'Secret.Untold.Melody.2025.720p.WEB-DL.mkv [1.4 GB]',
+    'https://gdflix.dev/file/sec1080',
+    'https://gdflix.dev/file/sec720',
+    'https://hubcloud.one/video/sec1080',
+    'https://hubcloud.one/video/sec720',
+  ].join('\n');
+
+  const parsedGrouped = parseMessageBlock(hostGroupedMsg, 2633);
+  assert.ok(parsedGrouped);
+  assert.equal(parsedGrouped.downloads.length, 2);
+  assert.deepEqual(parsedGrouped.downloads[0].links.map(l => l.url), [
+    'https://gdflix.dev/file/sec1080',
+    'https://hubcloud.one/video/sec1080',
+  ]);
+  assert.deepEqual(parsedGrouped.downloads[1].links.map(l => l.url), [
+    'https://gdflix.dev/file/sec720',
+    'https://hubcloud.one/video/sec720',
+  ]);
+});
+
+test('splits multi-movie messages without extensions/descriptors, next-line sizes, inline/bulleted URLs, and mixed content types', () => {
+  const numberedNoExt = [
+    '1. MARK ANTHONY (2023) TAMIL DTS MASTER 5.1 FULL MOVIE 14.5 GB ESUB',
+    'https://gdflix.dev/file/mark2023',
+    '',
+    '2. JAILER (2023) TAMIL DTS MASTER 5.1 FULL MOVIE 8.74GB ESUB',
+    'https://gdflix.dev/file/jailer2023',
+    '',
+    '3. RRR (2022) TAMIL DTS-MASTER 5.1 FULL MOVIE 11.5GB',
+    'https://gdflix.dev/file/rrr2022',
+  ].join('\n');
+
+  const extNoExt = extractTelegramLinks([{ channel_id: '1', id: 9162, text: numberedNoExt }], '1');
+  assert.deepEqual(extNoExt.links.map(l => [l.title, l.year, l.size]), [
+    ['MARK ANTHONY', 2023, '14.5GB'],
+    ['JAILER', 2023, '8.74GB'],
+    ['RRR', 2022, '11.5GB'],
+  ]);
+
+  const noYearSeries = [
+    'The.Lord.of.the.Rings.The.Rings.of.Power.S01.2160p.AMZN.WEB-DL.H.265.mkv [87.6GB]',
+    'https://gdflix.dev/pack/rop1',
+    'The.Lord.of.the.Rings.The.Rings.of.Power.S02.2160p.AMZN.WEB-DL.H.265.mkv [84.85GB]',
+    'https://gdflix.dev/pack/rop2',
+    'The.Wheel.of.Time.S01.2160p.AMZN.WEB-DL.H.265 [76.77GB]',
+    'https://gdflix.dev/pack/wot1',
+  ].join('\n');
+  const extSeries = extractTelegramLinks([{ channel_id: '1', id: 2450, text: noYearSeries }], '1');
+  assert.equal(extSeries.links.length, 3);
+  assert.deepEqual(
+    extSeries.links.map(l => l.title),
+    ['The Lord of the Rings The Rings of Power', 'The Lord of the Rings The Rings of Power', 'The Wheel of Time']
+  );
+
+  // Mixed content types in one single message: Movie + Series + Anime!
+  const mixedTypesMsg = [
+    'Pushpa 2 The Rule (2024) 1080p WEB-DL.mkv [4.2 GB]',
+    '• https://gdflix.dev/file/pushpa2',
+    '',
+    'Fallout (2024) S01 1080p AMZN WEB-DL.tar [12.8 GB]',
+    '• https://gdflix.dev/file/fallout1',
+    '',
+    '🌟1080p BluRay REMUX x264 AVC',
+    'Attack On Titan (2013) S01 1080p BluRay REMUX x264 AVC',
+    '[170.75 GB]',
+    'https://gdflix.vip/pack/61usJue0vq',
+  ].join('\n');
+
+  const mixedExt = extractTelegramLinks([{ channel_id: '1', id: 7777, text: mixedTypesMsg }], '1');
+  assert.equal(mixedExt.links.length, 3);
+  assert.deepEqual(
+    mixedExt.links.map(l => ({ title: l.title, type: l.contentType, size: l.size })),
+    [
+      { title: 'Pushpa 2 The Rule', type: 'movie', size: '4.2GB' },
+      { title: 'Fallout', type: 'series', size: '12.8GB' },
+      { title: 'Attack On Titan', type: 'anime', size: '170.75GB' },
+    ]
+  );
+
+  const cleanerResult = cleanRawText(mixedTypesMsg);
+  assert.equal(cleanerResult.isMultiTitle, true);
+  assert.deepEqual(cleanerResult.detectedItems.map(i => i.contentType), ['movie', 'series', 'anime']);
+});
+
+test('/api/import/bulk splits mixed movie/series/anime paste into separate typed DB docs without targetMovieId hijacking', async () => {
+  const createdDocs = [];
+  const existingDoc = {
+    _id: 'existing-pushpa-movie',
+    title: 'Pushpa 2: The Rule',
+    year: 2024,
+    type: 'movie',
+    tmdbId: '',
+    downloads: [],
+    telegramMessageIds: [],
+    set(k, v) { this[k] = v; },
+    async save() { return this; },
+  };
+  const mockMovieModel = {
+    async findOne() { return null; },
+    async findById(id) { return id === existingDoc._id ? existingDoc : null; },
+    find() {
+      return {
+        select() { return this; },
+        sort() { return this; },
+        limit() { return this; },
+        then(resolve) { resolve([existingDoc]); },
+      };
+    },
+    async create(doc) {
+      const saved = { ...doc, _id: `doc-${createdDocs.length + 1}` };
+      createdDocs.push(saved);
+      return saved;
+    },
+  };
+
+  const routes = {};
+  const router = new Proxy({}, {
+    get(_target, method) {
+      return (route, ...handlers) => {
+        if (method === 'post') routes[route] = handlers[handlers.length - 1];
+      };
+    },
+  });
+
+  const originalLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'express') return { Router: () => router };
+    if (request === '../middleware/auth') return (_req, _res, next) => next();
+    if (request === 'axios') return { get: async () => { throw new Error('offline test'); } };
+    if (request === '../models/Movie') return mockMovieModel;
+    if (request === '../utils/tmdbSearch') return { searchTMDB: async () => null, searchOMDB: async () => null, stringSimilarity: () => 1 };
+    if (request === '../pipeline_full') {
+      return {
+        recomputeAggregates(doc) { doc.formats = [...new Set((doc.downloads || []).map(d => d.quality))]; },
+        shouldSplitMetadataIdentity: () => false,
+        buildTrustedMetadataUpdate: () => ({}),
+      };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+
+  let bulkHandler;
+  try {
+    const p = require.resolve('../routes/import');
+    delete require.cache[p];
+    require('../routes/import');
+    bulkHandler = routes['/bulk'];
+  } finally {
+    Module._load = originalLoad;
+  }
+
+  const mixedPaste = [
+    'Pushpa 2 The Rule (2024) 1080p WEB-DL.mkv [4.2 GB]',
+    'https://gdflix.dev/file/pushpa2mix',
+    '',
+    'Dark (2017) S01 1080p NF WEB-DL.tar [9.1 GB]',
+    'https://gdflix.dev/file/darks01mix',
+    '',
+    'Vinland Saga (2019) S01 1080p BluRay REMUX.mkv [150.12 GB]',
+    'https://gdflix.dev/pack/vinlandmix',
+  ].join('\n');
+
+  let statusCode = 200;
+  let body;
+  await bulkHandler(
+    { body: { targetMovieId: existingDoc._id, messages: [{ id: 901, text: mixedPaste }] } },
+    { status(c) { statusCode = c; return this; }, json(b) { body = b; return this; } }
+  );
+
+  assert.equal(statusCode, 200);
+  assert.equal(existingDoc.downloads.length, 1, 'targetMovieId updates ONLY matching movie item');
+  assert.equal(createdDocs.length, 2, 'remaining series & anime items become separate typed docs');
+  assert.deepEqual(
+    createdDocs.map(d => ({ title: d.title, type: d.type })),
+    [
+      { title: 'Dark', type: 'series' },
+      { title: 'Vinland Saga', type: 'anime' },
+    ]
+  );
+  assert.equal(body.updatedCount, 1);
+  assert.equal(body.successCount, 2);
+});

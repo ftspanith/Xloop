@@ -242,6 +242,50 @@ function cleanEntry(entry = {}) {
   };
 }
 
+function buildDetectedItemsFromResults(results) {
+  const grouped = new Map();
+  for (const r of (results || [])) {
+    if (!r || !r.title) continue;
+    const type = r.season != null || r.episode != null ? 'series' : 'movie';
+    const key = `${r.title.toLowerCase()}|${r.year || ''}|${type}`;
+    if (!grouped.has(key)) {
+      grouped.set(key, { title: r.title, year: r.year || null, contentType: type, fileCount: 0 });
+    }
+    grouped.get(key).fileCount++;
+  }
+  return [...grouped.values()];
+}
+
+function buildCleanerOutput({ title = '', year = null, contentType = 'movie', results = [], detectedItems = null }) {
+  const cleanedFilenames = results.map(r => r.cleanedFilename);
+  const json = results.map(r => r.jsonEntry);
+  const summaryItems = Array.isArray(detectedItems) && detectedItems.length
+    ? detectedItems
+    : buildDetectedItemsFromResults(results);
+  const markdownOutput = [
+    'Cleaned File Titles',
+    '```text',
+    ...cleanedFilenames,
+    '```',
+    '',
+    'JSON',
+    '```json',
+    JSON.stringify(json, null, 2),
+    '```',
+  ].join('\n');
+
+  return {
+    title,
+    year,
+    contentType,
+    isMultiTitle: summaryItems.length > 1,
+    detectedItems: summaryItems,
+    cleanedFilenames,
+    json,
+    markdownOutput,
+  };
+}
+
 /**
  * Parse raw Telegram/pasted text into cleaned filenames + XLOOP JSON array.
  * Handles multi-variant messages, size lines, blockquotes, markdown links,
@@ -249,10 +293,13 @@ function cleanEntry(entry = {}) {
  */
 function cleanRawText(rawText) {
   const input = String(rawText || '').trim();
-  if (!input) return { title: '', year: null, contentType: 'movie', cleanedFilenames: [], json: [] };
+  if (!input) {
+    return buildCleanerOutput({ title: '', year: null, contentType: 'movie', results: [], detectedItems: [] });
+  }
 
   const blocks = splitMultiTitleMessage(input);
   const results = [];
+  const detectedItems = [];
   let topTitle = '';
   let topYear = null;
   let contentType = 'movie';
@@ -263,6 +310,12 @@ function cleanRawText(rawText) {
       if (!topTitle && parsed.title) topTitle = parsed.title;
       if (!topYear && parsed.year) topYear = parsed.year;
       if (parsed.contentType && parsed.contentType !== 'movie') contentType = parsed.contentType;
+      detectedItems.push({
+        title: parsed.title || '',
+        year: parsed.year || null,
+        contentType: parsed.contentType || 'movie',
+        fileCount: parsed.downloads.length,
+      });
 
       // Also locate original size substrings from the block so exact formatting like "3.6 GB" isn't squished if possible
       const rawLines = block.split('\n').map(l => l.trim()).filter(Boolean);
@@ -354,31 +407,16 @@ function cleanRawText(rawText) {
     flush();
   }
 
-  const cleanedFilenames = results.map(r => r.cleanedFilename);
-  const json = results.map(r => r.jsonEntry);
   if (!topTitle && results[0]) topTitle = results[0].title;
   if (!topYear && results[0]) topYear = results[0].year;
 
-  const markdownOutput = [
-    'Cleaned File Titles',
-    '```text',
-    ...cleanedFilenames,
-    '```',
-    '',
-    'JSON',
-    '```json',
-    JSON.stringify(json, null, 2),
-    '```',
-  ].join('\n');
-
-  return {
+  return buildCleanerOutput({
     title: topTitle,
     year: topYear,
     contentType,
-    cleanedFilenames,
-    json,
-    markdownOutput,
-  };
+    results,
+    detectedItems,
+  });
 }
 
 /**
@@ -399,28 +437,12 @@ function cleanEntries(entries = []) {
     results.push(cleaned);
   }
 
-  const cleanedFilenames = results.map(r => r.cleanedFilename);
-  const json = results.map(r => r.jsonEntry);
-  const markdownOutput = [
-    'Cleaned File Titles',
-    '```text',
-    ...cleanedFilenames,
-    '```',
-    '',
-    'JSON',
-    '```json',
-    JSON.stringify(json, null, 2),
-    '```',
-  ].join('\n');
-
-  return {
+  return buildCleanerOutput({
     title: topTitle,
     year: topYear,
     contentType,
-    cleanedFilenames,
-    json,
-    markdownOutput,
-  };
+    results,
+  });
 }
 
 module.exports = {

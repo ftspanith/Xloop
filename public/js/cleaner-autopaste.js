@@ -401,14 +401,17 @@
       return;
     }
 
+    const isMultiTitle = !!(data?.isMultiTitle && Array.isArray(data?.detectedItems) && data.detectedItems.length > 1);
     const detectedType = XloopFormats.detectContentType(options.rawText || '', fns, data.contentType);
     const typeLabel = detectedType === 'anime' ? 'Anime' : detectedType === 'series' ? 'Series' : 'Movie';
-    const metaLine = [
-      data.title ? `${data.title}` : '',
-      data.year ? `${data.year}` : '',
-      typeLabel,
-      `${Math.max(fns.length, items.length)} file${Math.max(fns.length, items.length) === 1 ? '' : 's'}`,
-    ].filter(Boolean).join(' · ');
+    const metaLine = isMultiTitle
+      ? `${data.detectedItems.length} distinct items detected (${data.detectedItems.map(it => `${it.title || 'Untitled'}${it.year ? ' ' + it.year : ''} [${String(it.contentType || 'movie').toUpperCase()}]`).slice(0, 4).join(' + ')}${data.detectedItems.length > 4 ? ' +' : ''})`
+      : [
+          data.title ? `${data.title}` : '',
+          data.year ? `${data.year}` : '',
+          typeLabel,
+          `${Math.max(fns.length, items.length)} file${Math.max(fns.length, items.length) === 1 ? '' : 's'}`,
+        ].filter(Boolean).join(' · ');
 
     container.style.display = 'block';
     container.innerHTML = `
@@ -509,6 +512,22 @@
         onSelectExisting: opts.onSelectExisting,
       };
       renderCleanerPreviewPanel(previewEl, data, renderOpts);
+
+      const isMultiTitle = !!(data?.isMultiTitle && Array.isArray(data?.detectedItems) && data.detectedItems.length > 1);
+      if (isMultiTitle) {
+        if (previewEl) {
+          previewEl.dataset.matchedMovieId = '';
+          const matchBox = previewEl.querySelector('#quick-paste-db-matches');
+          if (matchBox) {
+            matchBox.innerHTML = '<div style="font-size:0.74rem;color:#93c5fd;">Multi-title / mixed content detected — Auto Process &amp; Publish will split and match each card separately.</div>';
+          }
+          const fillBtn = previewEl.querySelector('.cleaner-fill-form');
+          if (fillBtn && typeof opts.onApplyCleaned === 'function') {
+            fillBtn.onclick = () => opts.onApplyCleaned({ ...data, detectedType, nearMatch: null });
+          }
+        }
+        return { bestMatchId: null, candidates: [] };
+      }
 
       const nearMatch = await checkNearMatches({
         title: data?.title || '',
