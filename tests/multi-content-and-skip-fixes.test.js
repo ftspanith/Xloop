@@ -486,3 +486,102 @@ test('strips non-standard p resolutions, rejects muxed/promo/remove-link notices
   });
   assert.equal(nearHit.best?.title, 'Aadarsha Kutumbam House No 47');
 });
+
+test('accurately distinguishes series, anime movies, guarded titles, Unicode releases, and junk spam', () => {
+  const {
+    detectContentType,
+    extractSeasonEpisode,
+    cleanTitleForApi,
+    isJunkTitle,
+    pickBestTitleFromSources,
+    parseMessageBlock,
+  } = require('../utils/parser');
+
+  // 1. Season delimiters, standalone uppercase episode tags, TV show prefixes & mini-series
+  for (const sample of [
+    'Money.Heist.SEASON:1.1080p.NF.WEB-DL.mkv',
+    'Bhairavi.Season.2.1080p.WEB-DL.mkv',
+    'Daredevil.Born.Again.Season-01.1080p.DSNP.WEB-DL.mkv',
+    'La.Brea.[Season - 1+2+3].1080p.WEB-DL.mkv',
+    'Top.Telugu.Influencer.E04.1080p.WEB-DL.mkv',
+    'Shinchan.E046.E044.[27-12-2025].1080p.SONY.WEB-DL.mkv',
+    'Tom.and.Jerry.S1940.480p.WEB-DL.mkv',
+    'Show:- Grizzy And The Lemmings (2016) 720p WEB-DL.mkv',
+    'Chhota Bheem Mini Series All Episodes 576p JIO TV-DL.mkv',
+  ]) {
+    assert.equal(detectContentType(sample), 'series', `expected series for ${sample}`);
+  }
+  assert.deepEqual(
+    extractSeasonEpisode('Shinchan.E046.E044.[27-12-2025].1080p.SONY.WEB-DL.mkv'),
+    { season: 1, episode: 46 }
+  );
+
+  // 2. Guarded movie titles & UUID strings must remain movies
+  const open2 = parseMessageBlock('Open.Season.2.2008.1080p.BluRay.mp4\nhttps://gdflix.dev/file/openseason2');
+  assert.equal(open2?.title, 'Open Season 2');
+  assert.equal(open2?.contentType, 'movie');
+  assert.equal(open2?.isSeries, false);
+  const open3 = parseMessageBlock('Open.Season.3.2010.1080p.BluRay.mp4\nhttps://gdflix.dev/file/openseason3');
+  assert.equal(open3?.title, 'Open Season 3');
+  assert.equal(open3?.isSeries, false);
+  assert.equal(detectContentType('Butcher Crossing (2024) [amzn1.dv.gti.c42d1979-e745-47a9-99f].mkv'), 'movie');
+
+  // 3. Anime movies vs anime series vs non-anime Western live-action titles
+  const yourName = parseMessageBlock('Your Name (2016) 1080p BluRay.mkv\nhttps://gdflix.dev/file/yourname');
+  assert.equal(yourName?.contentType, 'anime');
+  assert.equal(yourName?.isSeries, false);
+  assert.equal(detectContentType('Call Me by Your Name (2017) 1080p BluRay.mkv'), 'movie');
+  assert.equal(detectContentType('The Hit List (1993) 1080p WEB-DL.mkv'), 'movie');
+  const aotEp = parseMessageBlock('Shingeki no Kyojin : The Final Season Part 2 - E02 [1080p].mkv\nhttps://gdflix.dev/file/aot02');
+  assert.equal(aotEp?.contentType, 'anime');
+  assert.equal(aotEp?.isSeries, true);
+
+  // 4. Real movie/series titles previously dropped (Opus, Video, TEST, 3, Torrente, Hoichoi Unlimited, 1923, Japanese NFC)
+  assert.equal(parseMessageBlock('Opus.2025.2160p.NF.WEB-DL.DDP5.1.HEVC.mkv\nhttps://hubcloud.cx/drive/opus123')?.title, 'Opus');
+  assert.equal(cleanTitleForApi('Opus.2025.2160p.NF.WEB-DL.DDP5.1.HEVC.mkv', 2025), 'Opus');
+  assert.equal(parseMessageBlock('Video (2026) 1080p WEB-DL.mkv\nhttps://gdflix.dev/file/vid2026')?.title, 'Video');
+  assert.equal(parseMessageBlock('TEST (2025) 1080p WEB-DL.mkv\nhttps://gdlink.dev/file/test2025')?.title, 'TEST');
+  assert.equal(parseMessageBlock('3 (2012) 1080p BluRay.mkv\nhttps://hubcloud.art/drive/three2012')?.title, '3');
+  assert.equal(parseMessageBlock('Torrente (1998) 1080p BluRay.mkv\nhttps://gdflix.dev/file/torrente98')?.title, 'Torrente');
+  assert.equal(parseMessageBlock('Hoichoi Unlimited (2018) 1080p WEB-DL.mkv\nhttps://gdflix.dev/file/hoichoi18')?.title, 'Hoichoi Unlimited');
+  const s1923 = parseMessageBlock('🎟 1923.S01.1080p.NF.WEB-DL.DDP5.1.HEVC\nhttps://hubcloud.foo/drive/s192301');
+  assert.equal(s1923?.title, '1923');
+  assert.equal(s1923?.isSeries, true);
+  assert.equal(s1923?.season, 1);
+
+  const jpTitle = parseMessageBlock('マッスル.踊る稲妻（字幕版）.2015.1080p.AMZN.WEB-DL.mkv\nhttps://gdflix.dev/file/ijp2015');
+  assert.equal(jpTitle?.title, 'マッスル 踊る稲妻'.normalize('NFC'));
+  assert.equal(isJunkTitle('踊稲妻', 2015, true), true);
+
+  // 5. Junk banners, non-video dumps, PC games & taglines rejected cleanly
+  for (const junk of [
+    'GD PACK',
+    'MA WEBRIP',
+    'HUBCLOUD UPLINKS',
+    '#REQUESTED -DL',
+    'Season-06 Added',
+    'Introducing 4x4 Poster Scraper',
+    '[Pre-Installed] Forza-Horizon-6',
+    "Crunchyroll premium 51x Account's 26.09.2025.txt",
+  ]) {
+    assert.equal(isJunkTitle(junk), true, `expected junk for ${junk}`);
+  }
+  assert.equal(
+    parseMessageBlock("Malli4U_Official x Crunchyroll premium 51x Account's 26.09.2025.txt\nhttps://gdflix.dev/file/acctdump"),
+    null
+  );
+  assert.equal(
+    pickBestTitleFromSources(
+      ['1.43 IMAX VERSION!!', 'Sinners.2025.2160p.MA.WEB-DL.mkv'],
+      2025
+    )?.clean,
+    'Sinners'
+  );
+  assert.equal(
+    pickBestTitleFromSources(
+      ['One of those rare films that stays with you long after the credits roll', 'Your.Name.2016.1080p.BluRay.mkv'],
+      2016
+    )?.clean,
+    'Your Name'
+  );
+});

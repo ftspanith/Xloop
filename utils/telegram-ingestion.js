@@ -73,14 +73,22 @@ function isJunkTelegramUrl(value) {
   const url = String(value || '');
   if (!url) return true;
   if (/workers\.dev/i.test(url)) return !WORKERS_DEV_ALLOW_EXT.test(url);
+  try {
+    const parsed = new URL(url);
+    // Reject bare homepage/root links ("https://gdflix.dev/") with no file/drive/pack path
+    if ((parsed.pathname === '/' || !parsed.pathname) && !parsed.search && isKnownProviderHost(parsed.hostname)) {
+      return true;
+    }
+  } catch (_) {}
   return CDN_RE.some((pattern) => pattern.test(url));
 }
 
 function normalizeTelegramUrl(value) {
-  // v2: Handle double-protocol edge case ("https://https://...")
+  // v2: Handle double-protocol edge case ("https://https://...") and trailing sentence punctuation
   let raw = String(value || '').trim();
   raw = raw.replace(/^(https?:\/\/)+/i, m => m.slice(0, m.indexOf('://') + 3));
   raw = raw.replace(/^http:\/\//i, 'https://');
+  raw = raw.replace(/[.,;:!?)\]>'"]+$/, '');
   if (!raw) return '';
   try {
     const parsed = new URL(raw);
@@ -164,13 +172,14 @@ function extractTelegramLinks(inputMessages, account = '1') {
         parsed.rawTitle,
         ...parsed.downloads.map(download => download && download.filename),
       ].filter(Boolean);
-      const bestTitlePick = pickBestTitleFromSources(titleSources, parsed.year);
+      const bestTitlePick = pickBestTitleFromSources(titleSources, parsed.year) ||
+        (parsed.title && /^(?:video|test)$/i.test(parsed.title) && parsed.year != null ? { raw: parsed.rawTitle || parsed.title, clean: parsed.title } : null);
       if (!bestTitlePick) { skipped++; continue; }
 
       const recoveredTitle    = bestTitlePick.clean;
       parsed.title            = recoveredTitle;
       const cleanedRawTitle   = cleanTitleForApi(parsed.rawTitle, parsed.year);
-      const resolvedRawTitle  = isGenericTitleCandidate(cleanedRawTitle)
+      const resolvedRawTitle  = (isGenericTitleCandidate(cleanedRawTitle) && cleanedRawTitle.toLowerCase() !== recoveredTitle.toLowerCase())
         ? bestTitlePick.raw
         : (parsed.rawTitle || recoveredTitle);
       parsedMessages++;

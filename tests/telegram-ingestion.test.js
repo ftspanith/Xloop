@@ -230,3 +230,80 @@ test('does not split multiple editions or mirrors that belong to the same movie'
   assert.equal(result.links.length, 2);
   assert.deepEqual(new Set(result.links.map(entry => entry.title)), new Set(['Billa 2']));
 });
+
+test('real link finder strips trailing punctuation, rejects root homepages, recovers prefix movies & tricky series', () => {
+  const { isJunkTelegramUrl, normalizeTelegramUrl } = require('../utils/telegram-ingestion');
+
+  assert.equal(normalizeTelegramUrl('https://rt.filepress.baby/file/abc123].'), 'https://rt.filepress.baby/file/abc123');
+  assert.equal(isJunkTelegramUrl('https://gdflix.dev/'), true);
+  assert.equal(isJunkTelegramUrl('https://gdlink.dev/'), true);
+
+  const result = extractTelegramLinks([
+    {
+      channel_id: '901',
+      id: 9901,
+      text: [
+        'Vikram (2022) 1080p BluRay x265 [15.31 GB]',
+        'https://gdflix.dev/',
+        'https://gdflix.dev/file/vikramreal]',
+      ].join('\n'),
+    },
+    {
+      channel_id: '901',
+      id: 9902,
+      text: [
+        'Batman begins 1080p BluRay.mkv [11.2 GB]',
+        'https://gdlink.dev/xfile/7398PIi6l3exWpI',
+        '',
+        'KGF - Chapter 1 (2018)',
+        '2160p HQ SDR 10bit.mkv [16.74 GB]',
+        'https://gdflix.dev/file/rI0mH1j3hKwo4pg',
+      ].join('\n'),
+    },
+    {
+      channel_id: '901',
+      id: 9903,
+      text: [
+        '🎟 Opus.2025.2160p.NF.WEB-DL.DDP5.1.HEVC - Saon [13.52 GB]',
+        'https://hubcloud.cx/drive/yezirlrpsneuml3',
+      ].join('\n'),
+    },
+    {
+      channel_id: '901',
+      id: 9904,
+      text: [
+        '🎟 1923.S01.1080p.NF.WEB-DL.DDP5.1.HEVC - Saon [12.68 GB]',
+        'https://hubcloud.foo/drive/i9vno9pnix1onld',
+      ].join('\n'),
+    },
+    {
+      channel_id: '901',
+      id: 9905,
+      text: [
+        'Shinchan.E046.E044.[27-12-2025].[15.17-17.17].1080p.SONY.WEB-DL.AAC.2.0.H264-Rv.mkv [4.24 GB]',
+        'https://gdflix.dev/file/XwxSYni98YPXD6O',
+      ].join('\n'),
+    },
+  ], '2');
+
+  const urls = result.links.map(l => l.url);
+  assert.ok(!urls.includes('https://gdflix.dev/'), 'root provider homepage must not be emitted');
+  assert.ok(urls.includes('https://gdflix.dev/file/vikramreal'), 'trailing ] must be cleaned cleanly');
+  assert.ok(urls.includes('https://gdlink.dev/xfile/7398PIi6l3exWpI'), 'prefix movie before split must be recovered');
+  assert.ok(urls.includes('https://gdflix.dev/file/rI0mH1j3hKwo4pg'), '2-line split movie must keep its link');
+
+  const opus = result.links.find(l => l.messageId === 9903);
+  assert.equal(opus?.title, 'Opus');
+  assert.equal(opus?.year, 2025);
+
+  const s1923 = result.links.find(l => l.messageId === 9904);
+  assert.equal(s1923?.title, '1923');
+  assert.equal(s1923?.isSeries, true);
+  assert.equal(s1923?.season, 1);
+
+  const shin = result.links.find(l => l.messageId === 9905);
+  assert.equal(shin?.title, 'Shinchan');
+  assert.equal(shin?.contentType, 'series');
+  assert.equal(shin?.isSeries, true);
+  assert.equal(shin?.episode, 46);
+});

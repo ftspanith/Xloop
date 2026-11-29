@@ -36,7 +36,7 @@ const Movie         = require('./models/Movie');
 const {
   cleanTitleForApi, detectHost, detectCodec, detectHDR, extractAudio,
   detectBitDepth, detectAudioChannels, detectSource, detectContainer,
-  normalizeQuality, extractSize, detectAllLanguages, extractSeasonEpisode,
+  normalizeQuality, extractSize, detectAllLanguages, extractSeasonEpisode, detectContentType,
   classifyLanguages, extractMediaMetadata, extractYear, extractYearCandidates, normalizeGdflixUrl, isJunkTitle,
   isGenericTitleCandidate, pickBestTitleFromSources,
 } = require('./utils/parser');
@@ -536,16 +536,26 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   // ── Group by canonical normalized title+year+contentType so punctuation/tag variants merge & movie/series/anime stay separate ─
   const groups = {};
   for (const item of deduped) {
-    const seriesEntry = !!(item.isSeries || item.contentType === 'series' || item.contentType === 'anime');
-    const typeBucket = item.contentType === 'anime' ? 'anime' : (seriesEntry ? 'series' : 'movie');
+    const detectCtx = [item.rawTitle, item.filename, item.title].filter(Boolean).join(' ');
+    const freshType = detectContentType(detectCtx);
+    const freshSe = extractSeasonEpisode(detectCtx);
+    const isEpisodic = freshType === 'series' || freshSe.season != null || freshSe.episode != null || item.season != null || item.episode != null;
+    const resolvedContentType = freshType === 'anime' ? 'anime'
+      : isEpisodic ? 'series'
+      : (item.contentType === 'anime' && freshType === 'movie' ? 'movie' : (freshType || 'movie'));
+    const seriesEntry = resolvedContentType === 'series' || isEpisodic;
+    const typeBucket = resolvedContentType === 'anime' ? 'anime' : (seriesEntry ? 'series' : 'movie');
     const groupYear = seriesEntry ? (item.messageYear || '') : (item.messageYear || item.year || '');
     const titlePick = pickBestTitleFromSources([item.title, item.rawTitle, item.filename], item.year);
     if (!titlePick) { skipped++; continue; }
     item.title = titlePick.clean;
+    item._resolvedIsSeries = seriesEntry;
+    item._resolvedContentType = resolvedContentType;
     const normCompact = normalizeTitleForMatch(titlePick.clean).coreCompact;
     const groupTitleKey = (normCompact && normCompact.length >= 3) ? normCompact : titlePick.clean.toLowerCase().trim();
     const key = `${groupTitleKey}__${groupYear}__${typeBucket}`;
-    if (!groups[key]) groups[key] = { items: [], msgDate: item.date || null };
+    if (!groups[key]) groups[key] = { items: [], msgDate: item.date || null, isSeries: seriesEntry, typeBucket };
+    if (seriesEntry) groups[key].isSeries = true;
     if (item.date && (!groups[key].msgDate || item.date < groups[key].msgDate)) groups[key].msgDate = item.date;
     groups[key].items.push(item);
   }
@@ -828,7 +838,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
   async function processGroup([, group]) {
     const rep   = group.items[0];
-    const isSer = rep.isSeries || rep.contentType === 'series' || rep.contentType === 'anime';
+    const isSer = !!(group.isSeries || rep._resolvedIsSeries || (!group.typeBucket && (rep.isSeries || rep.contentType === 'series')));
     const yearHints = [...new Set([
       rep.messageYear, rep.year, ...(rep.yearCandidates || []),
       ...extractYearCandidates([rep.rawTitle, ...group.items.map(item => item && item.filename)]),
@@ -1068,9 +1078,10 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
     const isAnimation = tmdbGenres.some(g => /animation|anime/i.test(g));
     const origLang    = (meta.originalLanguage || '').toLowerCase();
     const isEastAsian = /^(japanese|korean|chinese|mandarin|cantonese|ja|ko|zh)$/.test(origLang);
-    const parserAnime = rep.contentType === 'anime';
+    const parserAnime = (rep._resolvedContentType || rep.contentType) === 'anime';
+    const hasTmdbVerify = !!(verifiedTmdbMeta && verifiedTmdbMeta.tmdbId);
     let finalType;
-    if ((isAnimation && isEastAsian) || (parserAnime && (isAnimation || isEastAsian)) || parserAnime) finalType = 'anime';
+    if ((isAnimation && isEastAsian) || (parserAnime && (!hasTmdbVerify || isAnimation || isEastAsian))) finalType = 'anime';
     else if (meta.type === 'series' || isSer) finalType = 'series';
     else finalType = 'movie';
 
