@@ -437,3 +437,233 @@ A Vercel runtime error group was also observed: `UnhandledRejection: Cannot set 
 
 **Last updated:** 27 November 2026.  
 **This update records the known state at that date; catalogue recovery remains pending and unverified.**
+
+
+---
+
+# 10. Repository review — 4 December 2026
+
+**Review scope:** read-only review of the GitHub `main` branch and comparison with the previous report's last checked code snapshot. This section updates the project history; it does not claim that local uncommitted files were inspected.
+
+| Item | Previous snapshot | Current snapshot |
+|---|---|---|
+| Branch | `main` | `main` |
+| Commit | `372860452b40c100b08a3596d93a99dec907615a` | `a72ddc38ee172062f159339185a726a0edf9ca6a` |
+| Commit date | 27 November 2026 | 29 November 2026 |
+| Difference | Baseline | 33 commits ahead, 0 behind |
+| Files changed | — | 74 |
+
+Current commit message: `Prevent bitrate and URL-hash false matches in file size extraction`.
+
+## 10.1 Executive summary
+
+Since the 27 November snapshot, the repository gained 33 commits and changed 74 paths. The most substantial functional work is in:
+
+- A unified Add Content workflow for Movie, Series and Anime.
+- A new shared Filename Cleaner and structured download-link builder.
+- Stronger title matching, near-title database matching and duplicate URL handling.
+- More robust TMDB/OMDb search, regional aliases, phonetic matching and network retry handling.
+- Better Telegram multi-file and mixed-content parsing, title recovery and link filtering.
+- More detailed variant scoring and file-size plausibility checks.
+- Telegram Account 2 session and channel-management utilities.
+- A master CI workflow and expanded regression tests.
+
+The raw diff reports 668,509 additions and 162,717 deletions. Those totals are heavily inflated by changes to the two Telegram export JSON files. Excluding those two raw export files, the remaining diff is approximately 13,764 additions and 2,822 deletions across code, tests, documentation and configuration. This is why raw line totals should not be read as the amount of new application code.
+
+## 10.2 Old vs current — feature comparison
+
+| Area | Previous snapshot (27 Nov) | Current snapshot (29 Nov) |
+|---|---|---|
+| Add Content | Separate/manual add flows and older JSON-oriented input paths. | Unified Add Content interface handles Movie, Series and Anime, with automatic type detection, structured download rows, edit/merge mode and existing-link visibility. |
+| Filename cleaning | Cleaner functionality was not yet fully consolidated into the present shared workflow. | Shared `utils/filenameCleaner.js`, admin Cleaner page and auto-paste helper clean pasted Telegram text or structured filename/link entries and produce cleaned names plus structured records. |
+| Database duplicate matching | Exact URL and earlier title matching protections existed, but near-title matching was less comprehensive. | New `utils/nearTitleMatch.js` adds title normalization, sequel-conflict protection, fuzzy token/Levenshtein scoring, year checks, ID matches and URL/provider-file-ID matching. |
+| TMDB title search | Shared matching engine already existed, with the earlier candidate set and matching behavior described in the 27 Nov section. | Expanded candidate generation (24 variants), alternate-title lookup, transliteration/phonetic variants, trigram similarity, bounded request concurrency, result caching and transient-network retries. |
+| Movie/Series/Anime grouping | Earlier parser/importer logic had more opportunities for different types or punctuation variants to group incorrectly. | Import grouping uses normalized title, year and content-type buckets; Movie, Series and Anime are kept in separate grouping buckets. |
+| Telegram messages | Multi-title splitting and exact-URL relocation had already been added. | Further fixes handle batched/multi-file pairing, mixed Movie/Series/Anime blocks, skipped titles/links, wrapped filenames, metadata/header junk and better title-source selection. |
+| File size | Numeric size sorting and earlier size parsing protections existed. | URL text is stripped before size detection; bitrate-like matches and suspicious legacy values are rejected/re-extracted. A separate plausibility utility compares size against the declared quality. |
+| Quality/source | BluRay source and BD50/BD25 handling had been part of the requested fixes. | Current parser explicitly maps BD50, BD25 and BDMV to a 1080p resolution bucket while retaining BluRay as the source classification. BluRay Remux remains separately identifiable in source metadata. |
+| Variant intelligence | Quality-first and metadata-assisted ranking existed. | More codec/source scoring, repack handling, file-size plausibility, audio-aware near-duplicate grouping, format tags and stable ordering. |
+| Provider handling | The original allowlist centered on GDFlix, HubCloud and TMBCloud. | Current accepted provider families also include FilePress, FileBee, DriveNext and AppDrive; provider URL normalization supports the canonical FilePress base domain. |
+| Telegram account operations | Two-account scrape/upload workflow existed. | New Account 2 session generator/verifier, per-account channel discovery/selection and channel-ID normalization utilities. |
+| Admin UI | Existing Manager, scraper and dashboard pages. | New Cleaner page, redesigned Add Content screen, near-match/merge UI, Normalize Links dashboard action, refreshed login and UI refinements. |
+| Search/UI | Earlier search and responsive improvements were in place. | Further search ranking and suggestions, synonym expansion, mobile viewport/zoom handling, animations and UI regression coverage. |
+| CI | Several focused workflows existed. | New Node 22 master CI workflow runs the named safety, parser, importer, search, UI and sync test groups on pushes and pull requests to `main`. |
+
+## 10.3 Main code changes reviewed
+
+### A. Parser, file metadata and classification
+
+Current `utils/parser.js` contains several important safeguards:
+
+- Size extraction removes URLs before scanning, reducing false sizes taken from URL hashes.
+- Bitrate-like fragments such as audio-channel/bitrate strings are rejected as file sizes unless the text is explicitly labelled as a file size.
+- `sanitizeExtractedSize` can distrust suspicious legacy size values and re-extract from the filename or raw title.
+- The quality normalizer recognizes 8K, 4K, 1440p, 1080p, 720p, 576p, 540p, 480p, 360p and 240p.
+- BD50, BD25 and BDMV resolve to the 1080p resolution bucket; BluRay is retained as source metadata rather than being represented as a higher pixel resolution.
+- More release metadata is extracted, including runtime, aspect ratio, certification, IMAX and detailed audio/video information.
+- Title cleanup and junk filtering cover more website watermarks, bot headers, technical metadata and link-label text.
+- Wrapped filenames and multi-title messages have additional parsing/recovery paths.
+
+### B. TMDB search and title matching
+
+Current `utils/tmdbSearch.js` and `utils/nearTitleMatch.js` add:
+
+- Expanded title candidates, including number-word/Roman-numeral and subtitle variants.
+- Regional alternate-title lookup and phonetic/transliteration variants intended to help Indian-language and spelling variants.
+- Trigram and token similarity scoring alongside edit-distance comparisons.
+- Stronger year and Movie-vs-Series guards before accepting a result.
+- Bounded TMDB request concurrency, keep-alive connections, cache limits and retries for transient connection errors.
+- Database matching by TMDB ID, IMDb ID, existing URL/provider file ID and then ranked near-title candidates.
+- Sequel-marker conflict protection, reducing the chance that a sequel is merged into the first film.
+
+**Important limitation:** these mechanisms make title matching more robust, but they do not prove that every regional alias is resolved correctly. The previously reported `Robo (2010)` / `Enthiran` case still needs a targeted test against the live TMDB result and the actual catalogue record. This review did not run that live lookup.
+
+### C. Importer performance and grouping
+
+In `pipeline_full.js`:
+
+- Entries are grouped using normalized title, year and content type.
+- Content type and season/episode evidence are re-evaluated from raw title, filename and selected title before grouping.
+- Import checkpoints are saved every 200 groups.
+- Existing catalogue entries are loaded once and indexed in memory by ID, TMDB ID, title, URL and title-word/phonetic signals.
+- In-flight matching locks help avoid duplicate work when concurrent workers encounter the same candidate.
+
+This should reduce repeated database scans during a large import. It also means the importer holds an in-memory catalogue index; memory consumption should be measured against the actual production catalogue size before a large import.
+
+### D. Filename Cleaner and Add Content
+
+New shared modules/pages include:
+
+- `utils/filenameCleaner.js` — shared filename cleaning, structured metadata extraction and output generation.
+- `public/admin/cleaner.html` — admin interface for bulk pasted text or structured entries, with cleaned filename/JSON output and direct-publish handoff.
+- `public/js/cleaner-autopaste.js` — browser-side helper shared by Cleaner and Add Content workflows.
+
+The redesigned `public/admin/add-movie.html` now acts as the unified Add Content experience. It supports automatic Movie/Series/Anime mode, structured download-link rows, existing-link display, near-match suggestions and merging into an existing catalogue item. The older separate Series page has been substantially reduced as the workflow was consolidated.
+
+### E. Telegram ingestion and provider rules
+
+The current shared parser recognizes these provider families:
+
+- GDFlix / GDLink
+- HubCloud / DriveHub
+- TMBCloud
+- FilePress / FPGo
+- FileBee
+- DriveNext
+- AppDrive
+
+The ingestion allowlist currently accepts GDFlix, HubCloud, TMBCloud, FilePress, FileBee, DriveNext and AppDrive.
+
+**Review note — provider priority vs allowlist:** `utils/telegram-ingestion.js` lists DTFlix, PixelDrain, BuzzHeavier and CatBox in its host-priority array, but those names are not in its `ALLOWED_PROVIDERS` set. The parser's provider-family map also does not currently classify those four names. Therefore listing them in host priority does not, by itself, make them accepted Telegram providers. Confirm whether they are intentionally blocked; otherwise the priority list, parser classifier, allowlist and tests need to agree. No code was changed during this review.
+
+### F. Operational scripts and CI
+
+New operational tooling includes:
+
+- `scripts/create-telegram-session.js` — create/verify Account 1 or Account 2 MTProto sessions and write the corresponding environment entries.
+- `scripts/manage-telegram-channels.js` and `utils/telegramChannels.js` — inspect and manage channel IDs separately per account.
+- `scripts/health-check.js` — environment/database/TMDB health checks.
+- `scripts/test-title-search.js` — title-search diagnostics.
+- `scripts/validate-filesize.js` and `utils/fileMetadata.js` — audit extracted-link size plausibility.
+- `scripts/normalize-links.js` — link normalization utility.
+
+**File-size validator behavior:** the default run is an audit. Its `--fix` option writes validation flags such as `sizeValid`, `sizeWarning` and `sizeError`; it does not rewrite the stored `size` value. Treat `--fix` as a database write operation and not as an automatic correction of file sizes.
+
+## 10.4 Current validation status
+
+At the time of review, GitHub Actions reported successful completed runs for current commit `a72ddc38ee172062f159339185a726a0edf9ca6a`:
+
+- [Full CI — current main commit](https://github.com/ftspanith/Xloop/actions/runs/46260639624)
+- [Scraper Intelligence Regression](https://github.com/ftspanith/Xloop/actions/runs/46260639573)
+- [Video Format Detection Tests](https://github.com/ftspanith/Xloop/actions/runs/46260639562)
+
+The Vercel commit status for the same HEAD was also `success`.
+
+These results verify the configured automated checks and the commit status. They do **not** prove that a live MongoDB import, catalogue rebuild or database recovery was completed. This review did not connect to production MongoDB, run the importer, or alter catalogue records.
+
+### CI coverage note
+
+The new workflow runs a defined list of test groups; it does not run the repository-wide `npm test` glob. The following test files are present in the current repository but are not called directly by the displayed master workflow steps or the corresponding package test-group commands inspected here:
+
+- `tests/add-content-dedup.test.js`
+- `tests/admin-login-ui.test.js`
+- `tests/filename-cleaner.test.js`
+- `tests/multi-content-and-skip-fixes.test.js`
+- `tests/pipeline-accuracy.test.js`
+- `tests/pipeline-sync.test.js`
+- `tests/telegram-channels.test.js`
+- `tests/telegram-session-script.test.js`
+
+This does not mean those tests fail. It means the green workflow result should not be interpreted as proof that every test file is executed. Consider adding these tests to CI or running the full `npm test` command in a dedicated job.
+
+## 10.5 Security and repository hygiene — critical
+
+The public repository currently tracks a root `.env` file. The file contains credential-bearing environment entries, including database connection credentials, JWT configuration, Telegram account/session credentials, bot credentials and third-party API keys. The exact values are intentionally not reproduced in this report.
+
+The root `.gitignore` contains `.env*`, but the file is already tracked. Adding an ignore rule does not remove a previously committed file from Git history. The diff also shows that the tracked `.env` changed during the reviewed commit range.
+
+**Treat the credentials in the tracked file and previous Git revisions as exposed.** Recommended response:
+
+1. Rotate the MongoDB database user password/connection URI and invalidate the old credential.
+2. Revoke and regenerate Telegram sessions for both accounts; rotate the Telegram bot token and API credentials where applicable.
+3. Replace the JWT signing secret and admin password.
+4. Rotate third-party API keys where the provider supports it.
+5. Remove `.env` from version control and use deployment/local secret stores instead.
+6. Coordinate a Git-history cleanup for the exposed file. A normal deletion commit does not erase earlier revisions; history rewriting and a coordinated force-push may be required.
+7. Remove raw Telegram export files and large link-dataset JSON files from a public repository unless their contents are intentionally public and have been reviewed for private messages, identifiers and active download URLs.
+
+Other repository data requiring an explicit public/private decision:
+
+- `telegram_export.json` — tracked Telegram export, approximately 17.3 MB in the current tree.
+- `telegram_export_2.json` — tracked Telegram export, approximately 34.4 MB.
+- `links_for_bypasser.json` — newly tracked large JSON file, approximately 86.5 MB.
+
+The file names and sizes are recorded here for repository hygiene review; this report does not reproduce their contents.
+
+## 10.6 Items still requiring real-world verification
+
+| Item | What this code review can establish | What remains unverified |
+|---|---|---|
+| Live catalogue recovery | Current importer code contains no-wipe/import and matching improvements described above. | Actual Movie/Series/Anime counts, missing catalogue records, restored links and posters in production. |
+| Robo / Enthiran match | TMDB search now has stronger alias and phonetic paths plus stricter year/type checks. | A live query and a regression test proving the specific Telugu alias maps to the intended Tamil film. |
+| Series / Anime links | Parser/importer have better content-type and multi-file handling. | Real TV seasons, anime packs and individual episode links visible in the deployed watch pages for representative records. |
+| File-size correction | Current parsing rejects several bitrate/hash false positives; a validator can flag implausible values. | A sampled database audit showing old stored values were actually corrected or safely re-extracted. |
+| Provider coverage | The accepted provider set is explicit in the shared ingestion code. | Whether the four extra priority-array names are intentionally unsupported or should be enabled consistently. |
+| Importer performance | In-memory indexes reduce repeated catalogue queries. | Peak memory and import duration on the real production catalogue. |
+| Admin responsiveness | Frontend/backend Add Content and search flows changed. | Measured production response time and cache/UI refresh delay after real additions or edits. |
+
+## 10.7 Recommended next steps
+
+1. **Security first:** rotate every credential exposed through the public `.env`, revoke the old Telegram sessions and clean tracked secret history.
+2. Decide whether Telegram exports and the bypasser link dataset belong in a public source repository; move them to private storage if not.
+3. Resolve the mismatch between provider host-priority entries and the actual accepted provider allowlist.
+4. Extend CI to cover the additional test files listed above, or add a full `npm test` job.
+5. Run the file-size validator in audit-only mode first; review samples before any `--fix` database write.
+6. Validate TMDB regional aliases, especially the reported `Robo (2010)` / `Enthiran` example, with explicit year/type assertions.
+7. Before the next full catalogue import, preserve a database snapshot and verify Movie/Series/Anime counts, season/episode links, provider hosts, posters and download variants after the import.
+
+## 10.8 Changed-file inventory
+
+The compare API reports 74 changed paths. The two Telegram exports account for most of the line-count churn; the remaining changes span application code, UI, tests, scripts and configuration.
+
+**Root/configuration:** `.env`, `.github/workflows/ci.yml`, `.github/workflows/video-format-detection.yml`, `fix_existing_db.js`, `heal_db.js`, `links_for_bypasser.json`, `package.json`, `pipeline_full.js`, `scrape-and-upload.js`, `scrape_api.js`, `scrape_sync.json`, `server.js`, `share.js`.
+
+**Documentation:** `docs/PROJECT_UPGRADE_REPORT_2026-11-24.md`.
+
+**Admin and public UI:** `public/admin/add-manual.html`, `public/admin/add-movie.html`, `public/admin/add-series.html`, `public/admin/bulk-import.html`, `public/admin/cleaner.html`, `public/admin/collection.html`, `public/admin/dashboard.html`, `public/admin/fix-posters.html`, `public/admin/localhost.html`, `public/admin/login.html`, `public/admin/manager.html`, `public/admin/orchestrator.html`, `public/admin/scraper.html`, `public/anime.html`, `public/css/style.css`, `public/index.html`, `public/js/app.js`, `public/js/cleaner-autopaste.js`, `public/js/watch.js`, `public/movies.html`, `public/search.html`, `public/shows.html`, `public/watch.html`.
+
+**Routes:** `routes/import.js`, `routes/movies.js`, `routes/orchestrator.js`, `routes/scrape.js`, `routes/search.js`.
+
+**Scripts:** `scripts/create-telegram-session.js`, `scripts/health-check.js`, `scripts/manage-telegram-channels.js`, `scripts/normalize-links.js`, `scripts/test-title-search.js`, `scripts/validate-filesize.js`.
+
+**Telegram exports:** `telegram_export.json`, `telegram_export_2.json`.
+
+**Tests:** `test/analytics-html.test.js`, `test/search-ui-regressions.test.js`, `tests/add-content-dedup.test.js`, `tests/admin-login-ui.test.js`, `tests/extracted-link-merge.test.js`, `tests/filename-cleaner.test.js`, `tests/multi-content-and-skip-fixes.test.js`, `tests/pipeline-accuracy.test.js`, `tests/pipeline-sync.test.js`, `tests/responsive-viewport.test.js`, `tests/telegram-channels.test.js`, `tests/telegram-ingestion.test.js`, `tests/telegram-session-script.test.js`, `tests/tmdb-search-shared.test.js`, `tests/watch-download-display.test.js`.
+
+**Utilities:** `utils/extractedLinkMerge.js`, `utils/fileMetadata.js`, `utils/filenameCleaner.js`, `utils/nearTitleMatch.js`, `utils/parser.js`, `utils/telegram-ingestion.js`, `utils/telegramChannels.js`, `utils/tmdbSearch.js`, `utils/variant-intelligence.js`.
+
+## 10.9 Review boundary
+
+This update records a GitHub code/history review of `main` as checked on 4 December 2026. It does not modify application source code, run a scraper, upload Telegram data, run a MongoDB import, clean the database, or change deployment settings. The only repository file updated by this documentation pass is this Markdown report.
+
+**Last reviewed:** 4 December 2026.
