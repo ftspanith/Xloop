@@ -287,7 +287,7 @@ async function uploadExport(token, mergeMode = false) {
           host: urlType, url, bypassedUrl: null, sourceAccount: account,
           isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
           imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
-        const sk = `${dl.quality||''}|${(dl.size||'').replace(/\s/g,'')}|${(dl.filename||'').slice(0,80)}|${lang}`;
+        const sk = `${dl.quality||''}|${(dl.size||'').replace(/\s/g,'')}|${(dl.filename||'').slice(0,80)}|${lang}|${dl.isSeasonPack || parsed.isSeasonPack ? 'pack' : 'episode'}|${dl.seasonStart ?? parsed.seasonStart ?? ''}|${dl.seasonEnd ?? parsed.seasonEnd ?? ''}`;
         if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(url); continue; }
         if (msgSlots.has(sk)) msgSlots.get(sk).push(entry);
         else msgSlots.set(sk, [entry]);
