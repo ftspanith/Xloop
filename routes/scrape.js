@@ -6,14 +6,14 @@
 
 const express  = require('express');
 const router   = express.Router();
-// Expose the shared abort action to routes/orchestrator.js.
-router.abortUploads = abortUploads;
 const { spawn } = require('child_process');
 const path     = require('path');
 const fs       = require('fs');
 const auth     = require('../middleware/auth');
 const { analyzeVariantSet } = require('../utils/variant-intelligence');
 const { getUploadGeneration, abortUploads, isUploadGenerationCurrent } = require('../utils/upload-control');
+// Expose the shared abort action to routes/orchestrator.js.
+router.abortUploads = abortUploads;
 
 const ROOT          = path.join(__dirname, '..');
 const SCRAPE_SCRIPT = path.join(ROOT, 'scrape_api.js');
