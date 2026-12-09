@@ -61,3 +61,19 @@ jobs:
       - run: npm run test:upload-control
       - run: npm run test:admin-ui
       - run: npm run test:video-formats
+
+  upload-abort-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --check routes/scrape.js
+      - run: node --check routes/orchestrator.js
+      - run: node --check scrape-and-upload.js
+      - run: node --check utils/upload-control.js
+      - run: npm run test:upload-control
+      - run: npm run test:admin-ui
