@@ -20,3 +20,8 @@ test('upload generation accepts only the current session token', () => {
 test('upload control uses a dedicated PipelineCache key', () => {
   assert.equal(UPLOAD_CONTROL_KEY, '_scrape_upload_control');
 });
+
+test('scrape router exposes the persistent abort action after module export', () => {
+  const scrapeRouter = require('../routes/scrape');
+  assert.equal(typeof scrapeRouter.abortUploads, 'function');
+});
