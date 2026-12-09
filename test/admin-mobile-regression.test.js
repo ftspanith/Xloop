@@ -65,6 +65,12 @@ test('Dashboard supports selecting and validating both account exports before up
   );
   assert.match(startFunction, /save-extracted\?account=1/);
   assert.match(startFunction, /save-extracted\?merge=true&account=2/);
+  assert.match(startFunction, /api\/scrape\/upload-generation/);
+  assert.match(startFunction, /new AbortController\(\)/);
+  assert.match(startFunction, /signal:uploadController\.signal/);
+  assert.match(startFunction, /uploadGeneration/);
+  assert.match(startFunction, /stopButton\.disabled = false/);
+  assert.match(dashboard, /controller\.abort\(\)/);
   assert.doesNotMatch(dashboard, /dashUploadBtn|dashUploadMsg|dashSafeClose|dashBothProgress/);
 });
 
@@ -126,4 +132,21 @@ test('Skip Scraper reuses MongoDB extracted links and preserves existing Movies 
     'persistent MongoDB links must refresh the temp cache before it is read'
   );
   assert.match(pipeline, /else if \(fs\.existsSync\(EXPORT_FILE\)\)/);
+});
+
+
+test('Stop and Wipe use a persistent upload-generation abort across server instances', () => {
+  const route = read('routes/scrape.js');
+  const orchestrator = read('routes/orchestrator.js');
+  const control = read('utils/upload-control.js');
+  const cli = read('scrape-and-upload.js');
+
+  assert.match(route, /router\.abortUploads = abortUploads/);
+  assert.match(route, /router\.get\('\/upload-generation'/);
+  assert.match(route, /isUploadGenerationCurrent/);
+  assert.match(orchestrator, /await abortUpload\(\)/);
+  assert.match(control, /_scrape_upload_control/);
+  assert.match(control, /\$inc:\s*\{\s*count:\s*1\s*\}/);
+  assert.match(cli, /api\/scrape\/upload-generation/);
+  assert.match(cli, /uploadGeneration/);
 });

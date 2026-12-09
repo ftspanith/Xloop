@@ -301,12 +301,22 @@ async function uploadExport(token, mergeMode = false) {
   const RETRY_DELAY_MS = 4000;
   const modeQs = mergeMode ? '&merge=true' : '';
   let batchId   = null;
+  let uploadGeneration = null;
   let totalSent = 0;
+
+  const sessionRes = await apiRequest('GET', '/api/scrape/upload-generation', null, token);
+  if (sessionRes.status !== 200) {
+    throw new Error(`Could not initialize upload session (${sessionRes.status}): ${JSON.stringify(sessionRes.body)}`);
+  }
+  uploadGeneration = sessionRes.body && sessionRes.body.uploadGeneration;
+  if (!Number.isSafeInteger(Number(uploadGeneration))) {
+    throw new Error('Server returned an invalid upload session token.');
+  }
 
   for (let i = 0; i < allLinks.length; i += CHUNK) {
     const chunk   = allLinks.slice(i, i + CHUNK);
     const isFinal = i + CHUNK >= allLinks.length;
-    const body    = { links: chunk, batchId, isFinal,
+    const body    = { links: chunk, batchId, uploadGeneration, isFinal,
       messageCount: dedupedMsgs.length, skipped };
 
     let res = null;
@@ -318,17 +328,22 @@ async function uploadExport(token, mergeMode = false) {
           warn(`\nChunk ${Math.floor(i/CHUNK)+1}: Server busy (${res.status}), retry ${attempt}/${MAX_RETRIES} in ${RETRY_DELAY_MS/1000}s...`);
           await new Promise(r => setTimeout(r, RETRY_DELAY_MS * attempt));
         } else {
-          throw new Error(`Chunk upload failed (${res.status}): ${JSON.stringify(res.body)}`);
+          const uploadError = new Error(`Chunk upload failed (${res.status}): ${JSON.stringify(res.body)}`);
+          uploadError.retryable = false;
+          throw uploadError;
         }
       } catch (networkErr) {
-        if (attempt === MAX_RETRIES) throw networkErr;
+        if (networkErr.retryable === false || attempt === MAX_RETRIES) throw networkErr;
         warn(`\nChunk ${Math.floor(i/CHUNK)+1}: Network error, retry ${attempt}/${MAX_RETRIES}...`);
         await new Promise(r => setTimeout(r, RETRY_DELAY_MS * attempt));
       }
     }
     if (!res || res.status !== 200) throw new Error(`Chunk upload failed after ${MAX_RETRIES} retries: ${JSON.stringify(res && res.body)}`);
 
-    if (!batchId && res.body.batchId) batchId = res.body.batchId;
+    if (!batchId && res.body.batchId) {
+      batchId = res.body.batchId;
+      uploadGeneration = res.body.uploadGeneration;
+    }
     totalSent += chunk.length;
     process.stdout.write(`\r${c.cyan}[xloop]${c.reset} Uploaded ${totalSent}/${allLinks.length} links...`);
     if (isFinal) {

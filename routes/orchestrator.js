@@ -2,9 +2,13 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const auth = require('../middleware/auth');
-// Cross-module: allow orchestrator to abort in-progress uploads
-function abortUpload() {
-  try { require('./scrape').setUploadAborted(true); } catch(_) {}
+// Cross-module: persist an upload-generation bump so every server instance sees Stop/Wipe.
+async function abortUpload() {
+  const scrapeRoute = require('./scrape');
+  if (typeof scrapeRoute.abortUploads !== 'function') {
+    throw new Error('Scrape upload cancellation is not available.');
+  }
+  await scrapeRoute.abortUploads();
 }
 
 // pipeline_full is lazy-loaded inside the route handlers so it doesn't
@@ -656,15 +660,25 @@ router.post('/heal', auth, async (req, res) => {
 // This marks it as stopped so the UI unlocks. The async code will naturally
 // finish its current unit of work (one import group) then the flag is checked.
 let _stopRequested = false;
-router.post('/stop', auth, (req, res) => {
+router.post('/stop', auth, async (req, res) => {
   // On Vercel serverless, in-memory pipelineRunning may be false across instances.
   // Still attempt to mark stop so pipeline can check it if it's running.
   _stopRequested = true;
   pipelineRunning = false;
   setPipelineRunningFlag(false);
-  abortUpload(); // Also abort any in-progress chunked JSON upload
+
+  try {
+    await abortUpload();
+  } catch (err) {
+    broadcast(`[ERROR] Stop requested, but upload cancellation failed: ${err.message}`);
+    return res.status(503).json({
+      error: 'Pipeline stop was requested, but upload cancellation could not be confirmed.',
+      detail: err.message,
+    });
+  }
+
   broadcast('Stop requested by admin.');
-  res.json({ message: 'Stop requested' });
+  res.json({ message: 'Stop requested. In-progress uploads were cancelled.' });
 });
 
 // ── Force-reset stuck pipeline flag ──────────────────────────────────────────
@@ -684,7 +698,15 @@ router.post('/wipe', auth, async (req, res) => {
     return res.status(400).json({ error: 'Pipeline is already running' });
   }
 
-  abortUpload(); // Cancel any in-progress chunked JSON upload before wiping
+  try {
+    await abortUpload(); // Persist cancellation before the database wipe starts.
+  } catch (err) {
+    broadcast(`[ERROR] Wipe cancelled because upload cancellation failed: ${err.message}`);
+    return res.status(503).json({
+      error: 'Wipe cancelled because upload cancellation could not be confirmed.',
+      detail: err.message,
+    });
+  }
 
   const mongoose = require('mongoose');
   const Movie    = require('../models/Movie');

@@ -37,7 +37,8 @@
     "telegram:login:1": "node login-telegram.js --account=1",
     "telegram:login:2": "node login-telegram.js --account=2",
     "test:telegram-scraper-intelligence": "node --test test/telegram-scraper-intelligence.test.js",
-    "optimize:telegram-exports": "node scripts/optimize-telegram-exports.js"
+    "optimize:telegram-exports": "node scripts/optimize-telegram-exports.js",
+    "test:upload-control": "node --test test/upload-control.test.js"
   },
   "dependencies": {
     "axios": "^1.19.0",
