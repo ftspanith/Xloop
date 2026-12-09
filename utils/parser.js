@@ -504,6 +504,9 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4[Kk]|UHD|WEB[\s._-]*DL|WEB[\s._-]*RIP|HDRip|HDTV|BluRay|BD[\s._-]*Rip|WEBRip|HEVC|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|H\.265|H\.264|H[\s._-]*265|H[\s._-]*264|MPEG[\s._-]?[24]|AVC|HDR|HDR10P|DV|Remux|HLG|SDR|AV1|FLAC|AAC|DDP|DTS|Atmos|DD5|DD2|DVD[\s._-]*Rip|DVD[\s._-]*Scr|DVDBD|DVD5|DVD9|\bDVD\b)\b/gi,'')
     // ── Edition / Cut variants ────────────────────────────────────────
     .replace(/\b(IMAX|Remastered|Anniversary|Director.?s?\s*Cut|Extended\s*Cut|Special\s*Edition|Theatrical\s*Cut|Uncut|Unrated|Open\s*Matte|Hybrid|Fan\s*Edit|Edition)\b/gi,'')
+    .replace(/\b(?:complete|full)\s+(?:tv\s+)?(?:series|season)\b/gi,'')
+    .replace(/\b(?:all\s+seasons?|season\s+pack|series\s+pack|complete\s+pack)\b/gi,'')
+    .replace(/\b(?:tv\s+shows?|tv\s+series|web\s+series|mini\s+series)\b/gi,'')
     // ── Streaming platform codes (standalone 2-4 letter tags) ─────────────────
     .replace(/\b(AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|AHA|ARTL|HMAX|CRKL|PCOK|DPLS|HOTSTAR|APPLETV|TVNZ|SS|TK|SLV|VOOT|ETVWIN)\b/gi,'')
     // ── Release group tags ────────────────────────────────────────────
