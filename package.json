@@ -39,7 +39,7 @@
     "test:telegram-scraper-intelligence": "node --test test/telegram-scraper-intelligence.test.js",
     "optimize:telegram-exports": "node scripts/optimize-telegram-exports.js",
     "test:upload-control": "node --test test/upload-control.test.js",
-    "test:phase2-3": "node --test test/import-matching.test.js test/season-pack-parser.test.js test/telegram-scraper-intelligence.test.js test/telegram-mongodb-import.test.js"
+    "test:phase2-3": "node --test test/import-matching.test.js test/season-pack-parser.test.js test/collection-master-regression.test.js test/telegram-scraper-intelligence.test.js test/telegram-mongodb-import.test.js"
   },
   "dependencies": {
     "axios": "^1.19.0",
