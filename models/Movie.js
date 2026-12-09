@@ -15,6 +15,9 @@ const DownloadSchema = new mongoose.Schema({
   quality:  { type: String },
   size:     { type: String },
   filename: { type: String },
+  container:{ type: String },
+  bitDepth: { type: String },
+  audioChannels: { type: String },
   language: { type: String },
   codec:    { type: String },  // AV1, HEVC, H.264, Other
   hdr:      { type: String },  // Dolby Vision, HDR10+, HDR10, HDR, SDR
