@@ -1,0 +1,40 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { detectSeasonPack, parseMessageBlock, parseManualInput } = require('../utils/parser');
+
+test('detects explicit season ranges in Season and Sxx-Syy forms', () => {
+  assert.deepEqual(detectSeasonPack('Show Name Season 1-5 Complete'), {
+    isSeasonPack: true, seasonStart: 1, seasonEnd: 5,
+  });
+  assert.deepEqual(detectSeasonPack('Show.Name.S01-S05.1080p.WEB-DL'), {
+    isSeasonPack: true, seasonStart: 1, seasonEnd: 5,
+  });
+});
+
+test('detects complete series and explicit season packs without inventing a range', () => {
+  assert.deepEqual(detectSeasonPack('The Complete Series 1080p'), {
+    isSeasonPack: true, seasonStart: null, seasonEnd: null,
+  });
+  assert.equal(detectSeasonPack('Show S02E03 1080p').isSeasonPack, false);
+});
+
+test('parseMessageBlock carries season-pack identity into its download entries', () => {
+  const parsed = parseMessageBlock(
+    'The Last Kingdom Complete Series\n1080p WEB-DL\nhttps://gdflix.dev/file/season-pack-123',
+    901
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.contentType, 'series');
+  assert.equal(parsed.isSeasonPack, true);
+  assert.equal(parsed.downloads[0].isSeasonPack, true);
+});
+
+test('manual filename parsing retains season-pack identity', () => {
+  const parsed = parseManualInput('The Last Kingdom S01-S05 Complete 1080p WEB-DL');
+  assert.equal(parsed.type, 'series');
+  assert.equal(parsed.isSeasonPack, true);
+  assert.equal(parsed.seasonStart, 1);
+  assert.equal(parsed.seasonEnd, 5);
+});
