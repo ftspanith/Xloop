@@ -29,8 +29,9 @@ function shouldSkipMessageForImport(message) {
 }
 
 function isImportableLink(url, purposes) {
-  const purpose = purposes instanceof Map ? purposes.get(comparableUrl(url)) : null;
-  return !purpose || !['promotion', 'review', 'unknown'].includes(purpose);
+  if (!(purposes instanceof Map) || purposes.size === 0) return true; // legacy exports without link annotations
+  const purpose = purposes.get(comparableUrl(url));
+  return purpose === 'download';
 }
 
 module.exports = { comparableUrl, getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink };
