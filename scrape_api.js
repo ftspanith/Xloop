@@ -117,7 +117,8 @@ function loadProgress() {
 }
 function saveProgress(completedChannels, partialMessages, scanStats) {
   const tmp = `${PROGRESS_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), profile: PROFILE, mode: MODE, baseExportSignature: BASE_EXPORT_SIGNATURE, targetChannels: TARGET_CHANNELS, completedChannels, partialMessages, scanStats }, null, 2));
+  // Recovery snapshots can contain many Telegram messages; compact JSON keeps the checkpoint small.
+  fs.writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), profile: PROFILE, mode: MODE, baseExportSignature: BASE_EXPORT_SIGNATURE, targetChannels: TARGET_CHANNELS, completedChannels, partialMessages, scanStats }));
   fs.renameSync(tmp, PROGRESS_FILE);
 }
 
@@ -178,7 +179,7 @@ async function withRetry(fn, maxRetries = 4) {
 }
 
 // ── Core channel scraper ──────────────────────────────────────
-async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDate = 0 } = {}) {
+async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDate = 0, onBatch = null } = {}) {
   const peer = `-100${channelId}`;
   let channelName = `channel_${channelId}`;
   let scanned = 0, collected = 0, skipped = 0, offsetId = 0;
@@ -211,6 +212,7 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
     const msgs = batch.messages;
     if (!msgs || msgs.length === 0) break;
     let hitBoundary = false;
+    const batchStartIndex = msgs_out.length;
 
     for (const msg of msgs) {
       if (!msg || msg.id == null) {
@@ -248,6 +250,11 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
         });
         logFn(`   [WARN] Could not serialize message ${msg.id}: ${error.message || error}`);
       }
+    }
+    // Persist each fetched page before requesting the next one. If Telegram/network
+    // fails mid-channel, already-captured messages remain in the recovery checkpoint.
+    if (typeof onBatch === 'function' && msgs_out.length > batchStartIndex) {
+      onBatch(msgs_out.slice(batchStartIndex), scanStats);
     }
     offsetId = msgs[msgs.length - 1].id;
     logFn(`   Scanned ${scanned} | Captured ${collected} | Skipped ${skipped}`);
@@ -446,6 +453,12 @@ let client;
         const result = await scrapeChannel(client, channelId, {
           minId: minIdMap[channelId] || 0,
           minDate, maxDate,
+          onBatch: batchMessages => {
+            allNew.push(...batchMessages);
+            // Synchronous atomic checkpoint; other concurrent channel callbacks
+            // serialize naturally on the Node event loop.
+            saveProgress(completedChannels, allNew, scanStats);
+          },
         });
         return { channelId, ok: true, messages: result.messages, stats: result.stats };
       } catch (error) {
@@ -468,7 +481,7 @@ let client;
         continue;
       }
       scanStats.channelErrors = scanStats.channelErrors.filter(item => Number(item.channel_id) !== Number(result.channelId));
-      allNew.push(...result.messages);
+      // Messages were appended and checkpointed page-by-page by onBatch.
       mergeScanStats(scanStats, result.stats);
       if (!completedChannels.includes(result.channelId)) completedChannels.push(result.channelId);
     }
