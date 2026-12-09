@@ -2,13 +2,16 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { detectSeasonPack, parseMessageBlock, parseManualInput } = require('../utils/parser');
+const { detectSeasonPack, parseMessageBlock, parseManualInput, detectContentType } = require('../utils/parser');
 
 test('detects explicit season ranges in Season and Sxx-Syy forms', () => {
   assert.deepEqual(detectSeasonPack('Show Name Season 1-5 Complete'), {
     isSeasonPack: true, seasonStart: 1, seasonEnd: 5,
   });
   assert.deepEqual(detectSeasonPack('Show.Name.S01-S05.1080p.WEB-DL'), {
+    isSeasonPack: true, seasonStart: 1, seasonEnd: 5,
+  });
+  assert.deepEqual(detectSeasonPack('Show S01 to S05 Complete'), {
     isSeasonPack: true, seasonStart: 1, seasonEnd: 5,
   });
 });
@@ -37,4 +40,9 @@ test('manual filename parsing retains season-pack identity', () => {
   assert.equal(parsed.isSeasonPack, true);
   assert.equal(parsed.seasonStart, 1);
   assert.equal(parsed.seasonEnd, 5);
+});
+
+test('classifies TV shows and television series as series content', () => {
+  assert.equal(detectContentType('The Bear TV Show'), 'series');
+  assert.equal(detectContentType('Example Television Series'), 'series');
 });
