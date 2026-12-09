@@ -381,9 +381,9 @@ function extractContentMetadata(text, links, media, classification, messageId) {
       : (manual && manual.quality && manual.quality !== 'HD' ? manual.quality : null),
     content_type: (parsed && parsed.contentType) || (manual && manual.type) || null,
     is_series: parsed ? !!parsed.isSeries : !!(manual && manual.type === 'series'),
-    is_season_pack: parsed ? !!parsed.isSeasonPack : false,
-    season_start: parsed ? parsed.seasonStart : null,
-    season_end: parsed ? parsed.seasonEnd : null,
+    is_season_pack: parsed ? !!parsed.isSeasonPack : !!(manual && manual.isSeasonPack),
+    season_start: parsed ? parsed.seasonStart : (manual ? manual.seasonStart : null),
+    season_end: parsed ? parsed.seasonEnd : (manual ? manual.seasonEnd : null),
     season: parsed && parsed.season != null ? parsed.season : (manual ? manual.season : null),
     episode: parsed && parsed.episode != null ? parsed.episode : (manual ? manual.episode : null),
     imdb_id: (parsed && parsed.imdbId) || null,
@@ -451,7 +451,7 @@ function buildTelegramMessageRecord(msg, context) {
 
 const RELATED_METADATA_FIELDS = [
   'title', 'raw_title', 'year', 'language', 'languages', 'content_type',
-  'is_series', 'season', 'episode', 'imdb_id', 'tmdb_id_hint',
+  'is_series', 'is_season_pack', 'season_start', 'season_end', 'season', 'episode', 'imdb_id', 'tmdb_id_hint',
 ];
 
 function hasMetadataValue(value) {
