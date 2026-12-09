@@ -843,6 +843,7 @@ router.get('/json-search-links', auth, async (req, res) => {
   try {
     const q    = (req.query.q    || '').trim();
     const year = (req.query.year || '').trim();
+    const contentType = (req.query.type || '').trim().toLowerCase();
     if (!q) return res.json({ links: [], source: 'json' });
 
     // Check file exists without blocking
@@ -885,7 +886,8 @@ router.get('/json-search-links', auth, async (req, res) => {
       // Title must match query (strict first, loose fallback)
       if (!strictRe.test(parsed.title) && !looseRe.test(parsed.title)) continue;
       // Year filter: only filter if BOTH query year AND parsed year are known
-      if (yearNum && parsed.year && parsed.year !== yearNum) continue;
+      if (yearNum && parsed.year !== yearNum) continue;
+      if (contentType && (parsed.contentType || 'movie') !== contentType) continue;
 
       // Collect ALL links from all download slots — no host cap
       for (const dl of (parsed.downloads || [])) {
@@ -905,6 +907,9 @@ router.get('/json-search-links', auth, async (req, res) => {
             bypassedUrl: null,   // raw JSON has no bypassed URLs — they come from pipeline bypass step
             isSeries:    parsed.isSeries   || false,
             contentType: parsed.contentType || 'movie',
+            isSeasonPack: !!(dl.isSeasonPack || parsed.isSeasonPack),
+            seasonStart: dl.seasonStart ?? parsed.seasonStart ?? null,
+            seasonEnd:   dl.seasonEnd ?? parsed.seasonEnd ?? null,
             season:      dl.season   ?? parsed.season  ?? null,
             episode:     dl.episode  ?? parsed.episode ?? null,
           });
