@@ -15,7 +15,7 @@ function selectExistingMovie(candidates, options = {}) {
   const rows = Array.isArray(candidates) ? candidates : [];
   const tmdbId = options.tmdbId == null ? '' : String(options.tmdbId).trim();
   if (tmdbId) {
-    const byId = rows.find(row => String(row && row.tmdbId || '') === tmdbId);
+    const byId = rows.find(row => String(row && row.tmdbId || '') === tmdbId && compatibleType(row.type, options.type));
     if (byId) return byId;
   }
 
