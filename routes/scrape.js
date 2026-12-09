@@ -642,22 +642,23 @@ router.get('/collection-search', auth, async (req, res) => {
     const ExtractedLink = require('../models/ExtractedLink');
     const q    = (req.query.q    || '').trim();
     const year = (req.query.year || '').trim();
+    const contentType = (req.query.type || '').trim().toLowerCase();
     if (!q) return res.json({ results: [] });
 
     // Use flexible regex: handles space- AND dot-separated title formats
     const regex    = buildTitleRegex(q, { strict: true });
     const yearNum  = year && /^\d{4}$/.test(year) ? parseInt(year, 10) : null;
-    const matchStg = yearNum ? { title: regex, year: yearNum } : { title: regex };
+    const matchStg = { title: regex, ...(yearNum ? { year: yearNum } : {}), ...(contentType ? { contentType } : {}) };
 
     // Fallback: if strict matches nothing, try non-strict (substring)
     let groups = await ExtractedLink.aggregate([
       { $match: matchStg },
       { $group: {
-        _id: '$title',
-        title:       { $first: '$title' },
-        year:        { $first: '$year' },
+        _id: { title: '$title', year: '$year', contentType: '$contentType' },
+        title:       { $first: '$title' }, year: { $first: '$year' },
         contentType: { $first: '$contentType' },
         isSeries:    { $first: '$isSeries' },
+        isSeasonPack:{ $max: '$isSeasonPack' },
         linkCount:   { $sum: 1 },
         qualities:   { $addToSet: '$quality' },
         languages:   { $addToSet: '$language' },
@@ -668,12 +669,14 @@ router.get('/collection-search', auth, async (req, res) => {
     if (!groups.length) {
       // Strict DB search found nothing — fall back to loose substring search
       const looseRegex = buildTitleRegex(q, { strict: false });
-      const looseMatch  = yearNum ? { title: looseRegex, year: yearNum } : { title: looseRegex };
+      const looseMatch  = { title: looseRegex, ...(yearNum ? { year: yearNum } : {}), ...(contentType ? { contentType } : {}) };
       groups = await ExtractedLink.aggregate([
         { $match: looseMatch },
         { $group: {
-          _id: '$title', title: { $first: '$title' }, year: { $first: '$year' },
+          _id: { title: '$title', year: '$year', contentType: '$contentType' },
+          title: { $first: '$title' }, year: { $first: '$year' },
           contentType: { $first: '$contentType' }, isSeries: { $first: '$isSeries' },
+          isSeasonPack: { $max: '$isSeasonPack' },
           linkCount: { $sum: 1 }, qualities: { $addToSet: '$quality' }, languages: { $addToSet: '$language' },
         }},
         { $sort: { title: 1 } },
@@ -701,13 +704,16 @@ router.get('/collection-search', auth, async (req, res) => {
             if (!parsed || !parsed.title || isJunkTitle(parsed.title) || !parsed.downloads?.length) continue;
             if (!strictRe.test(parsed.title) && !looseRe2.test(parsed.title)) continue;
             // Year filter — only apply if both query year and parsed year are known
-            if (yearNum && parsed.year && parsed.year !== yearNum) continue;
-            if (!jsonGroups.has(parsed.title)) {
-              jsonGroups.set(parsed.title, { _id: parsed.title, title: parsed.title, year: parsed.year,
-                contentType: parsed.contentType || 'movie', isSeries: parsed.isSeries || false, linkCount: 0,
+            if (yearNum && parsed.year !== yearNum) continue;
+            if (contentType && (parsed.contentType || 'movie') !== contentType) continue;
+            const groupKey = [parsed.title, parsed.year || '', parsed.contentType || 'movie'].join('|');
+            if (!jsonGroups.has(groupKey)) {
+              jsonGroups.set(groupKey, { _id: groupKey, title: parsed.title, year: parsed.year,
+                contentType: parsed.contentType || 'movie', isSeries: parsed.isSeries || false,
+                isSeasonPack: !!parsed.isSeasonPack, linkCount: 0,
                 qualities: [], languages: [], _fromJson: true });
             }
-            const g = jsonGroups.get(parsed.title);
+            const g = jsonGroups.get(groupKey);
             g.linkCount += parsed.downloads.reduce((a,d) => a + (d.links||[]).length, 0);
           }
           groups = [...jsonGroups.values()].sort((a,b) => a.title.localeCompare(b.title)).slice(0, 200);
@@ -728,11 +734,16 @@ router.get('/collection-links', auth, async (req, res) => {
     if (mongoose.connection.readyState !== 1) return res.status(503).json({ error: 'DB not connected', links: [] });
     const ExtractedLink = require('../models/ExtractedLink');
     const title = (req.query.title || '').trim();
+    const year = (req.query.year || '').trim();
+    const contentType = (req.query.type || '').trim().toLowerCase();
     if (!title) return res.json({ links: [] });
 
     const regex = new RegExp('^' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
-    const links = await ExtractedLink.find({ title: regex })
-      .select('title year quality size filename language host url bypassedUrl isSeries season episode contentType codec hdr audio bitDepth audioChannels sourceAccount')
+    const filter = { title: regex };
+    if (/^\d{4}$/.test(year)) filter.year = Number(year);
+    if (contentType) filter.contentType = contentType;
+    const links = await ExtractedLink.find(filter)
+      .select('title year quality size filename language host url bypassedUrl isSeries season episode isSeasonPack seasonStart seasonEnd contentType codec hdr audio bitDepth audioChannels sourceAccount')
       .sort({ quality: -1, size: -1 })
       .maxTimeMS(8000)
       .lean();
@@ -755,6 +766,7 @@ router.get('/collection-links-fuzzy', auth, async (req, res) => {
     const ExtractedLink = require('../models/ExtractedLink');
     const q    = (req.query.q || '').trim();
     const year = (req.query.year || '').trim();
+    const contentType = (req.query.type || '').trim().toLowerCase();
     if (!q) return res.json({ links: [] });
 
     // Build flexible regex: "Hi Nanna" matches both "Hi Nanna (2023) 4K..." AND "Hi.Nanna.2023.2160p..."
@@ -770,13 +782,14 @@ router.get('/collection-links-fuzzy', auth, async (req, res) => {
       titleFilter.year = yr;
       fileFilter.year  = yr;
     }
+    if (contentType) { titleFilter.contentType = contentType; fileFilter.contentType = contentType; }
 
     const [titleLinks, fileLinks] = await Promise.all([
       ExtractedLink.find(titleFilter)
-        .select('title year quality size filename language host url bypassedUrl isSeries season episode contentType codec hdr audio bitDepth audioChannels sourceAccount')
+        .select('title year quality size filename language host url bypassedUrl isSeries season episode isSeasonPack seasonStart seasonEnd contentType codec hdr audio bitDepth audioChannels sourceAccount')
         .lean(),
       ExtractedLink.find(fileFilter)
-        .select('title year quality size filename language host url bypassedUrl isSeries season episode contentType codec hdr audio bitDepth audioChannels sourceAccount')
+        .select('title year quality size filename language host url bypassedUrl isSeries season episode isSeasonPack seasonStart seasonEnd contentType codec hdr audio bitDepth audioChannels sourceAccount')
         .lean(),
     ]);
     const seenInit = new Set(titleLinks.map(l => l.url));
@@ -787,8 +800,9 @@ router.get('/collection-links-fuzzy', auth, async (req, res) => {
       const looseRegex = buildTitleRegex(q, { strict: false });
       const looseFilter = { $or: [{ title: looseRegex }, { filename: looseRegex }] };
       if (year && /^\d{4}$/.test(year)) looseFilter.year = parseInt(year, 10);
+      if (contentType) looseFilter.contentType = contentType;
       const looseLinks = await ExtractedLink.find(looseFilter)
-        .select('title year quality size filename language host url bypassedUrl isSeries season episode contentType codec hdr audio bitDepth audioChannels sourceAccount')
+        .select('title year quality size filename language host url bypassedUrl isSeries season episode isSeasonPack seasonStart seasonEnd contentType codec hdr audio bitDepth audioChannels sourceAccount')
         .lean();
       const seen2 = new Set(links.map(l => l.url));
       links = [...links, ...looseLinks.filter(l => !seen2.has(l.url))];
