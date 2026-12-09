@@ -595,9 +595,9 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
 // "RRR"      → /^RRR(?=[\s.\(\[\-_0-9]|$)/i
 // This handles both "Hi Nanna (2023) 4K..." and "Hi.Nanna.2023.2160p..." (torrent filenames).
 function buildTitleRegex(q, { strict = true } = {}) {
-  const parts = q.trim().split(/\\s+/).map(p => p.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'));
-  const body  = parts.join('[\\\\s._\\\\-]+');
-  const tail  = strict ? '(?=[\\\\s._\\\\-(\\\\[0-9]|$)' : '';
+  const parts = q.trim().split(/\s+/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const body  = parts.join('[\\s._\\-]+');   // space, dot, underscore, or hyphen between words
+  const tail  = strict ? '(?=[\\s._\\-(\\[0-9]|$)' : '';  // word-boundary: "Hi" ≠ "Hichki"
   return new RegExp('^' + body + tail, 'i');
 }
 
