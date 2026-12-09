@@ -14,4 +14,6 @@ test('public search falls back to live title/description queries when text index
   assert.match(source, /title:\s*\{\s*\$regex:\s*escaped/);
   assert.match(source, /description:\s*\{\s*\$regex:\s*escaped/);
   assert.match(source, /results\s*=\s*regexDocs;\s*total\s*=\s*regexCount;/);
+  assert.match(source, /const titleFilter = \{ \.\.\.filter, title:/);
+  assert.match(source, /for \(const doc of titleDocs\) merged\.set/);
 });
