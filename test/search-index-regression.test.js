@@ -13,4 +13,5 @@ test('public search falls back to live title/description queries when text index
   assert.match(source, /Movie\.countDocuments\(regexFilter\)/);
   assert.match(source, /title:\s*\{\s*\$regex:\s*escaped/);
   assert.match(source, /description:\s*\{\s*\$regex:\s*escaped/);
+  assert.match(source, /results\s*=\s*regexDocs;\s*total\s*=\s*regexCount;/);
 });
