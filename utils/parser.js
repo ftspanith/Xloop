@@ -398,6 +398,15 @@ function toMB(s) {
   return /GB/i.test(s) ? n * 1024 : (n || 0);
 }
 
+// ─── SERIES PACK DETECTION ────────────────────────────────────────────────────
+function detectSeasonPack(text) {
+  const value = String(text || '');
+  const range = value.match(/\bseason\s*(\d{1,2})\s*(?:-|–|to)\s*(?:season\s*)?(\d{1,2})\b/i)
+    || value.match(/\bS(\d{1,2})\s*[-–]\s*S(\d{1,2})\b/i);
+  const explicitPack = /\b(?:complete\s+(?:series|season)|full\s+(?:series|season)|all\s+seasons?|season\s*\d+\s*(?:complete|pack|collection|boxset)|S\d{1,2}\s*(?:complete|pack|collection|boxset)|(?:series|season)\s+(?:pack|collection|boxset))\b/i.test(value);
+  return { isSeasonPack: !!(range || explicitPack), seasonStart: range ? Number(range[1]) : null, seasonEnd: range ? Number(range[2]) : null };
+}
+
 // ─── CONTENT TYPE ────────────────────────────────────────────────────────────
 function detectContentType(text) {
   const t=(text||'').toLowerCase();
@@ -1148,7 +1157,8 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     const audioChannels = detectAudioChannels(rawFn);
     const source = detectSource(rawFn) || null;
     const container = detectContainer(rawFn) || null;
-    if (!fileMap[key]) fileMap[key]={quality,size,hdr,codec,container,audio,bitDepth,audioChannels,source,filename:stripEmojis(rawFn).trim()||cleanedTitle,language:fileLang,season:fs,episode:fe,links:[]};
+    const packInfo = detectSeasonPack(rawText);
+    if (!fileMap[key]) fileMap[key]={quality,size,hdr,codec,container,audio,bitDepth,audioChannels,source,filename:stripEmojis(rawFn).trim()||cleanedTitle,language:fileLang,season:fs,episode:fe,isSeasonPack:packInfo.isSeasonPack,seasonStart:packInfo.seasonStart,seasonEnd:packInfo.seasonEnd,links:[]};
     if (!fileMap[key].links.find(l=>l.url===pair.url)) {
       fileMap[key].links.push({host:detectHost(pair.url),url:normalizeGdflixUrl(pair.url),isFast:/gdflix\.dev|hubcloud|gdlink/i.test(pair.url)});
     }
@@ -1178,14 +1188,15 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     if (imdbId && tmdbIdHint) break;
   }
 
-  return {title:cleanedTitle,rawTitle:masterTitle,year,language,languages:allLanguages,quality:bestQuality,contentType,isSeries,season,episode,downloads,messageId,date:msgDate||null,imdbId,tmdbIdHint,_isBatchList};
+  const seasonPack = detectSeasonPack(rawText);
+  return {title:cleanedTitle,rawTitle:masterTitle,year,language,languages:allLanguages,quality:bestQuality,contentType,isSeries,season,episode,isSeasonPack:seasonPack.isSeasonPack,seasonStart:seasonPack.seasonStart,seasonEnd:seasonPack.seasonEnd,downloads,messageId,date:msgDate||null,imdbId,tmdbIdHint,_isBatchList};
 }
 
 module.exports = {
   parseMessageBlock,classifyUrl,stripEmojis,cleanTitleForApi,normalizeQuality,
   extractSize,toMB,detectHost,detectLanguage,detectAllLanguages,detectContentType,
   extractSeasonEpisode,detectCodec,detectContainer,detectHDR,detectBitDepth,detectAudioChannels,extractAudio,detectSource,isJunkTitle,isMetadataLine,
-  extractTitleFromStreamingUrl,
+  extractTitleFromStreamingUrl,detectSeasonPack,
   parseManualInput,
 };
 
