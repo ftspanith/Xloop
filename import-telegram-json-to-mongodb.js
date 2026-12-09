@@ -136,7 +136,7 @@ function extractLinksFromMessages(messages, account) {
           isSeasonPack: !!(download.isSeasonPack || parsed.isSeasonPack),
           seasonStart: download.seasonStart != null ? download.seasonStart : parsed.seasonStart,
           seasonEnd: download.seasonEnd != null ? download.seasonEnd : parsed.seasonEnd,
-          type: parsed.isSeries ? 'series' : 'movie',
+          type: parsed.contentType === 'anime' ? 'anime' : (parsed.isSeries ? 'series' : 'movie'),
           filename: download.filename || '',
           codec: download.codec || '',
           hdr: download.hdr || '',
@@ -156,6 +156,9 @@ function extractLinksFromMessages(messages, account) {
           String(download.size || '').replace(/\s/g, ''),
           String(download.filename || '').slice(0, 80),
           language,
+          download.isSeasonPack || parsed.isSeasonPack ? 'pack' : 'episode',
+          download.seasonStart ?? parsed.seasonStart ?? '',
+          download.seasonEnd ?? parsed.seasonEnd ?? '',
         ].join('|');
         if (!messageSlots.has(slotKey)) messageSlots.set(slotKey, []);
         messageSlots.get(slotKey).push(entry);
