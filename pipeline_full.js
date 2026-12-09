@@ -629,6 +629,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       const hdr      = item.hdr      || null;
       const audio    = item.audio    || null;
       const source   = item.source   || null;
+      const container = item.container || null;
+      const bitDepth = item.bitDepth || null;
+      const audioChannels = item.audioChannels || null;
       const correctSeason = seasonFromFilename(item.filename) ?? item.season ?? null;
       const isSeasonPack = !!item.isSeasonPack;
 
@@ -648,6 +651,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
       const newDl = {
         quality, size, filename: item.filename || '', language, codec, hdr, audio, source,
+        container, bitDepth, audioChannels,
         season: correctSeason, episode: item.episode ?? null,
         isSeasonPack, seasonStart: item.seasonStart ?? null, seasonEnd: item.seasonEnd ?? null,
         links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink/i.test(finalUrl) }],
