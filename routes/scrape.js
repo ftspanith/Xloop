@@ -595,10 +595,16 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
 // "RRR"      → /^RRR(?=[\s.\(\[\-_0-9]|$)/i
 // This handles both "Hi Nanna (2023) 4K..." and "Hi.Nanna.2023.2160p..." (torrent filenames).
 function buildTitleRegex(q, { strict = true } = {}) {
-  const parts = q.trim().split(/\s+/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const body  = parts.join('[\\s._\\-]+');   // space, dot, underscore, or hyphen between words
-  const tail  = strict ? '(?=[\\s._\\-(\\[0-9]|$)' : '';  // word-boundary: "Hi" ≠ "Hichki"
+  const parts = q.trim().split(/\\s+/).map(p => p.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'));
+  const body  = parts.join('[\\\\s._\\\\-]+');
+  const tail  = strict ? '(?=[\\\\s._\\\\-(\\\\[0-9]|$)' : '';
   return new RegExp('^' + body + tail, 'i');
+}
+
+function buildContentTypeMatch(contentType) {
+  if (!contentType) return {};
+  const fallbackType = contentType === 'anime' ? 'series' : contentType;
+  return { $or: [{ contentType }, { contentType: { $in: ['', null] }, type: fallbackType }] };
 }
 
 // ── JSON Cache — parse telegram_export.json once, reuse for all collection requests ──
@@ -648,7 +654,7 @@ router.get('/collection-search', auth, async (req, res) => {
     // Use flexible regex: handles space- AND dot-separated title formats
     const regex    = buildTitleRegex(q, { strict: true });
     const yearNum  = year && /^\d{4}$/.test(year) ? parseInt(year, 10) : null;
-    const matchStg = { title: regex, ...(yearNum ? { year: yearNum } : {}), ...(contentType ? { contentType } : {}) };
+    const matchStg = { title: regex, ...(yearNum ? { year: yearNum } : {}), ...buildContentTypeMatch(contentType) };
 
     // Fallback: if strict matches nothing, try non-strict (substring)
     let groups = await ExtractedLink.aggregate([
@@ -669,7 +675,7 @@ router.get('/collection-search', auth, async (req, res) => {
     if (!groups.length) {
       // Strict DB search found nothing — fall back to loose substring search
       const looseRegex = buildTitleRegex(q, { strict: false });
-      const looseMatch  = { title: looseRegex, ...(yearNum ? { year: yearNum } : {}), ...(contentType ? { contentType } : {}) };
+      const looseMatch  = { title: looseRegex, ...(yearNum ? { year: yearNum } : {}), ...buildContentTypeMatch(contentType) };
       groups = await ExtractedLink.aggregate([
         { $match: looseMatch },
         { $group: {
@@ -741,7 +747,7 @@ router.get('/collection-links', auth, async (req, res) => {
     const regex = new RegExp('^' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
     const filter = { title: regex };
     if (/^\d{4}$/.test(year)) filter.year = Number(year);
-    if (contentType) filter.contentType = contentType;
+    Object.assign(filter, buildContentTypeMatch(contentType));
     const links = await ExtractedLink.find(filter)
       .select('title year quality size filename language host url bypassedUrl isSeries season episode isSeasonPack seasonStart seasonEnd contentType codec hdr audio bitDepth audioChannels sourceAccount')
       .sort({ quality: -1, size: -1 })
@@ -782,7 +788,8 @@ router.get('/collection-links-fuzzy', auth, async (req, res) => {
       titleFilter.year = yr;
       fileFilter.year  = yr;
     }
-    if (contentType) { titleFilter.contentType = contentType; fileFilter.contentType = contentType; }
+    Object.assign(titleFilter, buildContentTypeMatch(contentType));
+    Object.assign(fileFilter, buildContentTypeMatch(contentType));
 
     const [titleLinks, fileLinks] = await Promise.all([
       ExtractedLink.find(titleFilter)
@@ -800,7 +807,7 @@ router.get('/collection-links-fuzzy', auth, async (req, res) => {
       const looseRegex = buildTitleRegex(q, { strict: false });
       const looseFilter = { $or: [{ title: looseRegex }, { filename: looseRegex }] };
       if (year && /^\d{4}$/.test(year)) looseFilter.year = parseInt(year, 10);
-      if (contentType) looseFilter.contentType = contentType;
+      if (contentType) looseFilter.$and = [buildContentTypeMatch(contentType)];
       const looseLinks = await ExtractedLink.find(looseFilter)
         .select('title year quality size filename language host url bypassedUrl isSeries season episode isSeasonPack seasonStart seasonEnd contentType codec hdr audio bitDepth audioChannels sourceAccount')
         .lean();
