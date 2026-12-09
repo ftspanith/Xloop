@@ -6,20 +6,19 @@
 
 const express  = require('express');
 const router   = express.Router();
+// Expose the shared abort action to routes/orchestrator.js.
+router.abortUploads = abortUploads;
 const { spawn } = require('child_process');
 const path     = require('path');
 const fs       = require('fs');
 const auth     = require('../middleware/auth');
 const { analyzeVariantSet } = require('../utils/variant-intelligence');
+const { getUploadGeneration, abortUploads, isUploadGenerationCurrent } = require('../utils/upload-control');
 
 const ROOT          = path.join(__dirname, '..');
 const SCRAPE_SCRIPT = path.join(ROOT, 'scrape_api.js');
 const os = require('os');
 const EXPORT_FILE   = process.env.VERCEL ? path.join(os.tmpdir(), 'telegram_export.json') : path.join(ROOT, 'telegram_export.json');
-
-// ── Upload abort flag — set by Stop/Wipe to cancel in-progress chunked uploads ──
-let _uploadAborted = false;
-module.exports.setUploadAborted = (v) => { _uploadAborted = v; };
 
 // ── Sync status helpers — stored in MongoDB so they persist on Vercel ────────
 const SYNC_CACHE_KEY = '_scrape_sync_status';
@@ -423,85 +422,165 @@ router.get('/export-status', auth, async (req, res) => {
 // ── POST /api/scrape/save-extracted — save pre-extracted links from client-side parsing ──
 // Supports chunked uploads: client sends 400 links at a time with the same batchId.
 // On isFinal=true, cleans up old batches and updates PipelineCache.
-router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req, res) => {
-  // Check abort flag — set by Stop/Wipe buttons to cancel in-progress uploads
-  if (_uploadAborted) {
-    return res.status(409).json({ aborted: true, message: 'Upload was cancelled. Please re-upload your file.' });
-  }
+// ── GET /api/scrape/upload-generation — start a generation-bound upload session ──
+router.get('/upload-generation', auth, async (req, res) => {
   try {
-    const { links, batchId: incomingBatchId, isFinal, messageCount, skipped } = req.body;
+    res.json({ uploadGeneration: await getUploadGeneration() });
+  } catch (err) {
+    res.status(503).json({ message: `Could not start upload session: ${err.message}` });
+  }
+});
+
+// ── POST /api/scrape/save-extracted — save pre-extracted links from client-side parsing ──
+// Every chunk carries the generation token issued before the first chunk.
+// Stop/Wipe increments the MongoDB generation and invalidates all existing chunks.
+router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req, res) => {
+  try {
+    const {
+      links,
+      batchId: incomingBatchId,
+      uploadGeneration: incomingUploadGeneration,
+      isFinal,
+      messageCount,
+      skipped,
+    } = req.body || {};
+
     if (!Array.isArray(links)) {
       return res.status(400).json({ message: 'No links array provided.' });
     }
-    // Reset abort flag at the start of a NEW upload (first chunk, no batchId yet)
-    if (!incomingBatchId) _uploadAborted = false;
+    if (links.length === 0) {
+      return res.status(400).json({ message: 'The links array is empty. Nothing was saved.' });
+    }
 
     const ExtractedLink = require('../models/ExtractedLink');
     const PipelineCache = require('../models/PipelineCache');
+    const currentGeneration = await getUploadGeneration();
 
-    // Use provided batchId (subsequent chunks) or create new one (first chunk)
+    // Every first and subsequent chunk must belong to the current upload session.
+    // This rejects delayed requests that arrive after Stop/Wipe as well.
+    if (!isUploadGenerationCurrent(incomingUploadGeneration, currentGeneration)) {
+      let cleanupError = null;
+      if (incomingBatchId) {
+        try {
+          await ExtractedLink.deleteMany({ uploadBatch: incomingBatchId });
+        } catch (err) {
+          cleanupError = err.message;
+        }
+      }
+      return res.status(409).json({
+        aborted: true,
+        message: 'Upload session expired or was cancelled. Start a new upload.',
+        batchId: incomingBatchId || null,
+        cleanupError,
+      });
+    }
+
+    const uploadGeneration = Number(incomingUploadGeneration);
     const batchId = incomingBatchId || `batch_${Date.now()}`;
     const mergeMode = req.query.merge === 'true';
     const sourceAccount = ['1', '2'].includes(String(req.query.account || ''))
       ? String(req.query.account)
       : '';
 
+    const isAborted = async () => {
+      const latestGeneration = await getUploadGeneration();
+      return !isUploadGenerationCurrent(uploadGeneration, latestGeneration);
+    };
+
+    const abortResponse = async () => {
+      let cleanupError = null;
+      try {
+        // Remove only this upload's partial batch; prior batches remain untouched.
+        await ExtractedLink.deleteMany({ uploadBatch: batchId });
+      } catch (err) {
+        cleanupError = err.message;
+      }
+      return res.status(409).json({
+        aborted: true,
+        message: 'Upload was cancelled. Please start a new upload.',
+        batchId,
+        cleanupError,
+      });
+    };
+
+    if (await isAborted()) return await abortResponse();
+
     // Tag and insert this chunk. Account labels help audit dual-account imports.
     links.forEach(e => {
       e.uploadBatch = batchId;
       if (sourceAccount) e.sourceAccount = sourceAccount;
     });
-    if (links.length > 0) {
-      const CHUNK = 500;
-      for (let i = 0; i < links.length; i += CHUNK) {
-        const slice = links.slice(i, i + CHUNK);
-        if (mergeMode) {
-          // Merge mode: skip URLs that already exist in the database
-          const incomingUrls = [...new Set(slice.map(l => l.url).filter(Boolean))];
-          const existing = await ExtractedLink.find({ url: { $in: incomingUrls } }).select('url').lean();
-          const existingUrls = new Set(existing.map(e => e.url));
-          const seenIncoming = new Set();
-          const uniqueLinks = slice.filter(l => {
-            if (!l.url || existingUrls.has(l.url) || seenIncoming.has(l.url)) return false;
-            seenIncoming.add(l.url);
-            return true;
-          });
-          if (uniqueLinks.length > 0) {
-            await ExtractedLink.insertMany(uniqueLinks, { ordered: false });
-          }
-        } else {
-          // Replace mode: insert everything
-          await ExtractedLink.insertMany(slice, { ordered: false });
+
+    const CHUNK = 500;
+    for (let i = 0; i < links.length; i += CHUNK) {
+      if (await isAborted()) return await abortResponse();
+
+      const slice = links.slice(i, i + CHUNK);
+      if (mergeMode) {
+        // Merge mode: skip URLs that already exist in the database.
+        const incomingUrls = [...new Set(slice.map(l => l.url).filter(Boolean))];
+        const existing = await ExtractedLink.find({ url: { $in: incomingUrls } }).select('url').lean();
+
+        if (await isAborted()) return await abortResponse();
+
+        const existingUrls = new Set(existing.map(e => e.url));
+        const seenIncoming = new Set();
+        const uniqueLinks = slice.filter(l => {
+          if (!l.url || existingUrls.has(l.url) || seenIncoming.has(l.url)) return false;
+          seenIncoming.add(l.url);
+          return true;
+        });
+        if (uniqueLinks.length > 0) {
+          await ExtractedLink.insertMany(uniqueLinks, { ordered: false });
         }
+      } else {
+        // Replace mode: insert everything.
+        await ExtractedLink.insertMany(slice, { ordered: false });
       }
+
+      if (await isAborted()) return await abortResponse();
     }
 
-    // Only finalize on the last chunk
+    // Only finalize on the last chunk.
     if (isFinal) {
+      if (await isAborted()) return await abortResponse();
+
       if (!mergeMode) {
-        // Replace mode: delete all other batches (fresh start)
+        // Replace mode: delete all other batches only after the complete upload arrived.
         await ExtractedLink.deleteMany({ uploadBatch: { $ne: batchId } });
       }
-      // In merge mode: keep all existing batches — just count total across all
+
+      // In merge mode, keep all existing batches and count the total across all.
       const totalCount = mergeMode
         ? await ExtractedLink.countDocuments()
         : await ExtractedLink.countDocuments({ uploadBatch: batchId });
+
       await PipelineCache.findOneAndUpdate(
         { key: 'extracted_links' },
-        { key: 'extracted_links', data: { batchId, count: totalCount, mergeMode }, count: totalCount, savedAt: new Date() },
+        {
+          key: 'extracted_links',
+          data: { batchId, count: totalCount, mergeMode, uploadGeneration },
+          count: totalCount,
+          savedAt: new Date(),
+        },
         { upsert: true, new: true }
       );
+
       try { fs.unlinkSync(path.join(os.tmpdir(), 'links_for_bypasser.json')); } catch(_) {}
       try { fs.unlinkSync(path.join(os.tmpdir(), 'shortlinks_report.json')); } catch(_) {}
       const modeNote = mergeMode ? ` [MERGE — total across all accounts: ${totalCount}]` : '';
       return res.json({
         message: `[DONE] Extracted ${totalCount} links from ${messageCount || '?'} messages (${skipped || 0} skipped)${modeNote}. Saved to MongoDB. Run Full Pipeline now.`,
-        count: totalCount, batchId, mergeMode,
+        count: totalCount,
+        batchId,
+        uploadGeneration,
+        mergeMode,
       });
     }
 
-    // Intermediate chunk — return batchId so client reuses it
-    return res.json({ batchId, inserted: links.length });
+    // Intermediate chunk — the client reuses both values on every subsequent chunk.
+    if (await isAborted()) return await abortResponse();
+    return res.json({ batchId, uploadGeneration, inserted: links.length });
   } catch (err) {
     res.status(500).json({ message: `Save failed: ${err.message}` });
   }
