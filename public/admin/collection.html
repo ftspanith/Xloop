@@ -513,7 +513,7 @@
   }
 
   function cmAutoRow(g, i) {
-    const added = cmItems.some(x => x._title === g.title);
+    const added = cmItemExists(g.title, g.year);
     const badge = g.isSeries ? 'Series' : (g.contentType || 'Movie');
     const quals = (g.qualities || []).filter(Boolean).join(', ');
     const langs = (g.languages || []).filter(Boolean).join(', ');
@@ -530,8 +530,8 @@
   function cmAddAutoItem(idx) {
     const g = _autoResults[idx];
     if (!g) return;
-    if (cmItems.some(x => x._title === g.title)) return;
-    cmItems.push({ _id: null, _title: g.title, title: g.title, year: g.year||'', poster: '', type: g.isSeries ? 'series' : (g.contentType||'movie'), downloads: null });
+    if (cmItemExists(g.title, g.year)) return;
+    cmItems.push({ _id: null, _title: g.title, _query: g.title, _hintYear: String(g.year || ''), title: g.title, year: g.year||'', poster: '', type: g.contentType || (g.isSeries ? 'series' : 'movie'), downloads: null });
     cmRenderList();
     document.getElementById('cmGenerateBtn').disabled = false;
     // Mark row as added
@@ -543,8 +543,8 @@
   function cmAddAllAuto() {
     let added = 0;
     _autoResults.forEach((g, i) => {
-      if (cmItems.some(x => x._title === g.title)) return;
-      cmItems.push({ _id: null, _title: g.title, title: g.title, year: g.year||'', poster: '', type: g.isSeries ? 'series' : (g.contentType||'movie'), downloads: null });
+      if (cmItemExists(g.title, g.year)) return;
+      cmItems.push({ _id: null, _title: g.title, _query: g.title, _hintYear: String(g.year || ''), title: g.title, year: g.year||'', poster: '', type: g.contentType || (g.isSeries ? 'series' : 'movie'), downloads: null });
       const row = document.querySelector('[data-autoidx="' + i + '"]');
       if (row) { row.classList.add('cm-added'); const b = row.querySelector('.cm-result-add'); if(b) b.textContent=''; row.setAttribute('onclick',''); }
       added++;
@@ -577,10 +577,11 @@
         box.innerHTML = '<div class="cm-empty-msg">No results for &ldquo;' + escH(q) + '&rdquo; in JSON</div>';
       } else {
         box.innerHTML = list.map(g => {
-          const added = cmItems.some(x => x._title === g.title);
-          const onclick = added ? '' : 'cmAddJsonItem(' + JSON.stringify(g.title) + ',' + JSON.stringify(g.year||'') + ',' + JSON.stringify(g.isSeries?'series':(g.contentType||'movie')) + ')';
+          const itemType = g.contentType || (g.isSeries ? 'series' : 'movie');
+          const added = cmItemExists(g.title, g.year);
+          const onclick = added ? '' : 'cmAddJsonItem(' + JSON.stringify(g.title) + ',' + JSON.stringify(g.year||'') + ',' + JSON.stringify(itemType) + ')';
           const badge = g.isSeries ? 'Series' : (g.contentType||'Movie');
-          return '<div class="cm-result-item' + (added?' cm-added':'') + '" onclick="' + onclick + '" data-title="' + escH(g.title) + '">'
+          return '<div class="cm-result-item' + (added?' cm-added':'') + '" onclick="' + onclick + '" data-title="' + escH(g.title) + '" data-year="' + escH(g.year || '') + '">'
             + '<div class="cm-result-ph" style="font-size:.6rem">' + badge[0] + '</div>'
             + '<div class="cm-result-info"><div class="cm-result-title">' + escH(g.title) + (g.year?' <span style="color:var(--text2);font-weight:500">('+g.year+')</span>':'') + '</div>'
             + '<div class="cm-result-meta">' + g.linkCount + ' links · ' + (g.qualities||[]).filter(Boolean).join(', ') + '</div></div>'
@@ -595,16 +596,16 @@
   }
 
   function cmAddJsonItem(title, year, type) {
-    if (cmItems.some(x => x._title === title)) return;
-    cmItems.push({ _id: null, _title: title, title, year, poster:'', type, downloads: null });
+    if (cmItemExists(title, year)) return;
+    cmItems.push({ _id: null, _title: title, _query: title, _hintYear: String(year || ''), title, year, poster:'', type, downloads: null });
     cmRenderList();
     document.getElementById('cmGenerateBtn').disabled = false;
     cmSyncMarkers();
     showToast('Added: ' + title);
   }
 
-  function cmRemoveItem(titleOrId) {
-    cmItems = cmItems.filter(x => x._title !== titleOrId && x._id !== titleOrId);
+  function cmRemoveItem(index) {
+    cmItems.splice(Number(index), 1);
     cmRenderList();
     cmSyncMarkers();
     document.getElementById('cmGenerateBtn').disabled = cmItems.length === 0;
@@ -648,7 +649,7 @@
           + ' links</span>' : ' · <span style="color:var(--text2)">pending</span>')
       + '</div></div>'
       + '<svg class="cm-drag-handle" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="8" y1="6" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="18"/></svg>'
-      + '<button class="cm-item-rm" onclick="cmRemoveItem(' + JSON.stringify(m._title || m._id) + ')" title="Remove">&times;</button>'
+      + '<button class="cm-item-rm" onclick="cmRemoveItem(' + i + ')" title="Remove">&times;</button>'
       + '</div>'
     ).join('');
   }
@@ -700,17 +701,18 @@
               const qParam   = encodeURIComponent(item._query || item.title);
               const yrParam  = item._hintYear ? '&year=' + encodeURIComponent(item._hintYear)
                               : item.year     ? '&year=' + encodeURIComponent(item.year) : '';
+              const tp  = item.type ? '&type=' + encodeURIComponent(item.type) : '';
 
               let d = { links: [], source: 'none' };
               try {
-                const rj = await fetch('/api/scrape/json-search-links?q=' + qParam + yrParam, { headers: AH });
+                const rj = await fetch('/api/scrape/json-search-links?q=' + qParam + yrParam + tp, { headers: AH });
                 d = await rj.json();
               } catch(_) {}
 
               // Fallback to DB if JSON not available or returned nothing
               if (!d.links || !d.links.length) {
                 try {
-                  const rf = await fetch('/api/scrape/collection-links-fuzzy?q=' + qParam + yrParam, { headers: AH });
+                  const rf = await fetch('/api/scrape/collection-links-fuzzy?q=' + qParam + yrParam + tp, { headers: AH });
                   d = await rf.json();
                   if (d.links?.length) d.source = 'db';
                 } catch(_) {}
@@ -720,7 +722,8 @@
               item._source = d.source || 'unknown';
             } else {
               // Exact title item (from Browse JSON panel or auto-fill)
-              const r = await fetch('/api/scrape/collection-links?title=' + encodeURIComponent(item._title || item.title), { headers: AH });
+              const params = new URLSearchParams({ title: item._title || item.title, year: item.year || '', type: item.type || '' });
+              const r = await fetch('/api/scrape/collection-links?' + params.toString(), { headers: AH });
               const d = await r.json();
               links = d.links || [];
             }
