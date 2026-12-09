@@ -17,6 +17,9 @@ test('Collection Master keeps title editions separate and requests year/type-fil
   assert.match(html, /function cmItemExists\(title, year, type\)/);
   assert.match(html, /candidateYears/);
   assert.match(html, /candidateTypes/);
+  assert.match(html, /lk\.isSeasonPack \? ' · SEASON PACK' : ''/);
+  assert.match(html, /lk\.seasonStart/);
+  assert.match(html, /lk\.language/);
   assert.match(html, /collection-search\?q=/);
   assert.match(html, /collection-links-fuzzy\?q=/);
   assert.match(html, /new URLSearchParams\(\{ title: item\._title \|\| item\.title, year: item\.year \|\| '', type: item\.type \|\| '' \}\)/);
