@@ -283,7 +283,7 @@ async function uploadExport(token, mergeMode = false) {
           seasonStart: dl.seasonStart ?? parsed.seasonStart ?? null,
           seasonEnd: dl.seasonEnd ?? parsed.seasonEnd ?? null,
           language: lang, quality: dl.quality, size: dl.size, filename: dl.filename,
-          codec: dl.codec || '', hdr: dl.hdr || '', audio: dl.audio || '', bitDepth: dl.bitDepth || '', audioChannels: dl.audioChannels || '',
+          container: dl.container || '', codec: dl.codec || '', hdr: dl.hdr || '', audio: dl.audio || '', bitDepth: dl.bitDepth || '', audioChannels: dl.audioChannels || '', source: dl.source || '',
           host: urlType, url, bypassedUrl: null, sourceAccount: account,
           isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
           imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
