@@ -125,7 +125,7 @@ test('season packs survive Telegram message extraction into importer records', (
   const messages = [{
     id: 91,
     channel_id: 123,
-    text: 'The Last Kingdom S01-S05 Complete 1080p WEB-DL\\nhttps://gdflix.dev/file/last-kingdom-pack',
+    text: 'The Last Kingdom S01-S05 Complete 1080p WEB-DL\nhttps://gdflix.dev/file/last-kingdom-pack',
   }];
   const result = extractLinksFromMessages(messages, '1');
   assert.equal(result.links.length, 1);
