@@ -24,6 +24,7 @@ test('mixed messages remain importable while their promotional links are exclude
   assert.equal(isImportableLink('https://files.example/movie.mkv', purposes), true);
   assert.equal(isImportableLink('https://t.me/joinchat/example', purposes), false);
   assert.equal(isImportableLink('https://unknown.example/x', purposes), false);
+  assert.equal(isImportableLink('https://unannotated.example/x', purposes), false);
 });
 
 test('legacy exports without classification remain eligible for parser validation', () => {
