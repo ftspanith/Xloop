@@ -402,8 +402,8 @@ function toMB(s) {
 function detectSeasonPack(text) {
   const value = String(text || '');
   const range = value.match(/\bseason\s*(\d{1,2})\s*(?:-|–|to)\s*(?:season\s*)?(\d{1,2})\b/i)
-    || value.match(/\bS(\d{1,2})\s*[-–]\s*S(\d{1,2})\b/i);
-  const explicitPack = /\b(?:complete\s+(?:series|season)|full\s+(?:series|season)|all\s+seasons?|season\s*\d+\s*(?:complete|pack|collection|boxset)|S\d{1,2}\s*(?:complete|pack|collection|boxset)|(?:series|season)\s+(?:pack|collection|boxset))\b/i.test(value);
+    || value.match(/\bS(\d{1,2})\s*(?:-|–|to)\s*S?(\d{1,2})\b/i);
+  const explicitPack = /\b(?:complete\s+(?:tv\s+)?(?:series|season)|full\s+(?:tv\s+)?(?:series|season)|all\s+seasons?|season\s*\d+\s*(?:complete|pack|collection|boxset)|S\d{1,2}\s*(?:complete|pack|collection|boxset)|(?:series|season)\s+(?:pack|collection|boxset))\b/i.test(value);
   return { isSeasonPack: !!(range || explicitPack), seasonStart: range ? Number(range[1]) : null, seasonEnd: range ? Number(range[2]) : null };
 }
 
@@ -423,7 +423,7 @@ function detectContentType(text) {
     /\bcomplete\s+series\b/i.test(t)||
     /\bseason\s*\d+\s*[-–to]+\s*\d+\b/i.test(t)||  // "Season 1-5", "Season 1 to 5"
     /\bs\d{1,2}[-–]s\d{1,2}\b/i.test(t)||           // "S01-S05" pack
-    /\b(web[\s-]?series|webseries)\b/i.test(t)||
+    /\b(?:tv\s*shows?|tv\s*series|television\s+series|mini[\s-]?series|web[\s-]?series|webseries)\b/i.test(t)||
     /\bs[o0]?\d{1,2}\b(?!\d)/i.test(t)||/\.s\d{2}\./.test(t)||
     /\bS[O0]\d{1,2}\b/.test(text)||
     /E\(\d{1,3}[-–]\d{1,3}\)/i.test(t)
