@@ -239,7 +239,7 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
       const fn = (e.filename||'').toLowerCase().trim().slice(0,80);
       let d = '';
       if (!sz && !fn) { try { d = new URL(e.url).hostname.replace('www.',''); } catch { d = e.url.slice(0,40); } }
-      return `${(e.quality||'HD').toLowerCase()}|${sz}|${fn}|${(e.language||'').toLowerCase()}|${e.season??''}|${e.episode??''}|${d}`;
+      return `${(e.quality||'HD').toLowerCase()}|${sz}|${fn}|${(e.language||'').toLowerCase()}|${e.season??''}|${e.episode??''}|${e.isSeasonPack?'pack':'episode'}|${e.seasonStart??''}|${e.seasonEnd??''}|${d}`;
     };
 
     const extracted = []; const shortlinks = [];
