@@ -1195,7 +1195,10 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
-      if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId) });
+      if (!dbRec && meta.tmdbId) {
+        const expectedTypes = isSer ? ['series', 'anime'] : ['movie'];
+        dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: { $in: expectedTypes } });
+      }
       // Re-check only unambiguous candidates; never attach a link to an arbitrary remake.
       if (!dbRec && cleanTitle) {
         const expectedTypes = isSer ? ['series', 'anime'] : ['movie'];
@@ -2396,7 +2399,10 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
-      if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId) });
+      if (!dbRec && meta.tmdbId) {
+        const expectedTypes = isSer ? ['series', 'anime'] : ['movie'];
+        dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: { $in: expectedTypes } });
+      }
       // Re-check only unambiguous candidates; never attach a link to an arbitrary remake.
 , $options: 'i' }, type: { $in: expectedTypes } };
         if (rep.year != null) titleQuery.year = Number(rep.year);
