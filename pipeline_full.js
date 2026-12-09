@@ -546,11 +546,12 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
     let existing = null;
     // Match only a type-compatible, unambiguous title/year candidate.
     // Telegram-provided TMDB hints are validated by searchTMDB before use.
-    if (cleanTitle) {
+    if (cleanTitle && rep.year != null) {
       const expectedTypes = isSer ? ['series', 'anime'] : ['movie'];
       const candidates = await Movie.find({
         title: { $regex: `^${esc}$`, $options: 'i' },
         type: { $in: expectedTypes },
+        year: Number(rep.year),
       }).limit(2);
       existing = selectExistingMovie(candidates, { year: rep.year, type: rep.contentType === 'anime' ? 'anime' : (isSer ? 'series' : 'movie') });
     }
@@ -641,9 +642,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       // Re-check by tmdbId in case meta search found a different record than initial lookup
       if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId) });
       // Re-check only unambiguous candidates; never attach a link to an arbitrary remake.
-      if (!dbRec && cleanTitle) {
+      if (!dbRec && cleanTitle && rep.year != null) {
         const expectedTypes = isSer ? ['series', 'anime'] : ['movie'];
-        const candidates = await Movie.find({ title: { $regex: `^${esc}$`, $options: 'i' }, type: { $in: expectedTypes } }).limit(2);
+        const candidates = await Movie.find({ title: { $regex: `^${esc}$`, $options: 'i' }, type: { $in: expectedTypes }, year: Number(rep.year) }).limit(2);
         dbRec = selectExistingMovie(candidates, { year: rep.year, type: rep.contentType === 'anime' ? 'anime' : (isSer ? 'series' : 'movie') });
       }
 
