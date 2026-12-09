@@ -33,8 +33,9 @@ test('unknown year refuses ambiguous same-title remakes', () => {
   assert.equal(selectExistingMovie(candidates, { type: 'movie' }), null);
 });
 
-test('unknown year can reuse a single compatible candidate', () => {
-  const only = { title: 'Arrival', year: 2016, type: 'movie' };
-  assert.equal(selectExistingMovie([only], { type: 'movie' }), only);
+test('unknown year requires a verified TMDB identity even when only one title candidate exists', () => {
+  const only = { title: 'Arrival', year: 2016, type: 'movie', tmdbId: '329865' };
+  assert.equal(selectExistingMovie([only], { type: 'movie' }), null);
   assert.equal(selectExistingMovie([only], { type: 'series' }), null);
+  assert.equal(selectExistingMovie([only], { type: 'movie', tmdbId: '329865' }), only);
 });
