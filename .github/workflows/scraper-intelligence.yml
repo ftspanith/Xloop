@@ -1,4 +1,5 @@
 name: Scraper Intelligence Regression
+# Phase 2-3 parser/importer regression coverage
 on:
   push:
     paths:
