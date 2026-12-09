@@ -354,8 +354,9 @@
         const exactMatches = matches.filter(m => String(m.title || '').toLowerCase() === title.toLowerCase());
         const candidates = exactMatches.length ? exactMatches : matches;
         const candidateYears = [...new Set(candidates.map(m => String(m.year || '')).filter(Boolean))];
-        if (!hintYear && candidateYears.length > 1) {
-          logLine('!', rawLine, 'multiple years found (' + candidateYears.join(', ') + '); add a year to choose correctly', '#f59e0b');
+        const candidateTypes = [...new Set(candidates.map(m => m.contentType || (m.isSeries ? 'series' : 'movie')))];
+        if ((!hintYear && candidateYears.length > 1) || candidateTypes.length > 1) {
+          logLine('!', rawLine, 'multiple editions/types found (' + candidateYears.join(', ') + ' · ' + candidateTypes.join(', ') + '); choose a specific result in Search', '#f59e0b');
           notFound++;
           continue;
         }
@@ -450,9 +451,10 @@
       const exactMatches = matches.filter(m => m.title.toLowerCase() === title.toLowerCase());
       const candidates = exactMatches.length ? exactMatches : matches;
       const candidateYears = [...new Set(candidates.map(m => String(m.year || '')).filter(Boolean))];
-      if (!hintYear && candidateYears.length > 1) {
+      const candidateTypes = [...new Set(candidates.map(m => m.contentType || (m.isSeries ? 'series' : 'movie')))];
+      if ((!hintYear && candidateYears.length > 1) || candidateTypes.length > 1) {
         status.style.color = '#f59e0b';
-        status.textContent = 'Multiple editions found (' + candidateYears.join(', ') + '). Add the year, e.g. ' + title + ' (' + candidateYears[0] + ').';
+        status.textContent = 'Multiple editions/types found (' + candidateYears.join(', ') + ' · ' + candidateTypes.join(', ') + '). Choose the exact result in Search.';
         btn.disabled = false;
         btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add';
         return;
@@ -615,7 +617,7 @@
     document.querySelectorAll('.cm-result-item').forEach(el => {
       // Check both _title (JSON items) and _id (imported movies) for already-added state
       const added = cmItems.some(x =>
-        (el.dataset.title && x._title === el.dataset.title) ||
+        (el.dataset.title && String(x._title || x.title) === el.dataset.title && String(x._hintYear || x.year || '') === String(el.dataset.year || '')) ||
         (el.dataset.id && x._id === el.dataset.id)
       );
       el.classList.toggle('cm-added', added);
