@@ -263,10 +263,13 @@
   let cmDragSrc = null;
 
   // Same title can represent different remakes; collection identity includes year.
-  function cmItemExists(title, year) {
+  function cmItemExists(title, year, type) {
     const key = String(title || '').trim().toLowerCase();
     const yr = String(year || '');
-    return cmItems.some(item => String(item._query || item._title || item.title || '').trim().toLowerCase() === key && String(item._hintYear || item.year || '') === yr);
+    const kind = String(type || '').trim().toLowerCase();
+    return cmItems.some(item => String(item._query || item._title || item.title || '').trim().toLowerCase() === key &&
+      String(item._hintYear || item.year || '') === yr &&
+      (!kind || !item.type || String(item.type).toLowerCase() === kind));
   }
 
   // ── Format toggles ──────────────────────────────────────────────────────────
@@ -363,7 +366,7 @@
         const pick = candidates[0];
         const displayYear = hintYear || String(pick.year || '');
         const itemType = pick.contentType || (pick.isSeries ? 'series' : 'movie');
-        if (cmItemExists(pick.title, displayYear)) {
+        if (cmItemExists(pick.title, displayYear, itemType)) {
           logLine('—', rawLine, 'already in collection', '#f59e0b');
           dupes++;
           continue;
@@ -466,7 +469,7 @@
       }
       const exact = hintYear ? candidates.find(m => String(m.year || '') === hintYear) : candidates[0];
       if (!exact) throw new Error('No exact title/year match found.');
-      if (cmItemExists(exact.title, exact.year)) {
+      if (cmItemExists(exact.title, exact.year, exact.contentType || (exact.isSeries ? 'series' : 'movie'))) {
         status.style.color = '#f59e0b';
         status.textContent = '"' + exact.title + '" is already in the collection.';
         btn.disabled = false;
@@ -520,7 +523,7 @@
   }
 
   function cmAutoRow(g, i) {
-    const added = cmItemExists(g.title, g.year);
+    const added = cmItemExists(g.title, g.year, g.contentType || (g.isSeries ? 'series' : 'movie'));
     const badge = g.isSeries ? 'Series' : (g.contentType || 'Movie');
     const quals = (g.qualities || []).filter(Boolean).join(', ');
     const langs = (g.languages || []).filter(Boolean).join(', ');
@@ -537,7 +540,7 @@
   function cmAddAutoItem(idx) {
     const g = _autoResults[idx];
     if (!g) return;
-    if (cmItemExists(g.title, g.year)) return;
+    if (cmItemExists(g.title, g.year, g.contentType || (g.isSeries ? 'series' : 'movie'))) return;
     cmItems.push({ _id: null, _title: g.title, _query: g.title, _hintYear: String(g.year || ''), title: g.title, year: g.year||'', poster: '', type: g.contentType || (g.isSeries ? 'series' : 'movie'), downloads: null });
     cmRenderList();
     document.getElementById('cmGenerateBtn').disabled = false;
@@ -550,7 +553,7 @@
   function cmAddAllAuto() {
     let added = 0;
     _autoResults.forEach((g, i) => {
-      if (cmItemExists(g.title, g.year)) return;
+      if (cmItemExists(g.title, g.year, g.contentType || (g.isSeries ? 'series' : 'movie'))) return;
       cmItems.push({ _id: null, _title: g.title, _query: g.title, _hintYear: String(g.year || ''), title: g.title, year: g.year||'', poster: '', type: g.contentType || (g.isSeries ? 'series' : 'movie'), downloads: null });
       const row = document.querySelector('[data-autoidx="' + i + '"]');
       if (row) { row.classList.add('cm-added'); const b = row.querySelector('.cm-result-add'); if(b) b.textContent=''; row.setAttribute('onclick',''); }
@@ -585,10 +588,10 @@
       } else {
         box.innerHTML = list.map(g => {
           const itemType = g.contentType || (g.isSeries ? 'series' : 'movie');
-          const added = cmItemExists(g.title, g.year);
+          const added = cmItemExists(g.title, g.year, g.contentType || (g.isSeries ? 'series' : 'movie'));
           const onclick = added ? '' : 'cmAddJsonItem(' + JSON.stringify(g.title) + ',' + JSON.stringify(g.year||'') + ',' + JSON.stringify(itemType) + ')';
           const badge = g.isSeries ? 'Series' : (g.contentType||'Movie');
-          return '<div class="cm-result-item' + (added?' cm-added':'') + '" onclick="' + onclick + '" data-title="' + escH(g.title) + '" data-year="' + escH(g.year || '') + '">'
+          return '<div class="cm-result-item' + (added?' cm-added':'') + '" onclick="' + onclick + '" data-title="' + escH(g.title) + '" data-year="' + escH(g.year || '') + '" data-type="' + escH(itemType) + '">'
             + '<div class="cm-result-ph" style="font-size:.6rem">' + badge[0] + '</div>'
             + '<div class="cm-result-info"><div class="cm-result-title">' + escH(g.title) + (g.year?' <span style="color:var(--text2);font-weight:500">('+g.year+')</span>':'') + '</div>'
             + '<div class="cm-result-meta">' + g.linkCount + ' links · ' + (g.qualities||[]).filter(Boolean).join(', ') + '</div></div>'
@@ -603,7 +606,7 @@
   }
 
   function cmAddJsonItem(title, year, type) {
-    if (cmItemExists(title, year)) return;
+    if (cmItemExists(title, year, type)) return;
     cmItems.push({ _id: null, _title: title, _query: title, _hintYear: String(year || ''), title, year, poster:'', type, downloads: null });
     cmRenderList();
     document.getElementById('cmGenerateBtn').disabled = false;
@@ -622,7 +625,7 @@
     document.querySelectorAll('.cm-result-item').forEach(el => {
       // Check both _title (JSON items) and _id (imported movies) for already-added state
       const added = cmItems.some(x =>
-        (el.dataset.title && String(x._title || x.title) === el.dataset.title && String(x._hintYear || x.year || '') === String(el.dataset.year || '')) ||
+        (el.dataset.title && String(x._title || x.title) === el.dataset.title && String(x._hintYear || x.year || '') === String(el.dataset.year || '') && String(x.type || '').toLowerCase() === String(el.dataset.type || '').toLowerCase()) ||
         (el.dataset.id && x._id === el.dataset.id)
       );
       el.classList.toggle('cm-added', added);
