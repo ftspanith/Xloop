@@ -1,16 +1,26 @@
 name: Scraper Intelligence Regression
+# Phase 2-3 parser/importer regression coverage
 on:
   push:
     paths:
       - 'utils/parser.js'
+      - 'utils/import-matching.js'
+      - 'test/import-matching.test.js'
+      - 'test/season-pack-parser.test.js'
+      - 'pipeline_full.js'
+      - 'models/Movie.js'
       - 'utils/telegram-intelligence.js'
       - 'import-telegram-json-to-mongodb.js'
       - 'test/telegram-scraper-intelligence.test.js'
       - 'test/telegram-mongodb-import.test.js'
       - 'utils/variant-intelligence.js'
       - 'routes/scrape.js'
+      - 'routes/search.js'
+      - 'test/search-index-regression.test.js'
       - 'routes/orchestrator.js'
       - 'public/admin/dashboard.html'
+      - 'public/admin/collection.html'
+      - 'test/collection-master-regression.test.js'
       - 'scrape-and-upload.js'
       - 'utils/upload-control.js'
       - 'test/upload-control.test.js'
@@ -24,14 +34,23 @@ on:
   pull_request:
     paths:
       - 'utils/parser.js'
+      - 'utils/import-matching.js'
+      - 'test/import-matching.test.js'
+      - 'test/season-pack-parser.test.js'
+      - 'pipeline_full.js'
+      - 'models/Movie.js'
       - 'utils/telegram-intelligence.js'
       - 'import-telegram-json-to-mongodb.js'
       - 'test/telegram-scraper-intelligence.test.js'
       - 'test/telegram-mongodb-import.test.js'
       - 'utils/variant-intelligence.js'
       - 'routes/scrape.js'
+      - 'routes/search.js'
+      - 'test/search-index-regression.test.js'
       - 'routes/orchestrator.js'
       - 'public/admin/dashboard.html'
+      - 'public/admin/collection.html'
+      - 'test/collection-master-regression.test.js'
       - 'scrape-and-upload.js'
       - 'utils/upload-control.js'
       - 'test/upload-control.test.js'
@@ -54,8 +73,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --check scrape_api.js
+      - run: node --check routes/search.js
+      - run: node --check utils/parser.js
       - run: node --check utils/telegram-intelligence.js
       - run: node --check import-telegram-json-to-mongodb.js
+      - run: node --check pipeline_full.js
+      - run: node --check scrape-and-upload.js
+      - run: npm run test:phase2-3
       - run: npm run test:scraper-intelligence
       - run: npm run test:telegram-import
       - run: npm run test:upload-control

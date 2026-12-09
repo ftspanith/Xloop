@@ -262,6 +262,18 @@
   let cmItems = [];
   let cmDragSrc = null;
 
+  // Same title can represent different remakes; collection identity includes year.
+  function cmItemExists(title, year, type) {
+    const key = String(title || '').trim().toLowerCase();
+    const yr = String(year || '');
+    const kind = String(type || '').trim().toLowerCase();
+    return cmItems.some(item => {
+      const names = [item._query, item._title, item.title].filter(Boolean).map(value => String(value).trim().toLowerCase());
+      return names.includes(key) && String(item._hintYear || item.year || '') === yr &&
+        (!kind || !item.type || String(item.type).toLowerCase() === kind);
+    });
+  }
+
   // ── Format toggles ──────────────────────────────────────────────────────────
   function cmToggleFmt(el, hidId) {
     const on = el.classList.toggle('on');
@@ -318,13 +330,6 @@
       const title    = ym ? ym[1].trim() : rawLine.trim();
       const hintYear = ym ? ym[2] : null;
 
-      // Check duplicate by user-typed title (case-insensitive) before hitting API
-      if (cmItems.some(x => x._query && x._query.toLowerCase() === title.toLowerCase())) {
-        logLine('—', rawLine, 'already in collection', '#f59e0b');
-        dupes++;
-        continue;
-      }
-
       try {
         const r  = await fetch('/api/scrape/collection-search?q=' + encodeURIComponent(title) + (hintYear ? '&year=' + encodeURIComponent(hintYear) : ''), { headers: AH });
         const d  = await r.json();
@@ -336,17 +341,24 @@
           continue;
         }
 
-        // Duplicate check by query — no need to check _title since fuzzy fetch covers all variants
-        if (cmItems.some(x => x._query && x._query.toLowerCase() === title.toLowerCase())) {
-          logLine('—', title, 'already in collection', '#f59e0b');
+        // Do not silently choose between same-title remakes when no year was supplied.
+        const exactMatches = matches.filter(m => String(m.title || '').toLowerCase() === title.toLowerCase());
+        const candidates = exactMatches.length ? exactMatches : matches;
+        const candidateYears = [...new Set(candidates.map(m => String(m.year || '')).filter(Boolean))];
+        const candidateTypes = [...new Set(candidates.map(m => m.contentType || (m.isSeries ? 'series' : 'movie')))];
+        if ((!hintYear && candidateYears.length > 1) || candidateTypes.length > 1) {
+          logLine('!', rawLine, 'multiple editions/types found (' + candidateYears.join(', ') + ' · ' + candidateTypes.join(', ') + '); choose a specific result in Search', '#f59e0b');
+          notFound++;
+          continue;
+        }
+        const pick = candidates[0];
+        const displayYear = hintYear || String(pick.year || '');
+        const itemType = pick.contentType || (pick.isSeries ? 'series' : 'movie');
+        if (cmItemExists(pick.title, displayYear, itemType)) {
+          logLine('—', rawLine, 'already in collection', '#f59e0b');
           dupes++;
           continue;
         }
-
-        // Determine year and type from first match (use hintYear if provided)
-        const pick        = matches[0]; // just for metadata; actual links come from fuzzy search
-        const displayYear = hintYear || String(pick.year || '');
-        const isSeries    = matches.some(m => m.isSeries);
 
         // ── Get actual total link count — try JSON first, fallback to DB ──
         // JSON search: reads telegram_export.json directly → 100% complete
@@ -355,16 +367,17 @@
         let dataSource = 'db';
         try {
           const qp  = encodeURIComponent(title);
-          const yp  = hintYear ? '&year=' + encodeURIComponent(hintYear) : '';
+          const yp  = (hintYear || displayYear) ? '&year=' + encodeURIComponent(hintYear || displayYear) : '';
+          const tp  = itemType ? '&type=' + encodeURIComponent(itemType) : ''; 
           // Try JSON direct search first
-          const fj  = await fetch('/api/scrape/json-search-links?q=' + qp + yp, { headers: AH });
+          const fj  = await fetch('/api/scrape/json-search-links?q=' + qp + yp + tp, { headers: AH });
           const fdj = await fj.json();
           if (fdj.links && fdj.links.length > 0) {
             fuzzyCount = fdj.links.length;
             dataSource = 'json';
           } else {
             // Fallback to DB fuzzy
-            const ff  = await fetch('/api/scrape/collection-links-fuzzy?q=' + qp + yp, { headers: AH });
+            const ff  = await fetch('/api/scrape/collection-links-fuzzy?q=' + qp + yp + tp, { headers: AH });
             const fdf = await ff.json();
             fuzzyCount = (fdf.links || []).length;
           }
@@ -377,7 +390,7 @@
           _hintYear: hintYear,
           title: title,             // clean display title in Collection Items list
           year:  displayYear,
-          poster: '', type: isSeries ? 'series' : (pick.contentType || 'movie'),
+          poster: '', type: itemType,
           downloads: null,
         });
         found++;
@@ -420,7 +433,7 @@
     status.textContent = 'Searching JSON for "' + title + '"' + (hintYear ? ' (' + hintYear + ')' : '') + '...';
     try {
       // Search for matching titles (may have minor spelling differences)
-      const sr = await fetch('/api/scrape/collection-search?q=' + encodeURIComponent(title), { headers: AH });
+      const sr = await fetch('/api/scrape/collection-search?q=' + encodeURIComponent(title) + (hintYear ? '&year=' + encodeURIComponent(hintYear) : ''), { headers: AH });
       const sd = await sr.json();
       const matches = sd.results || [];
       if (!matches.length) {
@@ -430,20 +443,28 @@
         btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add';
         return;
       }
-      // Use the best match: prefer exact title+year, then exact title, then first result
-      const exact = (hintYear
-        ? matches.find(m => m.title.toLowerCase() === title.toLowerCase() && String(m.year) === hintYear)
-        : null)
-        || matches.find(m => m.title.toLowerCase() === title.toLowerCase())
-        || matches[0];
-      if (cmItems.some(x => x._title === exact.title)) {
+      // Require an explicit year when the same title has multiple editions.
+      const exactMatches = matches.filter(m => m.title.toLowerCase() === title.toLowerCase());
+      const candidates = exactMatches.length ? exactMatches : matches;
+      const candidateYears = [...new Set(candidates.map(m => String(m.year || '')).filter(Boolean))];
+      const candidateTypes = [...new Set(candidates.map(m => m.contentType || (m.isSeries ? 'series' : 'movie')))];
+      if ((!hintYear && candidateYears.length > 1) || candidateTypes.length > 1) {
+        status.style.color = '#f59e0b';
+        status.textContent = 'Multiple editions/types found (' + candidateYears.join(', ') + ' · ' + candidateTypes.join(', ') + '). Choose the exact result in Search.';
+        btn.disabled = false;
+        btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add';
+        return;
+      }
+      const exact = hintYear ? candidates.find(m => String(m.year || '') === hintYear) : candidates[0];
+      if (!exact) throw new Error('No exact title/year match found.');
+      if (cmItemExists(exact.title, exact.year, exact.contentType || (exact.isSeries ? 'series' : 'movie'))) {
         status.style.color = '#f59e0b';
         status.textContent = '"' + exact.title + '" is already in the collection.';
         btn.disabled = false;
         btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add';
         return;
       }
-      cmItems.push({ _id: null, _title: exact.title, title: exact.title, year: exact.year||'', poster:'', type: exact.isSeries?'series':(exact.contentType||'movie'), downloads: null });
+      cmItems.push({ _id: null, _title: exact.title, _query: title, _hintYear: String(exact.year || hintYear || ''), title: exact.title, year: exact.year||'', poster:'', type: exact.contentType || (exact.isSeries?'series':'movie'), downloads: null });
       cmRenderList();
       document.getElementById('cmGenerateBtn').disabled = false;
       document.getElementById('cmManualInput').value = '';
@@ -490,7 +511,7 @@
   }
 
   function cmAutoRow(g, i) {
-    const added = cmItems.some(x => x._title === g.title);
+    const added = cmItemExists(g.title, g.year, g.contentType || (g.isSeries ? 'series' : 'movie'));
     const badge = g.isSeries ? 'Series' : (g.contentType || 'Movie');
     const quals = (g.qualities || []).filter(Boolean).join(', ');
     const langs = (g.languages || []).filter(Boolean).join(', ');
@@ -507,8 +528,8 @@
   function cmAddAutoItem(idx) {
     const g = _autoResults[idx];
     if (!g) return;
-    if (cmItems.some(x => x._title === g.title)) return;
-    cmItems.push({ _id: null, _title: g.title, title: g.title, year: g.year||'', poster: '', type: g.isSeries ? 'series' : (g.contentType||'movie'), downloads: null });
+    if (cmItemExists(g.title, g.year, g.contentType || (g.isSeries ? 'series' : 'movie'))) return;
+    cmItems.push({ _id: null, _title: g.title, _query: g.title, _hintYear: String(g.year || ''), title: g.title, year: g.year||'', poster: '', type: g.contentType || (g.isSeries ? 'series' : 'movie'), downloads: null });
     cmRenderList();
     document.getElementById('cmGenerateBtn').disabled = false;
     // Mark row as added
@@ -520,8 +541,8 @@
   function cmAddAllAuto() {
     let added = 0;
     _autoResults.forEach((g, i) => {
-      if (cmItems.some(x => x._title === g.title)) return;
-      cmItems.push({ _id: null, _title: g.title, title: g.title, year: g.year||'', poster: '', type: g.isSeries ? 'series' : (g.contentType||'movie'), downloads: null });
+      if (cmItemExists(g.title, g.year, g.contentType || (g.isSeries ? 'series' : 'movie'))) return;
+      cmItems.push({ _id: null, _title: g.title, _query: g.title, _hintYear: String(g.year || ''), title: g.title, year: g.year||'', poster: '', type: g.contentType || (g.isSeries ? 'series' : 'movie'), downloads: null });
       const row = document.querySelector('[data-autoidx="' + i + '"]');
       if (row) { row.classList.add('cm-added'); const b = row.querySelector('.cm-result-add'); if(b) b.textContent=''; row.setAttribute('onclick',''); }
       added++;
@@ -554,10 +575,11 @@
         box.innerHTML = '<div class="cm-empty-msg">No results for &ldquo;' + escH(q) + '&rdquo; in JSON</div>';
       } else {
         box.innerHTML = list.map(g => {
-          const added = cmItems.some(x => x._title === g.title);
-          const onclick = added ? '' : 'cmAddJsonItem(' + JSON.stringify(g.title) + ',' + JSON.stringify(g.year||'') + ',' + JSON.stringify(g.isSeries?'series':(g.contentType||'movie')) + ')';
+          const itemType = g.contentType || (g.isSeries ? 'series' : 'movie');
+          const added = cmItemExists(g.title, g.year, g.contentType || (g.isSeries ? 'series' : 'movie'));
+          const onclick = added ? '' : 'cmAddJsonItem(' + JSON.stringify(g.title) + ',' + JSON.stringify(g.year||'') + ',' + JSON.stringify(itemType) + ')';
           const badge = g.isSeries ? 'Series' : (g.contentType||'Movie');
-          return '<div class="cm-result-item' + (added?' cm-added':'') + '" onclick="' + onclick + '" data-title="' + escH(g.title) + '">'
+          return '<div class="cm-result-item' + (added?' cm-added':'') + '" onclick="' + onclick + '" data-title="' + escH(g.title) + '" data-year="' + escH(g.year || '') + '" data-type="' + escH(itemType) + '">'
             + '<div class="cm-result-ph" style="font-size:.6rem">' + badge[0] + '</div>'
             + '<div class="cm-result-info"><div class="cm-result-title">' + escH(g.title) + (g.year?' <span style="color:var(--text2);font-weight:500">('+g.year+')</span>':'') + '</div>'
             + '<div class="cm-result-meta">' + g.linkCount + ' links · ' + (g.qualities||[]).filter(Boolean).join(', ') + '</div></div>'
@@ -572,16 +594,16 @@
   }
 
   function cmAddJsonItem(title, year, type) {
-    if (cmItems.some(x => x._title === title)) return;
-    cmItems.push({ _id: null, _title: title, title, year, poster:'', type, downloads: null });
+    if (cmItemExists(title, year, type)) return;
+    cmItems.push({ _id: null, _title: title, _query: title, _hintYear: String(year || ''), title, year, poster:'', type, downloads: null });
     cmRenderList();
     document.getElementById('cmGenerateBtn').disabled = false;
     cmSyncMarkers();
     showToast('Added: ' + title);
   }
 
-  function cmRemoveItem(titleOrId) {
-    cmItems = cmItems.filter(x => x._title !== titleOrId && x._id !== titleOrId);
+  function cmRemoveItem(index) {
+    cmItems.splice(Number(index), 1);
     cmRenderList();
     cmSyncMarkers();
     document.getElementById('cmGenerateBtn').disabled = cmItems.length === 0;
@@ -591,7 +613,7 @@
     document.querySelectorAll('.cm-result-item').forEach(el => {
       // Check both _title (JSON items) and _id (imported movies) for already-added state
       const added = cmItems.some(x =>
-        (el.dataset.title && x._title === el.dataset.title) ||
+        (el.dataset.title && String(x._title || x.title) === el.dataset.title && String(x._hintYear || x.year || '') === String(el.dataset.year || '') && String(x.type || '').toLowerCase() === String(el.dataset.type || '').toLowerCase()) ||
         (el.dataset.id && x._id === el.dataset.id)
       );
       el.classList.toggle('cm-added', added);
@@ -625,7 +647,7 @@
           + ' links</span>' : ' · <span style="color:var(--text2)">pending</span>')
       + '</div></div>'
       + '<svg class="cm-drag-handle" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="8" y1="6" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="18"/></svg>'
-      + '<button class="cm-item-rm" onclick="cmRemoveItem(' + JSON.stringify(m._title || m._id) + ')" title="Remove">&times;</button>'
+      + '<button class="cm-item-rm" onclick="cmRemoveItem(' + i + ')" title="Remove">&times;</button>'
       + '</div>'
     ).join('');
   }
@@ -677,17 +699,18 @@
               const qParam   = encodeURIComponent(item._query || item.title);
               const yrParam  = item._hintYear ? '&year=' + encodeURIComponent(item._hintYear)
                               : item.year     ? '&year=' + encodeURIComponent(item.year) : '';
+              const tp  = item.type ? '&type=' + encodeURIComponent(item.type) : '';
 
               let d = { links: [], source: 'none' };
               try {
-                const rj = await fetch('/api/scrape/json-search-links?q=' + qParam + yrParam, { headers: AH });
+                const rj = await fetch('/api/scrape/json-search-links?q=' + qParam + yrParam + tp, { headers: AH });
                 d = await rj.json();
               } catch(_) {}
 
               // Fallback to DB if JSON not available or returned nothing
               if (!d.links || !d.links.length) {
                 try {
-                  const rf = await fetch('/api/scrape/collection-links-fuzzy?q=' + qParam + yrParam, { headers: AH });
+                  const rf = await fetch('/api/scrape/collection-links-fuzzy?q=' + qParam + yrParam + tp, { headers: AH });
                   d = await rf.json();
                   if (d.links?.length) d.source = 'db';
                 } catch(_) {}
@@ -697,7 +720,8 @@
               item._source = d.source || 'unknown';
             } else {
               // Exact title item (from Browse JSON panel or auto-fill)
-              const r = await fetch('/api/scrape/collection-links?title=' + encodeURIComponent(item._title || item.title), { headers: AH });
+              const params = new URLSearchParams({ title: item._title || item.title, year: item.year || '', type: item.type || '' });
+              const r = await fetch('/api/scrape/collection-links?' + params.toString(), { headers: AH });
               const d = await r.json();
               links = d.links || [];
             }
@@ -801,16 +825,20 @@
 
       const fn    = (lk.filename || lk.title || '').trim();
       const size  = (lk.size || '').trim();
-      const label = cmVariantLabel(lk);
+      const label = cmVariantLabel(lk) + (lk.isSeasonPack ? ' · SEASON PACK' : '');
 
-      // File key: normalize filename (trim, lowercase, truncate) + size
-      const fileKey = (fn ? fn.toLowerCase().replace(/\s+/g,' ').slice(0, 100) : url.slice(-40)) + '||' + size;
+      // Keep language, season, episode and pack identity separate when grouping mirrored links.
+      const fileKey = [
+        fn ? fn.toLowerCase().replace(/\s+/g,' ').slice(0, 100) : url.slice(-40),
+        size, String(lk.language || '').toLowerCase(), lk.season ?? '', lk.episode ?? '',
+        lk.isSeasonPack ? 'pack' : 'single', lk.seasonStart ?? '', lk.seasonEnd ?? '',
+      ].join('||');
 
       if (fileMap.has(fileKey)) {
         // Same file — just add this URL to its list
         fileMap.get(fileKey).urls.push(url);
       } else {
-        fileMap.set(fileKey, { filename: fn, size, urls: [url], label, fileKey });
+        fileMap.set(fileKey, { filename: fn, size, urls: [url], label, fileKey, language: lk.language || '', season: lk.season ?? null, episode: lk.episode ?? null, isSeasonPack: !!lk.isSeasonPack, seasonStart: lk.seasonStart ?? null, seasonEnd: lk.seasonEnd ?? null });
         if (!groupOrder.includes(label)) groupOrder.push(label);
       }
     }
@@ -825,7 +853,7 @@
     // Sort groups: REMUX > IMAX > OPEN MATTE > 144FPS > 60FPS > 4K > HDR10+ > HDR10 > DV > HDR > SDR > 1080p > 720p > 480p > rest
     const ORDER = ['REMUX','IMAX','OPEN MATTE','144FPS','60FPS','4K','HDR10+','HDR10','DOLBY VISION','HDR','SDR','1080p','720p','480p','360p','WEB-DL','BLURAY','HD'];
     const sorted = [...groups.entries()].sort((a, b) => {
-      const ai = ORDER.indexOf(a[0]), bi = ORDER.indexOf(b[0]);
+      const ai = ORDER.indexOf(a[0].split(' · ')[0]), bi = ORDER.indexOf(b[0].split(' · ')[0]);
       return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
     });
 

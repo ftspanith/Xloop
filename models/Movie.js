@@ -9,9 +9,15 @@ const LinkSchema = new mongoose.Schema({
 const DownloadSchema = new mongoose.Schema({
   season:   { type: Number },
   episode:  { type: Number },
+  isSeasonPack: { type: Boolean, default: false },
+  seasonStart: { type: Number },
+  seasonEnd: { type: Number },
   quality:  { type: String },
   size:     { type: String },
   filename: { type: String },
+  container:{ type: String },
+  bitDepth: { type: String },
+  audioChannels: { type: String },
   language: { type: String },
   codec:    { type: String },  // AV1, HEVC, H.264, Other
   hdr:      { type: String },  // Dolby Vision, HDR10+, HDR10, HDR, SDR

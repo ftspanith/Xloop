@@ -80,7 +80,7 @@ test('does not promote unrelated unknown URLs to download links just because the
   const record = buildTelegramMessageRecord({
     id: 154,
     date: 1795305600,
-    message: 'Example Film (2026) 1080p WEB-DL\\nhttps://unknown.example/redirect?id=abc',
+    message: 'Example Film (2026) 1080p WEB-DL\nhttps://unknown.example/redirect?id=abc',
   }, baseContext());
 
   assert.equal(record.classification.is_download, true);

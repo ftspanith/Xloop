@@ -76,6 +76,42 @@ router.get('/', async (req, res) => {
         ]);
         results = docs;
         total   = count;
+        // A healthy text index can still miss manually-added/renamed records when
+        // tokenization differs. If it returns no hits, retry against live title/description fields.
+        if (!results.length) {
+          const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const regexFilter = {
+            ...filter,
+            $or: [
+              { title:       { $regex: escaped, $options: 'i' } },
+              { description: { $regex: escaped, $options: 'i' } },
+            ],
+          };
+          const [regexDocs, regexCount] = await Promise.all([
+            Movie.find(regexFilter)
+              .sort({ rating: -1, createdAt: -1 })
+              .skip(skip)
+              .limit(limit)
+              .select('-__v -downloads'),
+            Movie.countDocuments(regexFilter),
+          ]);
+          results = regexDocs;
+          total = regexCount;
+        }
+
+        // Always union prefix-title hits with text hits. Mongo text indexes can lag
+        // or tokenize differently after manual title edits; the live title query
+        // ensures newly-added and renamed catalogue entries remain discoverable.
+          const escapedTitle = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const titleFilter = { ...filter, title: { $regex: '^' + escapedTitle, $options: 'i' } };
+        const [titleDocs, titleCount] = await Promise.all([
+          Movie.find(titleFilter).sort({ rating: -1, createdAt: -1 }).skip(skip).limit(limit).select('-__v -downloads'),
+          Movie.countDocuments(titleFilter),
+        ]);
+        const merged = new Map(results.map(doc => [String(doc._id), doc]));
+        for (const doc of titleDocs) merged.set(String(doc._id), doc);
+        results = [...merged.values()].sort((a, b) => stringSim(b.title, clean) - stringSim(a.title, clean)).slice(0, limit);
+        total = Math.max(total, titleCount);
       } catch (_) {
         // Text index not ready — fall back to regex (user input is already length-clamped above)
         const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

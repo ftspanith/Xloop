@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const { parseMessageBlock, isJunkTitle, classifyUrl } = require('./utils/parser');
+const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
 
 const FILES = {
   '1': path.join(__dirname, 'telegram_export.json'),
@@ -85,17 +86,8 @@ function extractLinksFromMessages(messages, account) {
   for (const msg of uniqueMessages) {
     // Promotion-only posts stay in telegram_export.json but are not imported as download records.
     // Mixed posts remain eligible so a Join/Subscribe CTA cannot hide valid download links.
-    if (msg.classification &&
-        ((msg.classification.is_promotion && !msg.classification.is_download) ||
-         (msg.classification.needs_review && !msg.classification.is_download))) {
-      skipped++;
-      continue;
-    }
-
-    const classifiedLinkPurposes = new Map();
-    for (const item of (Array.isArray(msg.links) ? msg.links : [])) {
-      if (item && item.url) classifiedLinkPurposes.set(comparableUrl(item.url), item.purpose || 'unknown');
-    }
+    if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
+    const classifiedLinkPurposes = getLinkPurposeMap(msg);
 
     let rawText = '';
     if (typeof msg.text === 'string') rawText = msg.text;
@@ -124,8 +116,7 @@ function extractLinksFromMessages(messages, account) {
       for (const link of (download.links || [])) {
         if (!link || !link.url) continue;
         const url = String(link.url).replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
-        const linkPurpose = classifiedLinkPurposes.get(comparableUrl(url));
-        if (linkPurpose && ['promotion', 'review', 'unknown'].includes(linkPurpose)) continue;
+        if (!isImportableLink(url, classifiedLinkPurposes)) continue;
         if (isJunkUrl(url) || seenUrls.has(url)) continue;
         const host = typeof classifyUrl === 'function'
           ? classifyUrl(url)
@@ -142,9 +133,14 @@ function extractLinksFromMessages(messages, account) {
           language,
           season: download.season != null ? download.season : parsed.season,
           episode: download.episode != null ? download.episode : parsed.episode,
-          type: parsed.isSeries ? 'series' : 'movie',
+          isSeasonPack: !!(download.isSeasonPack || parsed.isSeasonPack),
+          seasonStart: download.seasonStart != null ? download.seasonStart : parsed.seasonStart,
+          seasonEnd: download.seasonEnd != null ? download.seasonEnd : parsed.seasonEnd,
+          type: parsed.contentType === 'anime' ? 'anime' : (parsed.isSeries ? 'series' : 'movie'),
           filename: download.filename || '',
+          container: download.container || '',
           codec: download.codec || '',
+          source: download.source || '',
           hdr: download.hdr || '',
           audio: download.audio || '',
           bitDepth: download.bitDepth || '',
@@ -162,6 +158,9 @@ function extractLinksFromMessages(messages, account) {
           String(download.size || '').replace(/\s/g, ''),
           String(download.filename || '').slice(0, 80),
           language,
+          download.isSeasonPack || parsed.isSeasonPack ? 'pack' : 'episode',
+          download.seasonStart ?? parsed.seasonStart ?? '',
+          download.seasonEnd ?? parsed.seasonEnd ?? '',
         ].join('|');
         if (!messageSlots.has(slotKey)) messageSlots.set(slotKey, []);
         messageSlots.get(slotKey).push(entry);

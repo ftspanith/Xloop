@@ -398,6 +398,15 @@ function toMB(s) {
   return /GB/i.test(s) ? n * 1024 : (n || 0);
 }
 
+// ─── SERIES PACK DETECTION ────────────────────────────────────────────────────
+function detectSeasonPack(text) {
+  const value = String(text || '');
+  const range = value.match(/\bseason\s*(\d{1,2})\s*(?:-|–|to)\s*(?:season\s*)?(\d{1,2})\b/i)
+    || value.match(/\bS(\d{1,2})\s*(?:-|–|to)\s*S?(\d{1,2})\b/i);
+  const explicitPack = /\b(?:complete\s+(?:tv\s+)?(?:series|season)|full\s+(?:tv\s+)?(?:series|season)|all\s+seasons?|season\s*\d+\s*(?:complete|pack|collection|boxset)|S\d{1,2}\s*(?:complete|pack|collection|boxset)|(?:series|season)\s+(?:pack|collection|boxset))\b/i.test(value);
+  return { isSeasonPack: !!(range || explicitPack), seasonStart: range ? Number(range[1]) : null, seasonEnd: range ? Number(range[2]) : null };
+}
+
 // ─── CONTENT TYPE ────────────────────────────────────────────────────────────
 function detectContentType(text) {
   const t=(text||'').toLowerCase();
@@ -414,7 +423,7 @@ function detectContentType(text) {
     /\bcomplete\s+series\b/i.test(t)||
     /\bseason\s*\d+\s*[-–to]+\s*\d+\b/i.test(t)||  // "Season 1-5", "Season 1 to 5"
     /\bs\d{1,2}[-–]s\d{1,2}\b/i.test(t)||           // "S01-S05" pack
-    /\b(web[\s-]?series|webseries)\b/i.test(t)||
+    /\b(?:tv\s*shows?|tv\s*series|television\s+series|mini[\s-]?series|web[\s-]?series|webseries)\b/i.test(t)||
     /\bs[o0]?\d{1,2}\b(?!\d)/i.test(t)||/\.s\d{2}\./.test(t)||
     /\bS[O0]\d{1,2}\b/.test(text)||
     /E\(\d{1,3}[-–]\d{1,3}\)/i.test(t)
@@ -495,6 +504,9 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4[Kk]|UHD|WEB[\s._-]*DL|WEB[\s._-]*RIP|HDRip|HDTV|BluRay|BD[\s._-]*Rip|WEBRip|HEVC|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|H\.265|H\.264|H[\s._-]*265|H[\s._-]*264|MPEG[\s._-]?[24]|AVC|HDR|HDR10P|DV|Remux|HLG|SDR|AV1|FLAC|AAC|DDP|DTS|Atmos|DD5|DD2|DVD[\s._-]*Rip|DVD[\s._-]*Scr|DVDBD|DVD5|DVD9|\bDVD\b)\b/gi,'')
     // ── Edition / Cut variants ────────────────────────────────────────
     .replace(/\b(IMAX|Remastered|Anniversary|Director.?s?\s*Cut|Extended\s*Cut|Special\s*Edition|Theatrical\s*Cut|Uncut|Unrated|Open\s*Matte|Hybrid|Fan\s*Edit|Edition)\b/gi,'')
+    .replace(/\b(?:complete|full)\s+(?:tv\s+)?(?:series|season)\b/gi,'')
+    .replace(/\b(?:all\s+seasons?|season\s+pack|series\s+pack|complete\s+pack)\b/gi,'')
+    .replace(/\b(?:tv\s+shows?|tv\s+series|web\s+series|mini\s+series)\b/gi,'')
     // ── Streaming platform codes (standalone 2-4 letter tags) ─────────────────
     .replace(/\b(AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|AHA|ARTL|HMAX|CRKL|PCOK|DPLS|HOTSTAR|APPLETV|TVNZ|SS|TK|SLV|VOOT|ETVWIN)\b/gi,'')
     // ── Release group tags ────────────────────────────────────────────
@@ -511,6 +523,7 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\b\d+[\s.]\d+\s*GB\b/gi,'')
     .replace(/\b(mkv|mp4|avi|m2ts)\b/gi,'')
     .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi,'')
+    .replace(/\bS\d{1,2}\s*[-–]\s*S?\d{1,2}\b/gi,'')
     .replace(/\b(?:EP|EPISODE|EPISODES)\s*\d{1,3}\b/gi,'')
     .replace(/\bE\d{1,3}\b/gi,'')
     .replace(/\bS\s*\d{1,2}\b(?!\d)/gi,'')
@@ -1024,7 +1037,8 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     // File extensions
     .replace(/\.(mkv|mp4|avi|mov|ts|m2ts|zip|rar)\b/gi,'')
     .replace(/\b(mkv|mp4|avi|m2ts)\b/gi,'')
-    .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi,'').replace(/\bSeason\s*\d+\b/gi,'')
+    .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi,'')
+    .replace(/\bS\d{1,2}\s*[-–]\s*S?\d{1,2}\b/gi,'').replace(/\bSeason\s*\d+\b/gi,'')
     .replace(/\bSeason\s*\d+\s*[-–to]+\s*\d+\b/gi,'')  // Strip season ranges: "Season 1-5"
     .replace(/\bS\d{1,2}\s*[-–]\s*S\d{1,2}\b/gi,'')    // Strip pack ranges: "S01-S04"
     .replace(/\bEpisode\s*\d+\b/gi,'').replace(/\bEp\s*\d+\b/gi,'')
@@ -1148,7 +1162,8 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     const audioChannels = detectAudioChannels(rawFn);
     const source = detectSource(rawFn) || null;
     const container = detectContainer(rawFn) || null;
-    if (!fileMap[key]) fileMap[key]={quality,size,hdr,codec,container,audio,bitDepth,audioChannels,source,filename:stripEmojis(rawFn).trim()||cleanedTitle,language:fileLang,season:fs,episode:fe,links:[]};
+    const packInfo = detectSeasonPack(rawText);
+    if (!fileMap[key]) fileMap[key]={quality,size,hdr,codec,container,audio,bitDepth,audioChannels,source,filename:stripEmojis(rawFn).trim()||cleanedTitle,language:fileLang,season:fs,episode:fe,isSeasonPack:packInfo.isSeasonPack,seasonStart:packInfo.seasonStart,seasonEnd:packInfo.seasonEnd,links:[]};
     if (!fileMap[key].links.find(l=>l.url===pair.url)) {
       fileMap[key].links.push({host:detectHost(pair.url),url:normalizeGdflixUrl(pair.url),isFast:/gdflix\.dev|hubcloud|gdlink/i.test(pair.url)});
     }
@@ -1178,14 +1193,15 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     if (imdbId && tmdbIdHint) break;
   }
 
-  return {title:cleanedTitle,rawTitle:masterTitle,year,language,languages:allLanguages,quality:bestQuality,contentType,isSeries,season,episode,downloads,messageId,date:msgDate||null,imdbId,tmdbIdHint,_isBatchList};
+  const seasonPack = detectSeasonPack(rawText);
+  return {title:cleanedTitle,rawTitle:masterTitle,year,language,languages:allLanguages,quality:bestQuality,contentType,isSeries,season,episode,isSeasonPack:seasonPack.isSeasonPack,seasonStart:seasonPack.seasonStart,seasonEnd:seasonPack.seasonEnd,downloads,messageId,date:msgDate||null,imdbId,tmdbIdHint,_isBatchList};
 }
 
 module.exports = {
   parseMessageBlock,classifyUrl,stripEmojis,cleanTitleForApi,normalizeQuality,
   extractSize,toMB,detectHost,detectLanguage,detectAllLanguages,detectContentType,
   extractSeasonEpisode,detectCodec,detectContainer,detectHDR,detectBitDepth,detectAudioChannels,extractAudio,detectSource,isJunkTitle,isMetadataLine,
-  extractTitleFromStreamingUrl,
+  extractTitleFromStreamingUrl,detectSeasonPack,
   parseManualInput,
 };
 
@@ -1220,6 +1236,7 @@ function parseManualInput(line) {
   const year = yearMatch ? parseInt(yearMatch[1]) : null;
 
   // Detect type from filename cues
+  const seasonPack = detectSeasonPack(raw);
   let type = 'movie';
   if (season != null || /\bS\d{1,2}\b|\bSeason\b|\bEpisode\b|\bE\d{2,}\b/i.test(raw)) type = 'series';
   if (/\banime\b/i.test(raw)) type = 'anime';
@@ -1242,5 +1259,5 @@ function parseManualInput(line) {
   title = title.replace(/\s*(BluRay|WEB-?DL|WEBRip|DVDRip|HDTV|Blu-?Ray|Remux|Extended|Theatrical|Directors\.?Cut)\s*/gi, ' ').trim();
   title = cleanTitleForApi(title) || title;
 
-  return { title, year, quality, size, codec, container, hdr, audio, language, season, episode, type, raw };
+  return { title, year, quality, size, codec, container, hdr, audio, language, season, episode, type, isSeasonPack: seasonPack.isSeasonPack, seasonStart: seasonPack.seasonStart, seasonEnd: seasonPack.seasonEnd, raw };
 }

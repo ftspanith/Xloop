@@ -38,6 +38,7 @@
 
 require('dotenv').config();
 const { spawn }   = require('child_process');
+const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
 const fs          = require('fs');
 const path        = require('path');
 const https       = require('https');
@@ -249,6 +250,8 @@ async function uploadExport(token, mergeMode = false) {
   let   skipped   = 0;
 
   for (const msg of dedupedMsgs) {
+    if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
+    const linkPurposes = getLinkPurposeMap(msg);
     let rawText = '';
     if (typeof msg.text === 'string') rawText = msg.text;
     else if (Array.isArray(msg.text)) rawText = msg.text.map(p => {
@@ -270,18 +273,21 @@ async function uploadExport(token, mergeMode = false) {
       const lang = dl.language || parsed.language || '';
       for (const link of dl.links) {
         const url = link.url.replace(/^http:\/\//i,'https://').replace(/\/$/,'');
-        if (isJunkUrl(url) || seenUrls.has(url)) continue;
+        if (!isImportableLink(url, linkPurposes) || isJunkUrl(url) || seenUrls.has(url)) continue;
         const urlType = typeof classifyUrl === 'function' ? classifyUrl(url) : (/gdflix|hubcloud|gdlink|fpgo/i.test(url) ? 'GDFlix' : 'Direct');
         if (urlType === 'Ignore' || urlType === 'Paste') continue;
         const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
           contentType: parsed.contentType, isSeries: parsed.isSeries,
           season: dl.season??parsed.season, episode: dl.episode??parsed.episode,
+          isSeasonPack: !!(dl.isSeasonPack || parsed.isSeasonPack),
+          seasonStart: dl.seasonStart ?? parsed.seasonStart ?? null,
+          seasonEnd: dl.seasonEnd ?? parsed.seasonEnd ?? null,
           language: lang, quality: dl.quality, size: dl.size, filename: dl.filename,
-          codec: dl.codec || '', hdr: dl.hdr || '', audio: dl.audio || '', bitDepth: dl.bitDepth || '', audioChannels: dl.audioChannels || '',
+          container: dl.container || '', codec: dl.codec || '', hdr: dl.hdr || '', audio: dl.audio || '', bitDepth: dl.bitDepth || '', audioChannels: dl.audioChannels || '', source: dl.source || '',
           host: urlType, url, bypassedUrl: null, sourceAccount: account,
           isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
           imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
-        const sk = `${dl.quality||''}|${(dl.size||'').replace(/\s/g,'')}|${(dl.filename||'').slice(0,80)}|${lang}`;
+        const sk = `${dl.quality||''}|${(dl.size||'').replace(/\s/g,'')}|${(dl.filename||'').slice(0,80)}|${lang}|${dl.isSeasonPack || parsed.isSeasonPack ? 'pack' : 'episode'}|${dl.seasonStart ?? parsed.seasonStart ?? ''}|${dl.seasonEnd ?? parsed.seasonEnd ?? ''}`;
         if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(url); continue; }
         if (msgSlots.has(sk)) msgSlots.get(sk).push(entry);
         else msgSlots.set(sk, [entry]);

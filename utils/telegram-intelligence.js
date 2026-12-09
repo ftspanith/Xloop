@@ -228,11 +228,12 @@ function getMediaMetadata(media) {
 
   if (photo && Array.isArray(photo.sizes)) {
     const sizes = photo.sizes.filter(size => size && Number(size.w) > 0 && Number(size.h) > 0);
-    sizes.sort((a, b) => (Number(b.w) * Number(b.h)) - (Number(a.w) * Number(a.h)));
-    if (sizes[0]) {
-      meta.width = Number(sizes[0].w);
-      meta.height = Number(sizes[0].h);
+    const largest = sizes.slice().sort((a, b) => (Number(b.w) * Number(b.h)) - (Number(a.w) * Number(a.h)))[0];
+    if (largest) {
+      meta.width = Number(largest.w);
+      meta.height = Number(largest.h);
     }
+    // Preserve Telegram's original thumbnail-size order; only use a sorted copy for dimensions.
     meta.thumbnails = sizes.map(size => ({
       width: Number(size.w),
       height: Number(size.h),
@@ -309,9 +310,10 @@ function classifyMessage(record) {
   const shortlinkWithDownloadLabel = links.some(link => link.host_class === 'Shortlink' &&
     (DOWNLOAD_CTA_RE.test((link.labels || []).join(' ')) || MEDIA_TECH_RE.test((link.labels || []).join(' '))));
   const downloadButton = (record.buttons || []).some(button => DOWNLOAD_CTA_RE.test(button.text || '') || MEDIA_TECH_RE.test(button.text || ''));
+  const evidenceText = text.replace(URL_RE, ' ');
   const filenameEvidence = FILE_NAME_RE.test(text) || !!(media && media.file_name);
-  const technicalEvidence = MEDIA_TECH_RE.test(text);
-  const downloadCta = DOWNLOAD_CTA_RE.test(text);
+  const technicalEvidence = MEDIA_TECH_RE.test(evidenceText);
+  const downloadCta = DOWNLOAD_CTA_RE.test(evidenceText);
   const hasDownloadEvidence = fileMedia || knownDownloadHost || shortlinkWithDownloadLabel || downloadButton || filenameEvidence || technicalEvidence || downloadCta;
   const isDownload = hasDownloadEvidence;
   const isPromotion = promotion.detected;
@@ -330,7 +332,7 @@ function classifyMessage(record) {
     else if (promoLabel) link.purpose = 'promotion';
     else if (downloadLabel || knownDownloadLink) link.purpose = 'download';
     else if (promotion.detected && TELEGRAM_HOST_RE.test(link.host || '')) link.purpose = 'promotion';
-    else if (promotion.detected || needsReview || (isDownload && isPromotion && link.host_class === 'Download')) link.purpose = 'review';
+    else if (promotion.detected || needsReview || (isDownload && link.host_class === 'Download')) link.purpose = 'review';
   });
 
   const hasUnresolvedLinks = links.some(link => link.purpose === 'review' || link.purpose === 'unknown');
@@ -381,6 +383,9 @@ function extractContentMetadata(text, links, media, classification, messageId) {
       : (manual && manual.quality && manual.quality !== 'HD' ? manual.quality : null),
     content_type: (parsed && parsed.contentType) || (manual && manual.type) || null,
     is_series: parsed ? !!parsed.isSeries : !!(manual && manual.type === 'series'),
+    is_season_pack: parsed ? !!parsed.isSeasonPack : !!(manual && manual.isSeasonPack),
+    season_start: parsed ? parsed.seasonStart : (manual ? manual.seasonStart : null),
+    season_end: parsed ? parsed.seasonEnd : (manual ? manual.seasonEnd : null),
     season: parsed && parsed.season != null ? parsed.season : (manual ? manual.season : null),
     episode: parsed && parsed.episode != null ? parsed.episode : (manual ? manual.episode : null),
     imdb_id: (parsed && parsed.imdbId) || null,
@@ -448,7 +453,7 @@ function buildTelegramMessageRecord(msg, context) {
 
 const RELATED_METADATA_FIELDS = [
   'title', 'raw_title', 'year', 'language', 'languages', 'content_type',
-  'is_series', 'season', 'episode', 'imdb_id', 'tmdb_id_hint',
+  'is_series', 'is_season_pack', 'season_start', 'season_end', 'season', 'episode', 'imdb_id', 'tmdb_id_hint',
 ];
 
 function hasMetadataValue(value) {

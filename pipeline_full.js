@@ -31,6 +31,7 @@ const { CookieJar } = require('tough-cookie');
 const { spawn }     = require('child_process');
 const Movie         = require('./models/Movie');
 const { cleanTitleForApi, detectHost } = require('./utils/parser');
+const { selectExistingMovie } = require('./utils/import-matching');
 
 // ─── CLI args (only used when run directly, not when require()'d) ─────────────
 const IS_MAIN = require.main === module;
@@ -543,12 +544,17 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
     const esc = (cleanTitle || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let existing = null;
-    // PRIMARY dedup: tmdbId hint from parser (fastest, avoids all title-variation duplicates)
     if (rep.tmdbIdHint) existing = await Movie.findOne({ tmdbId: String(rep.tmdbIdHint) });
-    // SECONDARY: title+year exact match
-    if (!existing && rep.year && cleanTitle)  existing = await Movie.findOne({ title: { $regex: `^${esc}$`, $options: 'i' }, year: rep.year });
-    // TERTIARY: title-only match (different years, same franchise name)
-    if (!existing && cleanTitle) existing = await Movie.findOne({ title: { $regex: `^${esc}$`, $options: 'i' } });
+    if (!existing && cleanTitle) {
+      const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
+      const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
+      if (rep.year != null && Number.isFinite(Number(rep.year))) {
+        existing = await Movie.findOne({ ...titleFilter, year: Number(rep.year) });
+      } else {
+        const candidates = await Movie.find(titleFilter).limit(2);
+        existing = selectExistingMovie(candidates, { type: isSer ? 'series' : 'movie' });
+      }
+    }
 
     let meta = {};
     if (existing) {
@@ -623,18 +629,31 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       const hdr      = item.hdr      || null;
       const audio    = item.audio    || null;
       const source   = item.source   || null;
+      const container = item.container || null;
+      const bitDepth = item.bitDepth || null;
+      const audioChannels = item.audioChannels || null;
       const correctSeason = seasonFromFilename(item.filename) ?? item.season ?? null;
+      const isSeasonPack = !!item.isSeasonPack;
 
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
       if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId) });
-      // Last resort: title+year again (in case race condition between items in same group)
-      if (!dbRec && cleanTitle && rep.year) dbRec = await Movie.findOne({ title: { $regex: `^${esc}$`, $options: 'i' }, year: rep.year });
-      if (!dbRec && cleanTitle) dbRec = await Movie.findOne({ title: { $regex: `^${esc}$`, $options: 'i' } });
+      if (!dbRec && cleanTitle) {
+        const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
+        const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
+        if (rep.year != null && Number.isFinite(Number(rep.year))) {
+          dbRec = await Movie.findOne({ ...titleFilter, year: Number(rep.year) });
+        } else {
+          const candidates = await Movie.find(titleFilter).limit(2);
+          dbRec = selectExistingMovie(candidates, { type: isSer ? 'series' : 'movie' });
+        }
+      }
 
       const newDl = {
         quality, size, filename: item.filename || '', language, codec, hdr, audio, source,
+        container, bitDepth, audioChannels,
         season: correctSeason, episode: item.episode ?? null,
+        isSeasonPack, seasonStart: item.seasonStart ?? null, seasonEnd: item.seasonEnd ?? null,
         links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink/i.test(finalUrl) }],
       };
 
@@ -647,7 +666,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
           // Series/anime: season+episode must match
           const seasOk = (finalType === 'series' || finalType === 'anime')
-            ? (ex.season == correctSeason && ex.episode == (item.episode ?? null))
+            ? (ex.season == correctSeason && ex.episode == (item.episode ?? null) && !!ex.isSeasonPack === isSeasonPack)
             : true;
           if (!seasOk) continue;
 
@@ -796,7 +815,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           description: meta.description || '',
           poster: meta.poster || '', posterFallback: meta.posterFallback || '',
           backdrop: meta.backdrop || '',
-          rating: meta.rating || 0, year: meta.year || item.year || new Date().getFullYear(),
+          rating: meta.rating || 0, year: meta.year || item.year || null,
           genre: meta.genre || [], duration: meta.duration || '', quality, language: displayLang,
           formats: [quality].filter(Boolean), codecs: [codec].filter(c => c !== 'Other'),
           languages: allLangsSet,
