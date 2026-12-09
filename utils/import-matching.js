@@ -27,8 +27,9 @@ function selectExistingMovie(candidates, options = {}) {
     return exactYear.length === 1 ? exactYear[0] : null;
   }
 
-  // With no source year, accept only a single type-compatible title candidate.
-  return typed.length === 1 ? typed[0] : null;
+  // A title without a source year cannot distinguish remakes. Require a verified
+  // TMDB identity (handled above) rather than guessing from a lone title candidate.
+  return null;
 }
 
 module.exports = { compatibleType, selectExistingMovie };
