@@ -267,9 +267,11 @@
     const key = String(title || '').trim().toLowerCase();
     const yr = String(year || '');
     const kind = String(type || '').trim().toLowerCase();
-    return cmItems.some(item => String(item._query || item._title || item.title || '').trim().toLowerCase() === key &&
-      String(item._hintYear || item.year || '') === yr &&
-      (!kind || !item.type || String(item.type).toLowerCase() === kind));
+    return cmItems.some(item => {
+      const names = [item._query, item._title, item.title].filter(Boolean).map(value => String(value).trim().toLowerCase());
+      return names.includes(key) && String(item._hintYear || item.year || '') === yr &&
+        (!kind || !item.type || String(item.type).toLowerCase() === kind);
+    });
   }
 
   // ── Format toggles ──────────────────────────────────────────────────────────
