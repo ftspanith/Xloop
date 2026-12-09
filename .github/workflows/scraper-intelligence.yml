@@ -17,7 +17,6 @@ on:
       - 'test/admin-mobile-regression.test.js'
       - 'models/ExtractedLink.js'
       - 'scrape_api.js'
-      - 'scrape-and-upload.js'
       - 'tests/scraper-intelligence.test.js'
       - 'test/variant-intelligence.test.js'
       - 'package.json'
