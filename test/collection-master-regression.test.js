@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const html = fs.readFileSync(require('node:path').join(__dirname, '../public/admin/collection.html'), 'utf8');
-const inlineScripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].map(match => match[1]);
+const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
 
 test('Collection Master inline JavaScript parses successfully', () => {
   assert.ok(inlineScripts.length > 0, 'expected an inline Collection Master script');
@@ -14,15 +14,15 @@ test('Collection Master inline JavaScript parses successfully', () => {
 });
 
 test('Collection Master keeps title editions separate and requests year/type-filtered links', () => {
-  assert.match(html, /function cmItemExists\\(title, year\\)/);
+  assert.match(html, /function cmItemExists\(title, year\)/);
   assert.match(html, /candidateYears/);
   assert.match(html, /candidateTypes/);
-  assert.match(html, /collection-search\\?q=/);
-  assert.match(html, /collection-links-fuzzy\\?q=/);
-  assert.match(html, /new URLSearchParams\\(\\{ title: item\\._title \\|\\| item\\.title, year: item\\.year \\|\\| '', type: item\\.type \\|\\| '' \\}\\)/);
+  assert.match(html, /collection-search\?q=/);
+  assert.match(html, /collection-links-fuzzy\?q=/);
+  assert.match(html, /new URLSearchParams\(\{ title: item\._title \|\| item\.title, year: item\.year \|\| '', type: item\.type \|\| '' \}\)/);
 });
 
 test('Collection Master removes entries by index so same-title editions remain independently removable', () => {
-  assert.match(html, /function cmRemoveItem\\(index\\)/);
-  assert.match(html, /cmRemoveItem\\(' \\+ i \\+ '\\)/);
+  assert.match(html, /function cmRemoveItem\(index\)/);
+  assert.match(html, /cmRemoveItem\(' \+ i \+ '\)/);
 });
