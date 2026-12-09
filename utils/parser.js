@@ -523,6 +523,7 @@ function cleanTitleForApi(title, year = null) {
     .replace(/\b\d+[\s.]\d+\s*GB\b/gi,'')
     .replace(/\b(mkv|mp4|avi|m2ts)\b/gi,'')
     .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi,'')
+    .replace(/\bS\d{1,2}\s*[-–]\s*S?\d{1,2}\b/gi,'')
     .replace(/\b(?:EP|EPISODE|EPISODES)\s*\d{1,3}\b/gi,'')
     .replace(/\bE\d{1,3}\b/gi,'')
     .replace(/\bS\s*\d{1,2}\b(?!\d)/gi,'')
@@ -1036,7 +1037,8 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     // File extensions
     .replace(/\.(mkv|mp4|avi|mov|ts|m2ts|zip|rar)\b/gi,'')
     .replace(/\b(mkv|mp4|avi|m2ts)\b/gi,'')
-    .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi,'').replace(/\bSeason\s*\d+\b/gi,'')
+    .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi,'')
+    .replace(/\bS\d{1,2}\s*[-–]\s*S?\d{1,2}\b/gi,'').replace(/\bSeason\s*\d+\b/gi,'')
     .replace(/\bSeason\s*\d+\s*[-–to]+\s*\d+\b/gi,'')  // Strip season ranges: "Season 1-5"
     .replace(/\bS\d{1,2}\s*[-–]\s*S\d{1,2}\b/gi,'')    // Strip pack ranges: "S01-S04"
     .replace(/\bEpisode\s*\d+\b/gi,'').replace(/\bEp\s*\d+\b/gi,'')
