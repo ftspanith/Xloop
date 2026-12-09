@@ -1176,6 +1176,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       const audio    = item.audio    || null;
       const source   = item.source   || null;
       const correctSeason = seasonFromFilename(item.filename) ?? item.season ?? null;
+      const isSeasonPack = !!item.isSeasonPack;
 
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
@@ -2360,6 +2361,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       const audio    = item.audio    || null;
       const source   = item.source   || null;
       const correctSeason = seasonFromFilename(item.filename) ?? item.season ?? null;
+      const isSeasonPack = !!item.isSeasonPack;
 
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
@@ -2374,6 +2376,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       const newDl = {
         quality, size, filename: item.filename || '', language, codec, hdr, audio, source,
         season: correctSeason, episode: item.episode ?? null,
+        isSeasonPack, seasonStart: item.seasonStart ?? null, seasonEnd: item.seasonEnd ?? null,
         links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink/i.test(finalUrl) }],
       };
 
@@ -2386,7 +2389,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
           // Series/anime: season+episode must match
           const seasOk = (finalType === 'series' || finalType === 'anime')
-            ? (ex.season == correctSeason && ex.episode == (item.episode ?? null))
+            ? (ex.season == correctSeason && ex.episode == (item.episode ?? null) && !!ex.isSeasonPack === isSeasonPack)
             : true;
           if (!seasOk) continue;
 
