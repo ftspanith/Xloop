@@ -140,7 +140,7 @@ test('mixed messages import only download-purpose links and leave review links o
   const messages = [{
     id: 92,
     channel_id: 123,
-    text: 'Example Film (2024) 1080p WEB-DL\\nhttps://gdflix.dev/file/example-good\\nhttps://unknown.example/redirect?id=maybe-trash',
+    text: 'Example Film (2024) 1080p WEB-DL\nhttps://gdflix.dev/file/example-good\nhttps://unknown.example/redirect?id=maybe-trash',
     classification: { is_promotion: true, is_download: true, needs_review: true },
     links: [
       { url: 'https://gdflix.dev/file/example-good', purpose: 'download' },
