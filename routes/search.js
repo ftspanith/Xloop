@@ -76,6 +76,28 @@ router.get('/', async (req, res) => {
         ]);
         results = docs;
         total   = count;
+        // A healthy text index can still miss manually-added/renamed records when
+        // tokenization differs. If it returns no hits, retry against live title/description fields.
+        if (!results.length) {
+          const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const regexFilter = {
+            ...filter,
+            $or: [
+              { title:       { $regex: escaped, $options: 'i' } },
+              { description: { $regex: escaped, $options: 'i' } },
+            ],
+          };
+          const [regexDocs, regexCount] = await Promise.all([
+            Movie.find(regexFilter)
+              .sort({ rating: -1, createdAt: -1 })
+              .skip(skip)
+              .limit(limit)
+              .select('-__v -downloads'),
+            Movie.countDocuments(regexFilter),
+          ]);
+          results = regexDocs;
+          total = regexCount;
+        }
       } catch (_) {
         // Text index not ready — fall back to regex (user input is already length-clamped above)
         const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
