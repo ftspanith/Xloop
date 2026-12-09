@@ -14,7 +14,7 @@ test('Collection Master inline JavaScript parses successfully', () => {
 });
 
 test('Collection Master keeps title editions separate and requests year/type-filtered links', () => {
-  assert.match(html, /function cmItemExists\(title, year\)/);
+  assert.match(html, /function cmItemExists\(title, year, type\)/);
   assert.match(html, /candidateYears/);
   assert.match(html, /candidateTypes/);
   assert.match(html, /collection-search\?q=/);
