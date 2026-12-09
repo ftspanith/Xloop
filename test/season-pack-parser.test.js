@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { detectSeasonPack, parseMessageBlock, parseManualInput, detectContentType } = require('../utils/parser');
+const { detectSeasonPack, parseMessageBlock, parseManualInput, detectContentType, cleanTitleForApi } = require('../utils/parser');
 
 test('detects explicit season ranges in Season and Sxx-Syy forms', () => {
   assert.deepEqual(detectSeasonPack('Show Name Season 1-5 Complete'), {
@@ -45,4 +45,9 @@ test('manual filename parsing retains season-pack identity', () => {
 test('classifies TV shows and television series as series content', () => {
   assert.equal(detectContentType('The Bear TV Show'), 'series');
   assert.equal(detectContentType('Example Television Series'), 'series');
+});
+
+test('poster API title cleaning removes pack and TV-show descriptors', () => {
+  assert.equal(cleanTitleForApi('Stranger.Things.Complete.Series.S01-S05.1080p.WEB-DL'), 'Stranger Things');
+  assert.equal(cleanTitleForApi('The Bear TV Show 2022 1080p WEB-DL', 2022), 'The Bear');
 });
