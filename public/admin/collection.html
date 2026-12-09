@@ -330,13 +330,6 @@
       const title    = ym ? ym[1].trim() : rawLine.trim();
       const hintYear = ym ? ym[2] : null;
 
-      // Check duplicate by user-typed title (case-insensitive) before hitting API
-      if (cmItemExists(title, hintYear)) {
-        logLine('—', rawLine, 'already in collection', '#f59e0b');
-        dupes++;
-        continue;
-      }
-
       try {
         const r  = await fetch('/api/scrape/collection-search?q=' + encodeURIComponent(title) + (hintYear ? '&year=' + encodeURIComponent(hintYear) : ''), { headers: AH });
         const d  = await r.json();
@@ -345,13 +338,6 @@
         if (!matches.length) {
           logLine('✗', rawLine, 'not found in JSON', '#f87171');
           notFound++;
-          continue;
-        }
-
-        // Duplicate check by query — no need to check _title since fuzzy fetch covers all variants
-        if (cmItemExists(title, hintYear)) {
-          logLine('—', title, 'already in collection', '#f59e0b');
-          dupes++;
           continue;
         }
 
