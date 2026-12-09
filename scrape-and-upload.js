@@ -38,6 +38,7 @@
 
 require('dotenv').config();
 const { spawn }   = require('child_process');
+const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
 const fs          = require('fs');
 const path        = require('path');
 const https       = require('https');
@@ -249,6 +250,8 @@ async function uploadExport(token, mergeMode = false) {
   let   skipped   = 0;
 
   for (const msg of dedupedMsgs) {
+    if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
+    const linkPurposes = getLinkPurposeMap(msg);
     let rawText = '';
     if (typeof msg.text === 'string') rawText = msg.text;
     else if (Array.isArray(msg.text)) rawText = msg.text.map(p => {
@@ -270,7 +273,7 @@ async function uploadExport(token, mergeMode = false) {
       const lang = dl.language || parsed.language || '';
       for (const link of dl.links) {
         const url = link.url.replace(/^http:\/\//i,'https://').replace(/\/$/,'');
-        if (isJunkUrl(url) || seenUrls.has(url)) continue;
+        if (!isImportableLink(url, linkPurposes) || isJunkUrl(url) || seenUrls.has(url)) continue;
         const urlType = typeof classifyUrl === 'function' ? classifyUrl(url) : (/gdflix|hubcloud|gdlink|fpgo/i.test(url) ? 'GDFlix' : 'Direct');
         if (urlType === 'Ignore' || urlType === 'Paste') continue;
         const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
