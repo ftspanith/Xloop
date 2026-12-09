@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const { parseMessageBlock, isJunkTitle, classifyUrl } = require('./utils/parser');
+const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
 
 const FILES = {
   '1': path.join(__dirname, 'telegram_export.json'),
@@ -85,17 +86,8 @@ function extractLinksFromMessages(messages, account) {
   for (const msg of uniqueMessages) {
     // Promotion-only posts stay in telegram_export.json but are not imported as download records.
     // Mixed posts remain eligible so a Join/Subscribe CTA cannot hide valid download links.
-    if (msg.classification &&
-        ((msg.classification.is_promotion && !msg.classification.is_download) ||
-         (msg.classification.needs_review && !msg.classification.is_download))) {
-      skipped++;
-      continue;
-    }
-
-    const classifiedLinkPurposes = new Map();
-    for (const item of (Array.isArray(msg.links) ? msg.links : [])) {
-      if (item && item.url) classifiedLinkPurposes.set(comparableUrl(item.url), item.purpose || 'unknown');
-    }
+    if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
+    const classifiedLinkPurposes = getLinkPurposeMap(msg);
 
     let rawText = '';
     if (typeof msg.text === 'string') rawText = msg.text;
@@ -124,8 +116,7 @@ function extractLinksFromMessages(messages, account) {
       for (const link of (download.links || [])) {
         if (!link || !link.url) continue;
         const url = String(link.url).replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
-        const linkPurpose = classifiedLinkPurposes.get(comparableUrl(url));
-        if (linkPurpose && ['promotion', 'review', 'unknown'].includes(linkPurpose)) continue;
+        if (!isImportableLink(url, classifiedLinkPurposes)) continue;
         if (isJunkUrl(url) || seenUrls.has(url)) continue;
         const host = typeof classifyUrl === 'function'
           ? classifyUrl(url)
