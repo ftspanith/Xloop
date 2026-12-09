@@ -1466,6 +1466,34 @@
       alert(err.message);
       return;
     }
+    let uploadGeneration = null;
+    const uploadController = (_acc1Source === 'file' || _acc2Source === 'file')
+      ? new AbortController()
+      : null;
+    if (uploadController) {
+      window._uploadAbortController = uploadController;
+      const stopButton = document.getElementById('stopBtn2');
+      if (stopButton) stopButton.disabled = false;
+      try {
+        const sessionRes = await fetch('/api/scrape/upload-generation', {
+          headers: { 'Authorization': 'Bearer ' + token },
+          signal: uploadController.signal
+        });
+        const sessionData = await sessionRes.json().catch(() => ({}));
+        if (!sessionRes.ok) throw new Error(sessionData.message || 'Could not initialize upload session.');
+        uploadGeneration = sessionData.uploadGeneration;
+        if (!Number.isSafeInteger(Number(uploadGeneration))) throw new Error('Server returned an invalid upload session.');
+      } catch (err) {
+        if (window._uploadAbortController === uploadController) window._uploadAbortController = null;
+        const stopButton = document.getElementById('stopBtn2');
+        if (stopButton) stopButton.disabled = true;
+        unlockPipelinePreparation2();
+        if (err.name === 'AbortError') { appendLog2 && appendLog2('[INFO] Upload cancelled.'); return; }
+        alert('Could not start upload: ' + err.message);
+        return;
+      }
+    }
+
     if (_acc1Source === 'file') {
       if (!_dashRawFiles || !_dashRawFiles.length) { alert('Acc 1 is set to File Upload — please choose a file first.'); return; }
       try {
@@ -1474,12 +1502,20 @@
         const CHUNK=400, total=Math.ceil(links.length/CHUNK); let batchId=null;
         for (let ci=0;ci<total;ci++) {
           const chunk=links.slice(ci*CHUNK,(ci+1)*CHUNK), isFinal=ci===total-1;
-          const res = await fetch('/api/scrape/save-extracted?account=1',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,isFinal,messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
-          const d = await res.json().catch(()=>({})); if (!res.ok) throw new Error(d.message||'Save failed'); if (!batchId) batchId=d.batchId;
+          const res = await fetch('/api/scrape/save-extracted?account=1',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,uploadGeneration,isFinal,messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined}),signal:uploadController.signal});
+          const d = await res.json().catch(()=>({})); if (!res.ok) throw new Error(d.message||'Save failed'); if (!batchId) { batchId=d.batchId; uploadGeneration=d.uploadGeneration; }
         }
         fetch('/api/scrape/mark-sync',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({account:'1',source:'manual',links:links.length})}).catch(()=>{});
         appendLog2 && appendLog2(`[INFO] Acc 1: ${links.length.toLocaleString()} links saved.`);
-      } catch(err) { unlockPipelinePreparation2(); alert('Acc 1 upload failed: ' + err.message); return; }
+      } catch(err) {
+        if (window._uploadAbortController === uploadController) window._uploadAbortController = null;
+        const stopButton = document.getElementById('stopBtn2');
+        if (stopButton) stopButton.disabled = true;
+        unlockPipelinePreparation2();
+        if (err.name === 'AbortError') { appendLog2 && appendLog2('[INFO] Upload cancelled.'); return; }
+        alert('Acc 1 upload failed: ' + err.message);
+        return;
+      }
     }
     if (_acc2Source === 'file') {
       if (!_dashRawFiles2 || !_dashRawFiles2.length) { alert('Acc 2 is set to File Upload — please choose a file first.'); return; }
@@ -1489,13 +1525,25 @@
         const CHUNK=400, total=Math.ceil(links.length/CHUNK); let batchId=null;
         for (let ci=0;ci<total;ci++) {
           const chunk=links.slice(ci*CHUNK,(ci+1)*CHUNK), isFinal=ci===total-1;
-          const res = await fetch('/api/scrape/save-extracted?merge=true&account=2',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,isFinal,messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
-          const d = await res.json().catch(()=>({})); if (!res.ok) throw new Error(d.message||'Merge failed'); if (!batchId) batchId=d.batchId;
+          const res = await fetch('/api/scrape/save-extracted?merge=true&account=2',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,uploadGeneration,isFinal,messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined}),signal:uploadController.signal});
+          const d = await res.json().catch(()=>({})); if (!res.ok) throw new Error(d.message||'Merge failed'); if (!batchId) { batchId=d.batchId; uploadGeneration=d.uploadGeneration; }
         }
         fetch('/api/scrape/mark-sync',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({account:'2',source:'manual',links:links.length})}).catch(()=>{});
         appendLog2 && appendLog2(`[INFO] Acc 2: ${links.length.toLocaleString()} links merged.`);
-      } catch(err) { unlockPipelinePreparation2(); alert('Acc 2 upload failed: ' + err.message); return; }
+      } catch(err) {
+        if (window._uploadAbortController === uploadController) window._uploadAbortController = null;
+        const stopButton = document.getElementById('stopBtn2');
+        if (stopButton) stopButton.disabled = true;
+        unlockPipelinePreparation2();
+        if (err.name === 'AbortError') { appendLog2 && appendLog2('[INFO] Upload cancelled.'); return; }
+        alert('Acc 2 upload failed: ' + err.message);
+        return;
+      }
     }
+    if (window._uploadAbortController === uploadController) window._uploadAbortController = null;
+    const stopButton = document.getElementById('stopBtn2');
+    if (stopButton) stopButton.disabled = true;
+
     // ─────────────────────────────────────────────────────────────────────────
 
     _isPreparingPipeline2 = false;
@@ -1589,7 +1637,11 @@
 
   async function stopPipeline2() {
     // Immediately abort any in-progress client-side upload
-    if (window._uploadAbortController) { window._uploadAbortController.abort(); window._uploadAbortController = null; }
+    if (window._uploadAbortController) {
+      const controller = window._uploadAbortController;
+      window._uploadAbortController = null;
+      controller.abort();
+    }
     try { await fetch('/api/orchestrator/stop', { method:'POST', headers:{'Authorization':'Bearer '+getToken()} }); appendLog2(' Stop command sent. Upload aborted.'); }
     catch(e) { appendLog2(' ERROR: ' + e.message); }
     onFinished2('', true);
@@ -1637,7 +1689,11 @@
     closeWipeConfirm2();
     if (_isRunning2) return;
     // Abort any in-progress upload before wiping
-    if (window._uploadAbortController) { window._uploadAbortController.abort(); window._uploadAbortController = null; }
+    if (window._uploadAbortController) {
+      const controller = window._uploadAbortController;
+      window._uploadAbortController = null;
+      controller.abort();
+    }
     _isRunning2 = true;
     document.getElementById('logBox2').innerHTML = '';
     document.getElementById('startBtn2').disabled = true;
