@@ -12,6 +12,7 @@ const fs       = require('fs');
 const auth     = require('../middleware/auth');
 const { analyzeVariantSet } = require('../utils/variant-intelligence');
 const { getUploadGeneration, abortUploads, isUploadGenerationCurrent } = require('../utils/upload-control');
+const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('../utils/message-filter');
 // Expose the shared abort action to routes/orchestrator.js.
 router.abortUploads = abortUploads;
 
@@ -246,6 +247,8 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     let skipped = 0;
 
     for (const msg of messages) {
+      if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
+      const linkPurposes = getLinkPurposeMap(msg);
       let rawText = '';
       if (typeof msg.text === 'string') rawText = msg.text;
       else if (Array.isArray(msg.text)) rawText = msg.text.map(p => {
@@ -267,7 +270,7 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
         if (!dl.size && !dl.filename && !lang && dl.season === null && !parsed.title) continue;
         for (const link of dl.links) {
           const url = link.url.replace(/^http:\/\//i,'https://').replace(/\/$/,'');
-          if (isJunkUrl(url) || seenUrls.has(url)) continue;
+          if (!isImportableLink(url, linkPurposes) || isJunkUrl(url) || seenUrls.has(url)) continue;
           const urlType = classifyUrl(url);
           if (urlType === 'Ignore' || urlType === 'Paste') continue;
           const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
