@@ -1231,6 +1231,7 @@ function parseManualInput(line) {
   const year = yearMatch ? parseInt(yearMatch[1]) : null;
 
   // Detect type from filename cues
+  const seasonPack = detectSeasonPack(raw);
   let type = 'movie';
   if (season != null || /\bS\d{1,2}\b|\bSeason\b|\bEpisode\b|\bE\d{2,}\b/i.test(raw)) type = 'series';
   if (/\banime\b/i.test(raw)) type = 'anime';
@@ -1253,5 +1254,5 @@ function parseManualInput(line) {
   title = title.replace(/\s*(BluRay|WEB-?DL|WEBRip|DVDRip|HDTV|Blu-?Ray|Remux|Extended|Theatrical|Directors\.?Cut)\s*/gi, ' ').trim();
   title = cleanTitleForApi(title) || title;
 
-  return { title, year, quality, size, codec, container, hdr, audio, language, season, episode, type, raw };
+  return { title, year, quality, size, codec, container, hdr, audio, language, season, episode, type, isSeasonPack: seasonPack.isSeasonPack, seasonStart: seasonPack.seasonStart, seasonEnd: seasonPack.seasonEnd, raw };
 }
