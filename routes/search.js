@@ -102,7 +102,7 @@ router.get('/', async (req, res) => {
         // Always union prefix-title hits with text hits. Mongo text indexes can lag
         // or tokenize differently after manual title edits; the live title query
         // ensures newly-added and renamed catalogue entries remain discoverable.
-        const escapedTitle = clean.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
+          const escapedTitle = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const titleFilter = { ...filter, title: { $regex: '^' + escapedTitle, $options: 'i' } };
         const [titleDocs, titleCount] = await Promise.all([
           Movie.find(titleFilter).sort({ rating: -1, createdAt: -1 }).skip(skip).limit(limit).select('-__v -downloads'),
