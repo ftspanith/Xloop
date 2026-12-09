@@ -363,6 +363,11 @@
         const pick = candidates[0];
         const displayYear = hintYear || String(pick.year || '');
         const itemType = pick.contentType || (pick.isSeries ? 'series' : 'movie');
+        if (cmItemExists(pick.title, displayYear)) {
+          logLine('—', rawLine, 'already in collection', '#f59e0b');
+          dupes++;
+          continue;
+        }
 
         // ── Get actual total link count — try JSON first, fallback to DB ──
         // JSON search: reads telegram_export.json directly → 100% complete
