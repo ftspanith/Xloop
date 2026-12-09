@@ -262,6 +262,13 @@
   let cmItems = [];
   let cmDragSrc = null;
 
+  // Same title can represent different remakes; collection identity includes year.
+  function cmItemExists(title, year) {
+    const key = String(title || '').trim().toLowerCase();
+    const yr = String(year || '');
+    return cmItems.some(item => String(item._query || item._title || item.title || '').trim().toLowerCase() === key && String(item._hintYear || item.year || '') === yr);
+  }
+
   // ── Format toggles ──────────────────────────────────────────────────────────
   function cmToggleFmt(el, hidId) {
     const on = el.classList.toggle('on');
@@ -319,7 +326,7 @@
       const hintYear = ym ? ym[2] : null;
 
       // Check duplicate by user-typed title (case-insensitive) before hitting API
-      if (cmItems.some(x => x._query && x._query.toLowerCase() === title.toLowerCase())) {
+      if (cmItemExists(title, hintYear)) {
         logLine('—', rawLine, 'already in collection', '#f59e0b');
         dupes++;
         continue;
@@ -337,16 +344,24 @@
         }
 
         // Duplicate check by query — no need to check _title since fuzzy fetch covers all variants
-        if (cmItems.some(x => x._query && x._query.toLowerCase() === title.toLowerCase())) {
+        if (cmItemExists(title, hintYear)) {
           logLine('—', title, 'already in collection', '#f59e0b');
           dupes++;
           continue;
         }
 
-        // Determine year and type from first match (use hintYear if provided)
-        const pick        = matches[0]; // just for metadata; actual links come from fuzzy search
+        // Do not silently choose between same-title remakes when no year was supplied.
+        const exactMatches = matches.filter(m => String(m.title || '').toLowerCase() === title.toLowerCase());
+        const candidates = exactMatches.length ? exactMatches : matches;
+        const candidateYears = [...new Set(candidates.map(m => String(m.year || '')).filter(Boolean))];
+        if (!hintYear && candidateYears.length > 1) {
+          logLine('!', rawLine, 'multiple years found (' + candidateYears.join(', ') + '); add a year to choose correctly', '#f59e0b');
+          notFound++;
+          continue;
+        }
+        const pick = candidates[0];
         const displayYear = hintYear || String(pick.year || '');
-        const isSeries    = matches.some(m => m.isSeries);
+        const itemType = pick.contentType || (pick.isSeries ? 'series' : 'movie');
 
         // ── Get actual total link count — try JSON first, fallback to DB ──
         // JSON search: reads telegram_export.json directly → 100% complete
@@ -355,16 +370,17 @@
         let dataSource = 'db';
         try {
           const qp  = encodeURIComponent(title);
-          const yp  = hintYear ? '&year=' + encodeURIComponent(hintYear) : '';
+          const yp  = (hintYear || displayYear) ? '&year=' + encodeURIComponent(hintYear || displayYear) : '';
+          const tp  = itemType ? '&type=' + encodeURIComponent(itemType) : ''; 
           // Try JSON direct search first
-          const fj  = await fetch('/api/scrape/json-search-links?q=' + qp + yp, { headers: AH });
+          const fj  = await fetch('/api/scrape/json-search-links?q=' + qp + yp + tp, { headers: AH });
           const fdj = await fj.json();
           if (fdj.links && fdj.links.length > 0) {
             fuzzyCount = fdj.links.length;
             dataSource = 'json';
           } else {
             // Fallback to DB fuzzy
-            const ff  = await fetch('/api/scrape/collection-links-fuzzy?q=' + qp + yp, { headers: AH });
+            const ff  = await fetch('/api/scrape/collection-links-fuzzy?q=' + qp + yp + tp, { headers: AH });
             const fdf = await ff.json();
             fuzzyCount = (fdf.links || []).length;
           }
@@ -377,7 +393,7 @@
           _hintYear: hintYear,
           title: title,             // clean display title in Collection Items list
           year:  displayYear,
-          poster: '', type: isSeries ? 'series' : (pick.contentType || 'movie'),
+          poster: '', type: itemType,
           downloads: null,
         });
         found++;
@@ -420,7 +436,7 @@
     status.textContent = 'Searching JSON for "' + title + '"' + (hintYear ? ' (' + hintYear + ')' : '') + '...';
     try {
       // Search for matching titles (may have minor spelling differences)
-      const sr = await fetch('/api/scrape/collection-search?q=' + encodeURIComponent(title), { headers: AH });
+      const sr = await fetch('/api/scrape/collection-search?q=' + encodeURIComponent(title) + (hintYear ? '&year=' + encodeURIComponent(hintYear) : ''), { headers: AH });
       const sd = await sr.json();
       const matches = sd.results || [];
       if (!matches.length) {
@@ -430,20 +446,27 @@
         btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add';
         return;
       }
-      // Use the best match: prefer exact title+year, then exact title, then first result
-      const exact = (hintYear
-        ? matches.find(m => m.title.toLowerCase() === title.toLowerCase() && String(m.year) === hintYear)
-        : null)
-        || matches.find(m => m.title.toLowerCase() === title.toLowerCase())
-        || matches[0];
-      if (cmItems.some(x => x._title === exact.title)) {
+      // Require an explicit year when the same title has multiple editions.
+      const exactMatches = matches.filter(m => m.title.toLowerCase() === title.toLowerCase());
+      const candidates = exactMatches.length ? exactMatches : matches;
+      const candidateYears = [...new Set(candidates.map(m => String(m.year || '')).filter(Boolean))];
+      if (!hintYear && candidateYears.length > 1) {
+        status.style.color = '#f59e0b';
+        status.textContent = 'Multiple editions found (' + candidateYears.join(', ') + '). Add the year, e.g. ' + title + ' (' + candidateYears[0] + ').';
+        btn.disabled = false;
+        btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add';
+        return;
+      }
+      const exact = hintYear ? candidates.find(m => String(m.year || '') === hintYear) : candidates[0];
+      if (!exact) throw new Error('No exact title/year match found.');
+      if (cmItemExists(exact.title, exact.year)) {
         status.style.color = '#f59e0b';
         status.textContent = '"' + exact.title + '" is already in the collection.';
         btn.disabled = false;
         btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add';
         return;
       }
-      cmItems.push({ _id: null, _title: exact.title, title: exact.title, year: exact.year||'', poster:'', type: exact.isSeries?'series':(exact.contentType||'movie'), downloads: null });
+      cmItems.push({ _id: null, _title: exact.title, _query: title, _hintYear: String(exact.year || hintYear || ''), title: exact.title, year: exact.year||'', poster:'', type: exact.contentType || (exact.isSeries?'series':'movie'), downloads: null });
       cmRenderList();
       document.getElementById('cmGenerateBtn').disabled = false;
       document.getElementById('cmManualInput').value = '';
