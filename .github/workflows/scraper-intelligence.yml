@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'utils/parser.js'
+      - 'test/quality-classification.test.js'
       - 'utils/telegram-time.js'
       - 'test/telegram-time.test.js'
       - 'scrape_api.js'
