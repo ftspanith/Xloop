@@ -10,6 +10,22 @@ const MAX_ACTIVE_RESOLUTIONS = 8;
 const rateBuckets = new Map();
 let activeResolutions = 0;
 
+function isSameOriginRequest(req) {
+  const rawOrigin = req && req.headers && req.headers.origin;
+  if (!rawOrigin) return true;
+
+  try {
+    const origin = new URL(rawOrigin);
+    if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password) return false;
+    const host = String((req.get && req.get('host')) || (req.headers && req.headers.host) || '').trim().toLowerCase();
+    const protocol = String(req.protocol || '').toLowerCase();
+    if (!host || !['http', 'https'].includes(protocol)) return false;
+    return origin.origin.toLowerCase() === (protocol + '://' + host);
+  } catch (_) {
+    return false;
+  }
+}
+
 function consumeRateLimit(key) {
   const now = Date.now();
   let bucket = rateBuckets.get(key);
@@ -38,6 +54,10 @@ function consumeRateLimit(key) {
 router.post('/resolve', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  if (!isSameOriginRequest(req)) {
+    return res.status(403).json({ code: 'CROSS_ORIGIN', message: 'Cross-origin resolution requests are not allowed.' });
+  }
 
   const clientKey = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 128);
   const rate = consumeRateLimit(clientKey);
@@ -90,5 +110,7 @@ router.post('/resolve', async (req, res) => {
     activeResolutions = Math.max(0, activeResolutions - 1);
   }
 });
+
+router.isSameOriginRequest = isSameOriginRequest;
 
 module.exports = router;
