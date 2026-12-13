@@ -680,10 +680,15 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     const escapedCopy = escapeDownloadAttribute(copyText);
     const escapedUrl = escapeDownloadAttribute(row.url);
     const resolverAttrs = isGdflixResolverUrl(row.url, row.host) ? ' data-resolve-download="true"' : '';
+    const safeQuality = escapeDownloadAttribute(row.quality);
+    const safeHost = escapeDownloadAttribute(row.host);
+    const safeSize = escapeDownloadAttribute(row.size);
+    const safeHdr = escapeDownloadAttribute(row.hdr);
+    const safeTechTags = escapeDownloadAttribute(row.techTags);
 
     const hdrC   = row.hdr && HDR_COLORS[row.hdr] ? HDR_COLORS[row.hdr] : null;
     const hdrBadge = hdrC
-      ? `<span class="dl-row-hdr" style="background:${hdrC.bg};border:1px solid ${hdrC.border};color:${hdrC.text}">${row.hdr}</span>`
+      ? `<span class="dl-row-hdr" style="background:${hdrC.bg};border:1px solid ${hdrC.border};color:${hdrC.text}">${safeHdr}</span>`
       : '';
 
     const seBadge = (row.season || row.episode)
@@ -692,26 +697,26 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
 
     const langText = formatDownloadLanguageLabel(row.languageType, row.lang);
     const langBadge = langText
-      ? `<span class="dl-row-lang">${langText}</span>`
+      ? `<span class="dl-row-lang">${escapeDownloadAttribute(langText)}</span>`
       : '';
     const repackBadge = row.isRepack
       ? '<span class="dl-row-lang" title="Repack release">REPACK</span>'
       : '';
 
     return `
-      <div class="dl-row" data-quality="${row.quality}">
+      <div class="dl-row" data-quality="${safeQuality}">
         <div class="dl-row-info">
           <div class="dl-row-headline">
             ${seBadge}
-            <span class="dl-row-host">${row.host}</span>
+            <span class="dl-row-host">${safeHost}</span>
             <span class="dl-dot">·</span>
-            <span class="dl-row-quality">${row.quality}</span>
-            ${row.size ? `<span class="dl-dot">·</span><span class="dl-row-size">${row.size}</span>` : ''}
+            <span class="dl-row-quality">${safeQuality}</span>
+            ${row.size ? `<span class="dl-dot">·</span><span class="dl-row-size">${safeSize}</span>` : ''}
             ${hdrBadge}
             ${repackBadge}
             ${langBadge}
           </div>
-          ${row.techTags ? `<div class="dl-row-tags">${row.techTags}</div>` : ''}
+          ${row.techTags ? `<div class="dl-row-tags">${safeTechTags}</div>` : ''}
         </div>
         <div class="dl-row-actions">
           <button class="dl-copy-btn" title="Copy link" data-copy-text="${escapedCopy}" onclick="copyLink(this,this.dataset.copyText)">
