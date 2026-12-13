@@ -54,16 +54,13 @@ function sameFileVariant(existing, incoming) {
   if (!quality || quality !== String(existing.quality || '').toLowerCase()) return false;
   const oldSize = String(existing.size || '').replace(/\s/g, '').toLowerCase();
   const newSize = String(incoming.size || '').replace(/\s/g, '').toLowerCase();
-  if (oldSize && newSize) {
-    return oldSize === newSize
-      && String(existing.codec || '').toLowerCase() === String(incoming.codec || '').toLowerCase()
-      && String(existing.hdr || '').toLowerCase() === String(incoming.hdr || '').toLowerCase()
-      && String(existing.audio || '').toLowerCase() === String(incoming.audio || '').toLowerCase()
-      && String(existing.language || '').toLowerCase() === String(incoming.language || '').toLowerCase();
-  }
   const signals = ['codec', 'hdr', 'audio', 'language'];
   const known = signals.filter(key => existing[key] || incoming[key]);
-  return known.length >= 2 && known.every(key =>
+  // Equal file sizes alone do not prove two rows are the same encode.
+  // Require at least two matching technical signals before merging.
+  if (known.length < 2) return false;
+  if (oldSize && newSize && oldSize !== newSize) return false;
+  return known.every(key =>
     String(existing[key] || '').toLowerCase() === String(incoming[key] || '').toLowerCase()
   );
 }
