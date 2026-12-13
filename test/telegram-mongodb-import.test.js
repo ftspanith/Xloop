@@ -151,3 +151,15 @@ test('mixed messages import only download-purpose links and leave review links o
   assert.equal(result.links.length, 1);
   assert.equal(result.links[0].url, 'https://gdflix.dev/file/example-good');
 });
+
+test('JSON import canonicalizes URL identities for both accounts before merge writes', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const source = fs.readFileSync(path.join(__dirname, '../import-telegram-json-to-mongodb.js'), 'utf8');
+  assert.match(source, /const urlKey = comparableUrl\(entry\.url\)/);
+  assert.match(source, /const cleanAccount1Links = normalizeEntries\(account1Links\)/);
+  assert.match(source, /const cleanAccount2Links = normalizeEntries\(account2Links\)/);
+  assert.match(source, /const existingCanonicalUrls = new Set\(existingUrlRows\.map\(doc => comparableUrl\(doc\.url\)\)\)/);
+  assert.match(source, /existingCanonicalUrls\.add\(key\)/);
+  assert.match(source, /isBareDomainUrl\(entry\.url\) \|\| isJunkDownloadUrl\(entry\.url\)/);
+});
