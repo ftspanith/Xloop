@@ -631,14 +631,17 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       // Re-check by tmdbId in case meta search found a different record than initial lookup
       if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: typeFilter });
       if (!dbRec && cleanTitle) {
-        const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
         const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
-        if (rep.year != null && Number.isFinite(Number(rep.year))) {
-          dbRec = await Movie.findOne({ ...titleFilter, year: Number(rep.year) });
-        } else {
-          const candidates = await Movie.find(titleFilter).limit(2);
-          dbRec = selectExistingMovie(candidates, { type: isSer ? 'series' : 'movie' });
-        }
+        const identityYear = rep.year != null && Number.isFinite(Number(rep.year)) ? Number(rep.year) : null;
+        const candidates = await Movie.find(identityYear != null
+          ? { ...titleFilter, year: identityYear }
+          : titleFilter).limit(3);
+        dbRec = selectExistingMovie(candidates, {
+          type: isSer ? 'series' : 'movie',
+          year: identityYear,
+          tmdbId: rep.tmdbIdHint,
+          imdbId: rep.imdbId,
+        });
       }
 
       const newDl = {
@@ -665,8 +668,8 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           // TIER 1 — Filename match: same .mkv/.mp4 name = definitely same file
           const exFn  = (ex.filename  || '').trim().toLowerCase();
           const newFn = (item.filename || '').trim().toLowerCase();
-          if (exFn && newFn) {
-            if (exFn === newFn) { matchedIdx = j; break; }
+          if (exFn || newFn) {
+            if (exFn && newFn && exFn === newFn) { matchedIdx = j; break; }
             continue;
           }
 
@@ -689,34 +692,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             break;
           }
 
-          // TIER 3 — Quality + language + both sizes unknown + filename prefix matches
-          // Requires 60%+ filename similarity so we don't collapse two different no-size rips
-          const langNorm    = (s) => (s||'').toLowerCase().replace(/\s+/g,'');
-          const langOk      = langNorm(ex.language) === langNorm(language);
-          const bothUnknown = !size && !ex.size;
-          const fnPrefixOk  = (() => {
-            if (!exFn || !newFn) return false;
-            const shorter = Math.min(exFn.length, newFn.length);
-            if (shorter < 6) return false;
-            // Count matching leading characters
-            let common = 0;
-            while (common < shorter && exFn[common] === newFn[common]) common++;
-            return common / shorter >= 0.6;
-          })();
-          if (qualOk && langOk && bothUnknown && fnPrefixOk) {
-            matchedIdx = j; break;
-          }
+          // Without an exact filename, only the strict quality+size+codec
+          // match above can merge this into an existing file slot.
 
-          // TIER 4 — Quality + host + size bucket: same quality, same host, same size bracket
-          // "Same size bracket" = both sizes unknown OR sizes within 5%.
-          // This prevents 1080p GDFlix and 720p GDFlix from being collapsed.
-          // Also prevents two DIFFERENT 1080p GDFlix rips with different sizes from collapsing.
-          const exHostsInGroup = (ex.links || []).map(l => detectHost(l.url));
-          const hostMatch = qualOk && exHostsInGroup.includes(host);
-          const sizeBracketOk = bothKnown ? sizeClose : (!size && !ex.size);
-          if (hostMatch && sizeBracketOk) {
-            matchedIdx = j; break;
-          }
         }
         const metaSet = {};
         if (!dbRec.backdrop       && meta.backdrop)       metaSet.backdrop       = meta.backdrop;
