@@ -10,6 +10,7 @@ on:
       - 'scrape_api.js'
       - 'utils/parser.js'
       - 'utils/message-filter.js'
+      - 'test/message-filter.test.js'
       - 'utils/link-normalization.js'
       - 'utils/telegram-import.js'
       - 'test/link-normalization.test.js'
@@ -45,6 +46,7 @@ on:
   pull_request:
     paths:
       - 'utils/message-filter.js'
+      - 'test/message-filter.test.js'
       - 'utils/parser.js'
       - 'test/quality-classification.test.js'
       - 'utils/telegram-time.js'
