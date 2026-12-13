@@ -136,7 +136,7 @@ const IGNORE_RE = [
   /encrypted-tbn0\.gstatic\.com/i,/i\.ibb\.co/i,/iili\.io/i,
   /occ-0-\d+-\d+\./i,/img\d*\.hotstar\.com/i,/i\.slow\.pics/i,
   /photo\.chelpbot\.me/i,
-  /vflix\./i, /vifix\./i, /dtflix\./i, /dotflix\./i,
+  /vflix\./i, /vifix\./i,
   /\.(jpg|jpeg|png|webp|gif|svg)(\?.*)?$/i,
 ];
 
