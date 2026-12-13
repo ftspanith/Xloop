@@ -237,6 +237,7 @@ async function requestHtmlPage(url, options = {}) {
     error.code = 'REQUEST_ABORTED';
     throw error;
   }
+  const requestTimeoutMs = Math.max(1, Math.min(timeoutMs, remainingAfterDns));
   const safeLookup = (hostname, lookupOptions, callback) => {
     if (String(hostname).toLowerCase() !== parsed.hostname.toLowerCase()) {
       const error = new Error('Unexpected hostname in DNS lookup');
@@ -325,9 +326,9 @@ async function requestHtmlPage(url, options = {}) {
       error.code = 'REQUEST_TIMEOUT';
       request.destroy(error);
       finish(error);
-    }, timeoutMs);
+    }, requestTimeoutMs);
 
-    request.setTimeout(timeoutMs, () => {
+    request.setTimeout(requestTimeoutMs, () => {
       const error = new Error('Provider request timed out');
       error.code = 'REQUEST_TIMEOUT';
       request.destroy(error);
@@ -371,19 +372,35 @@ function createDownloadLinkResolver(options = {}) {
       ensureActive();
       const remaining = Math.max(1, deadline - Date.now());
       let timer;
+      let abortLookup;
+      const pending = [
+        lookupAddresses(hostname),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            const error = new Error('Destination DNS lookup timed out');
+            error.code = 'REQUEST_TIMEOUT';
+            reject(error);
+          }, remaining);
+        }),
+      ];
+      if (signal) {
+        pending.push(new Promise((_, reject) => {
+          abortLookup = () => {
+            const error = new Error('Resolution was cancelled');
+            error.code = 'REQUEST_ABORTED';
+            reject(error);
+          };
+          if (signal.aborted) abortLookup();
+          else signal.addEventListener('abort', abortLookup, { once: true });
+        }));
+      }
       try {
-        return await Promise.race([
-          lookupAddresses(hostname),
-          new Promise((_, reject) => {
-            timer = setTimeout(() => {
-              const error = new Error('Destination DNS lookup timed out');
-              error.code = 'REQUEST_TIMEOUT';
-              reject(error);
-            }, remaining);
-          }),
-        ]);
+        const result = await Promise.race(pending);
+        ensureActive();
+        return result;
       } finally {
         clearTimeout(timer);
+        if (signal && abortLookup) signal.removeEventListener('abort', abortLookup);
       }
     };
 
