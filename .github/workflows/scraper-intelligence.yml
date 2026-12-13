@@ -8,6 +8,7 @@ on:
       - 'test/telegram-time.test.js'
       - 'scrape_api.js'
       - 'utils/parser.js'
+      - 'utils/message-filter.js'
       - 'utils/link-normalization.js'
       - 'utils/telegram-import.js'
       - 'test/link-normalization.test.js'
@@ -93,6 +94,7 @@ jobs:
       - run: node --check scrape_api.js
       - run: node --check routes/search.js
       - run: node --check utils/parser.js
+      - run: node --check utils/message-filter.js
       - run: node --check scrape_api.js
       - run: node --check utils/telegram-time.js
       - run: node --check routes/import.js
@@ -120,6 +122,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --check routes/scrape.js
+      - run: node --check utils/message-filter.js
       - run: node --check routes/orchestrator.js
       - run: node --check scrape-and-upload.js
       - run: node --check utils/upload-control.js
