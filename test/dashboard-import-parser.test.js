@@ -25,6 +25,9 @@ const sandbox = {
     if (/bit\.ly/i.test(url)) return 'Shortlink';
     if (/gdflix/i.test(url)) return 'GDFlix';
     if (/hubcloud/i.test(url)) return 'HubCloud';
+    if (/dtflix\.ink|dotflix\.wtf/i.test(url)) return 'DTFlix';
+    if (/drive\.google\.com|gofile\.io/i.test(url)) return 'Download';
+    if (/cdn\.example\/(?:uploads|assets)\//i.test(url)) return 'Download';
     return 'Direct';
   },
   _isJunkUrl() { return false; },
