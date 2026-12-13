@@ -32,3 +32,12 @@ test('rejects host-only root URLs instead of storing a base domain as a file lin
   assert.equal(isBareDomainUrl('https://gdflix.dev/'), true);
   assert.equal(isBareDomainUrl('https://gdflix.dev/file/AbC?token=x'), false);
 });
+
+
+test('generic CDN and legitimate file-share hosts remain importable parser URL types', () => {
+  const { classifyUrl } = require('../utils/parser');
+  assert.equal(classifyUrl('https://d123.cloudfront.net/assets/film.mkv?token=a'), 'Direct');
+  assert.equal(classifyUrl('https://cdn.example.net/uploads/file?id=ABC'), 'Download');
+  assert.equal(classifyUrl('https://gofile.io/d/AbCd1234'), 'Direct');
+  assert.equal(classifyUrl('https://drive.google.com/uc?id=AbCd1234'), 'Download');
+});
