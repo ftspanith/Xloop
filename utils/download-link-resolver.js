@@ -16,6 +16,8 @@ const DEFAULT_FINAL_DOMAINS = [
 const MAX_REDIRECTS = 8;
 const MAX_HTML_BYTES = 1_500_000;
 const REQUEST_TIMEOUT_MS = 8_000;
+const RESOLUTION_TIMEOUT_MS = 10_000;
+const DNS_LOOKUP_TIMEOUT_MS = 2_500;
 
 function normalizeDomain(value) {
   const domain = String(value || '').trim().toLowerCase().replace(/\.$/, '');
@@ -70,12 +72,25 @@ async function lookupPublicAddresses(hostname) {
     throw error;
   }
   let addresses;
+  let lookupTimer;
   try {
-    addresses = await dns.promises.lookup(hostname, { all: true, verbatim: true });
-  } catch (_) {
+    addresses = await Promise.race([
+      dns.promises.lookup(hostname, { all: true, verbatim: true }),
+      new Promise((_, reject) => {
+        lookupTimer = setTimeout(() => {
+          const error = new Error('DNS lookup timed out');
+          error.code = 'REQUEST_TIMEOUT';
+          reject(error);
+        }, DNS_LOOKUP_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (cause) {
+    if (cause && cause.code === 'REQUEST_TIMEOUT') throw cause;
     const error = new Error('Host could not be resolved');
     error.code = 'DNS_FAILED';
     throw error;
+  } finally {
+    clearTimeout(lookupTimer);
   }
   if (!Array.isArray(addresses) || !addresses.length || !addresses.every(item => isPublicIpAddress(item.address))) {
     const error = new Error('Host resolves to a non-public address');
@@ -162,6 +177,12 @@ async function requestHtmlPage(url, options = {}) {
   const maxBytes = Number(options.maxBytes) || MAX_HTML_BYTES;
   const lookupAddressesFn = options.lookupAddresses || lookupPublicAddresses;
   const addresses = await lookupAddressesFn(parsed.hostname);
+  const signal = options.signal;
+  if (signal && signal.aborted) {
+    const error = new Error('Resolution was cancelled');
+    error.code = 'REQUEST_ABORTED';
+    throw error;
+  }
   const safeLookup = (hostname, lookupOptions, callback) => {
     if (String(hostname).toLowerCase() !== parsed.hostname.toLowerCase()) {
       const error = new Error('Unexpected hostname in DNS lookup');
@@ -180,9 +201,11 @@ async function requestHtmlPage(url, options = {}) {
 
   return new Promise((resolve, reject) => {
     let settled = false;
+    let abortListener;
     const finish = (error, value) => {
       if (settled) return;
       settled = true;
+      if (signal && abortListener) signal.removeEventListener('abort', abortListener);
       agent.destroy();
       if (error) reject(error);
       else resolve(value);
@@ -225,6 +248,20 @@ async function requestHtmlPage(url, options = {}) {
       response.on('error', error => finish(error));
     });
 
+    abortListener = () => {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      request.destroy(error);
+      finish(error);
+    };
+    if (signal) {
+      if (signal.aborted) {
+        abortListener();
+        return;
+      }
+      signal.addEventListener('abort', abortListener, { once: true });
+    }
+
     request.setTimeout(timeoutMs, () => {
       const error = new Error('Provider request timed out');
       error.code = 'REQUEST_TIMEOUT';
@@ -247,7 +284,42 @@ function createDownloadLinkResolver(options = {}) {
   const requestPage = options.requestPage || ((url, requestOptions) =>
     requestHtmlPage(url, { ...requestOptions, lookupAddresses }));
 
-  async function resolve(rawUrl) {
+  async function resolve(rawUrl, resolveOptions = {}) {
+    const signal = resolveOptions.signal;
+    const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
+    const ensureActive = () => {
+      if (signal && signal.aborted) {
+        const error = new Error('Resolution was cancelled');
+        error.code = 'REQUEST_ABORTED';
+        throw error;
+      }
+      if (Date.now() >= deadline) {
+        const error = new Error('The overall resolution time limit was reached');
+        error.code = 'REQUEST_TIMEOUT';
+        throw error;
+      }
+    };
+    const lookupWithDeadline = async hostname => {
+      ensureActive();
+      const remaining = Math.max(1, deadline - Date.now());
+      let timer;
+      try {
+        return await Promise.race([
+          lookupAddresses(hostname),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              const error = new Error('Destination DNS lookup timed out');
+              error.code = 'REQUEST_TIMEOUT';
+              reject(error);
+            }, remaining);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    ensureActive();
     const initial = normalizeHttpsUrl(rawUrl);
     if (!isHostWithinDomain(initial.hostname, baseDomain)) {
       const error = new Error('This URL is not on the configured GDFlix domain');
@@ -260,6 +332,7 @@ function createDownloadLinkResolver(options = {}) {
     let redirectCount = 0;
 
     for (let step = 0; step <= MAX_REDIRECTS; step += 1) {
+      ensureActive();
       if (visited.has(current.href)) {
         const error = new Error('A redirect loop was detected');
         error.code = 'REDIRECT_LOOP';
@@ -267,10 +340,13 @@ function createDownloadLinkResolver(options = {}) {
       }
       visited.add(current.href);
 
+      const remaining = Math.max(1, deadline - Date.now());
       const response = await requestPage(current.href, {
-        timeoutMs: REQUEST_TIMEOUT_MS,
+        timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remaining),
         maxBytes: MAX_HTML_BYTES,
+        signal,
       });
+      ensureActive();
       const status = Number(response.statusCode) || 0;
       const headers = response.headers || {};
 
@@ -289,7 +365,7 @@ function createDownloadLinkResolver(options = {}) {
         }
         redirectCount += 1;
         if (!isHostWithinDomain(next.hostname, baseDomain)) {
-          await lookupAddresses(next.hostname);
+          await lookupWithDeadline(next.hostname);
           return {
             resolvedUrl: next.href,
             host: next.hostname,
@@ -357,7 +433,7 @@ const defaultResolver = createDownloadLinkResolver();
 
 module.exports = {
   createDownloadLinkResolver,
-  resolveDownloadLink: url => defaultResolver.resolve(url),
+  resolveDownloadLink: (url, options) => defaultResolver.resolve(url, options),
   isPublicIpAddress,
   isHostWithinDomain,
   normalizeHttpsUrl,
