@@ -15,6 +15,7 @@ const {
 test('size lookup only accepts explicit supported provider hosts', () => {
   assert.equal(isAllowedSizeScrapeHost('gdflix.to'), true);
   assert.equal(isAllowedSizeScrapeHost('sub.gdflix.to'), true);
+  assert.equal(isAllowedSizeScrapeHost('new11.gdflix.io'), true);
   assert.equal(isAllowedSizeScrapeHost('cdn.hubcloud.one.'), true);
   assert.equal(isAllowedSizeScrapeHost('files.example.com'), false);
   assert.equal(isAllowedSizeScrapeHost('localhost'), false);
@@ -50,6 +51,16 @@ test('HTML size extraction only trusts explicit size labels', () => {
   assert.equal(extractFileSize('<span>Size:</span><b>700 MB</b>'), '700MB');
   assert.equal(extractFileSize('<div data-file-size="2.25 GB"></div>'), '2.25GB');
   assert.equal(extractFileSize('<script>var title = "1080p";</script>1080p WEB-DL'), '');
+});
+
+test('GDFlix landing-page HTML exposes the explicit file size', () => {
+  const page = [
+    '<meta property="og:description" content="Download chintakayalaRavi.2008.TELUGU.DVD9.UNTOUCHED.DD5.1-SJ.iso - 7.14GB"/>',
+    '<title>GDFlix | chintakayalaRavi.2008.TELUGU.DVD9.UNTOUCHED.DD5.1-SJ.iso</title>',
+    '<li class="list-group-item">Name : chintakayalaRavi.2008.TELUGU.DVD9.UNTOUCHED.DD5.1-SJ.iso</li>',
+    '<li class="list-group-item">Size : 7.14GB | Views : 0</li>'
+  ].join('\n');
+  assert.equal(extractFileSize(page), '7.14GB');
 });
 
 test('Content-Length values are formatted as binary MB, GB or TB', () => {
