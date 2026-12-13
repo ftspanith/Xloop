@@ -531,7 +531,7 @@ router.post('/bulk', auth, async (req, res) => {
 
     // ── Smart Deduplication ───────────────────────────────
     let existing = await findExistingContent({
-      tmdbId, imdbId: meta.imdbId, title: finalTitle, year: year || meta.year, type: finalType,
+      tmdbId, imdbId, title: finalTitle, year: year || meta.year, type: finalType,
     });
     if (!existing && finalTitle !== title) {
       existing = await findExistingContent({
@@ -816,7 +816,7 @@ router.post('/search-imdb', auth, async (req, res) => {
 // ── POST /api/import/manual-add ─────────────────────────────
 router.post('/manual-add', auth, async (req, res) => {
   const { title, year, duration, genre, rating, poster, backdrop, streamEmbed, isFeatured, isTrending, links, overwrite,
-    type, contentType, isSeries, season, episode, isSeasonPack, seasonStart, seasonEnd } = req.body;
+    type, contentType, isSeries, season, episode, isSeasonPack, seasonStart, seasonEnd, tmdbId: requestedTmdbId, imdbId: requestedImdbId } = req.body;
   const { tmdbKey, omdbKey } = resolveKeys(req);
   if (!title)           return res.status(400).json({ message: 'Title required' });
   if (!links?.length)   return res.status(400).json({ message: 'At least one link required' });
@@ -854,7 +854,8 @@ router.post('/manual-add', auth, async (req, res) => {
   });
 
   if (!downloads.length) return res.status(422).json({ message: 'No valid full download URL provided.' });
-  const tmdbId = meta.tmdbId || '';
+  const tmdbId = meta.tmdbId || requestedTmdbId || '';
+  const imdbId = meta.imdbId || requestedImdbId || '';
   const finalType = ['series', 'anime'].includes(parsed.contentType) ? parsed.contentType : (meta.type || 'movie');
   let existing = await findExistingContent({
     tmdbId, imdbId: meta.imdbId, title: finalTitle, year: year || meta.year, type: finalType,
@@ -903,7 +904,7 @@ router.post('/manual-add', auth, async (req, res) => {
   const movie = await Movie.create({
     title: title || finalTitle,
     tmdbId: meta.tmdbId || '',
-    imdbId: meta.imdbId || '',
+    imdbId: imdbId || '',
     type: finalType,
     totalSeasons: meta.totalSeasons || 0,
     description: meta.description || '',
@@ -1033,7 +1034,7 @@ router.post('/manual-batch', auth, async (req, res) => {
 
     // TMDB lookup
     let meta = {};
-    const tmdb = await searchTMDB(rep.title, rep.year, isSer, rep.season, null, null, null);
+    const tmdb = await searchTMDB(rep.title, rep.year, isSer, rep.season, null, rep.imdbId || null, rep.tmdbId || rep.tmdbIdHint || null);
     if (tmdb) {
       Object.assign(meta, tmdb);
       const omdb = await searchOMDB(rep.title, rep.year, isSer);
@@ -1052,7 +1053,8 @@ router.post('/manual-batch', auth, async (req, res) => {
     const finalType = repType === 'anime' ? 'anime' : (isSer ? 'series' : 'movie');
     const titleEsc = meta.title.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
     let existing = await findExistingContent({
-      tmdbId: meta.tmdbId, imdbId: meta.imdbId, title: meta.title,
+      tmdbId: meta.tmdbId || rep.tmdbId || rep.tmdbIdHint,
+      imdbId: meta.imdbId || rep.imdbId, title: meta.title,
       year: meta.year || rep.year, type: finalType,
     });
 
