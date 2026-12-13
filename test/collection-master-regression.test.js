@@ -35,5 +35,5 @@ test('Collection Master labels BluRay source above 1080p resolution', () => {
   assert.ok(html.includes("return '4K BLURAY'"));
   assert.ok(html.includes("return 'BLURAY'"));
   assert.ok(html.includes("'4K BLURAY','BLURAY','4K'"));
-  assert.ok(html.includes("/\\\\bREMUX\\\\b/i.test(q)"));
-});;
+  assert.ok(html.includes("test(q)) return 'REMUX';"));
+});
