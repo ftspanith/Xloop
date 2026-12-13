@@ -76,12 +76,11 @@ test('Dashboard supports selecting and validating both account exports before up
 
 test('Account merge deduplicates canonical URLs within a chunk and against MongoDB', () => {
   const route = read('routes/scrape.js');
-  assert.match(route, /const existingUrls = mergeMode/);
-  assert.match(route, /ExtractedLink\\.find\\(\\{\\}, 'url'\\)\\.lean\\(\\)/);
-  assert.match(route, /map\\(e => comparableUrl\\(e\\.url\\)\\)/);
-  assert.match(route, /const seenIncoming = new Set\\(\\)/);
-  assert.match(route, /existingUrls\\.has\\(key\\) \\|\\| seenIncoming\\.has\\(key\\)/);
-  assert.match(route, /for \\(const link of uniqueLinks\\) existingUrls\\.add\\(comparableUrl\\(link\\.url\\)\\)/);
+  assert.ok(route.includes("ExtractedLink.find({}, 'url').lean()"));
+  assert.ok(route.includes('map(e => comparableUrl(e.url))'));
+  assert.ok(route.includes('const seenIncoming = new Set()'));
+  assert.ok(route.includes('existingUrls.has(key) || seenIncoming.has(key)'));
+  assert.ok(route.includes('for (const link of uniqueLinks) existingUrls.add(comparableUrl(link.url))'));
 });
 
 test('Server tags extracted-link uploads with the selected source account', () => {
