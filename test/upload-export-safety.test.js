@@ -28,3 +28,15 @@ test('chunked uploader still rejects empty chunks without replacing stored data'
   assert.match(saveRoute, /if \(links\.length === 0\)/);
   assert.match(saveRoute, /The links array is empty/);
 });
+
+test('chunked uploads validate image and manifest URLs and dedupe all canonical URLs', () => {
+  const saveStart = source.indexOf("router.post('/save-extracted'");
+  const saveEnd = source.indexOf('// ── Shared: build a flexible title regex', saveStart);
+  const saveRoute = source.slice(saveStart, saveEnd);
+  assert.match(saveRoute, /isJunkDownloadUrl\(entry\.url\)/);
+  assert.match(saveRoute, /const incomingUrls = new Set\(\)/);
+  assert.match(saveRoute, /const validLinks = \[\]/);
+  assert.match(saveRoute, /incomingUrls\.has\(urlKey\)/);
+  assert.match(saveRoute, /links\.splice\(0, links\.length, \.\.\.validLinks\)/);
+  assert.match(saveRoute, /if \(uniqueLinks\.length > 0\)/);
+});
