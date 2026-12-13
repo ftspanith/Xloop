@@ -43,6 +43,7 @@ on:
       - '.github/workflows/scraper-intelligence.yml'
   pull_request:
     paths:
+      - 'utils/message-filter.js'
       - 'utils/parser.js'
       - 'utils/telegram-time.js'
       - 'test/telegram-time.test.js'
