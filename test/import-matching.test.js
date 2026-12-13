@@ -103,3 +103,10 @@ test('content-manager updates normalize and filter download URLs before saving',
   assert.ok(importRoute.includes('await movie.save()'));
   assert.ok(importRoute.includes('recomputeAggregates(movie)'));
 });
+
+test('manual import honors the selected movie, series or anime type over metadata guesses', () => {
+  assert.ok(importRoute.includes("const rawRequestedType = String(contentType || type || (isSeries ? 'series' : 'movie')).toLowerCase()"));
+  assert.ok(importRoute.includes("const requestedType = ['tv', 'tvshow'].includes(rawRequestedType) ? 'series' : rawRequestedType"));
+  assert.ok(importRoute.includes("const finalType = ['movie', 'series', 'anime'].includes(requestedType)"));
+  assert.ok(importRoute.includes("['series', 'anime'].includes(meta.type) ? meta.type : 'movie'"));
+});
