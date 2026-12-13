@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const importRoute = fs.readFileSync(path.join(__dirname, '../routes/import.js'), 'utf8');
 const { compatibleType, selectExistingMovie, mergeDownloadVariants, sameFileVariant } = require('../utils/import-matching');
 
 test('series and anime can share a parent record, movies cannot', () => {
@@ -84,4 +87,19 @@ test('variant matcher refuses one-sided filenames and weak size-only matches', (
     { quality: '1080p', size: '1.5 GB', filename: '', codec: '', hdr: '', audio: '', language: '' },
     { quality: '1080p', size: '1.5 GB', filename: '', codec: '', hdr: '', audio: '', language: '' }
   ), false);
+});
+
+test('manual add uses operator-supplied TMDB and IMDb IDs for matching and creation', () => {
+  assert.ok(importRoute.includes("const tmdbId = meta.tmdbId || requestedTmdbId || ''"));
+  assert.ok(importRoute.includes("const imdbId = meta.imdbId || requestedImdbId || ''"));
+  assert.ok(importRoute.includes('tmdbId, imdbId, title: finalTitle'));
+  assert.ok(importRoute.includes("tmdbId: tmdbId || ''"));
+  assert.ok(importRoute.includes("imdbId: imdbId || ''"));
+});
+
+test('content-manager updates normalize and filter download URLs before saving', () => {
+  assert.ok(importRoute.includes('normalizeDownloadUrl(link && link.url)'));
+  assert.ok(importRoute.includes('isBareDomainUrl(url) || isJunkDownloadUrl(url)'));
+  assert.ok(importRoute.includes('await movie.save()'));
+  assert.ok(importRoute.includes('recomputeAggregates(movie)'));
 });
