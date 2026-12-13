@@ -17,6 +17,7 @@ function isSameOriginRequest(req) {
   try {
     const origin = new URL(rawOrigin);
     if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password) return false;
+    if (origin.pathname !== '/' || origin.search || origin.hash) return false;
     const host = String((req.get && req.get('host')) || (req.headers && req.headers.host) || '').trim().toLowerCase();
     const protocol = String(req.protocol || '').toLowerCase();
     if (!host || !['http', 'https'].includes(protocol)) return false;
@@ -83,6 +84,7 @@ router.post('/resolve', async (req, res) => {
     const result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
     return res.json(result);
   } catch (error) {
+    if (res.destroyed || res.writableEnded || res.headersSent) return;
     const code = error && error.code ? error.code : 'RESOLUTION_FAILED';
     const status = code === 'INVALID_URL' || code === 'UNSUPPORTED_SOURCE_HOST' ? 400
       : code === 'BLOCKED_HOST' || code === 'UNSUPPORTED_REDIRECT_HOST' ? 403
