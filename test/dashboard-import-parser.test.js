@@ -21,24 +21,24 @@ const sandbox = {
   Array,
   Object,
   _classifyUrl(url) {
-    if (/t\\.me/i.test(url)) return 'Ignore';
-    if (/bit\\.ly/i.test(url)) return 'Shortlink';
+    if (/t\.me/i.test(url)) return 'Ignore';
+    if (/bit\.ly/i.test(url)) return 'Shortlink';
     if (/gdflix/i.test(url)) return 'GDFlix';
     if (/hubcloud/i.test(url)) return 'HubCloud';
     return 'Direct';
   },
   _isJunkUrl() { return false; },
   _extractYear(value) {
-    const match = String(value || '').match(/\\b(19\\d{2}|20\\d{2})\\b/);
+    const match = String(value || '').match(/\b(19\d{2}|20\d{2})\b/);
     return match ? Number(match[1]) : null;
   },
   _extractSeasonEpisode(value) {
-    const match = String(value || '').match(/\\bS(\\d{1,2})E(\\d{1,3})\\b/i);
+    const match = String(value || '').match(/\bS(\d{1,2})E(\d{1,3})\b/i);
     return match ? { season: Number(match[1]), episode: Number(match[2]) } : { season: null, episode: null };
   },
   _extractSize(value) {
-    const match = String(value || '').match(/\\d+(?:\\.\\d+)?\\s*(?:GB|MB)/i);
-    return match ? match[0].replace(/\\s+/g, '') : '';
+    const match = String(value || '').match(/\d+(?:\.\d+)?\s*(?:GB|MB)/i);
+    return match ? match[0].replace(/\s+/g, '') : '';
   },
   _normalizeQuality(value) {
     const text = String(value || '');
@@ -52,10 +52,10 @@ const sandbox = {
     return /telugu/i.test(text) ? 'Telugu' : /multi/i.test(text) ? 'Multi' : '';
   },
   _detectContentType(value) {
-    return /S\\d{1,2}E\\d{1,3}|season\\s*\\d/i.test(String(value || '')) ? 'series' : 'movie';
+    return /S\d{1,2}E\d{1,3}|season\s*\d/i.test(String(value || '')) ? 'series' : 'movie';
   },
 };
-vm.runInNewContext(parserSource + '\\nthis.parseImportMessages = _parseMessages;', sandbox);
+vm.runInNewContext(parserSource + '\nthis.parseImportMessages = _parseMessages;', sandbox);
 const parseImportMessages = sandbox.parseImportMessages;
 
 test('manual import prefers scraper metadata and imports only links marked download', () => {
@@ -120,7 +120,7 @@ test('legacy export skips a release header and derives the series title from the
       '🌟2160p.JIO.WEB-DL.Multi.x264',
       'Dune.Prophecy.S01E01.The.Hidden.Hand.2160p.JIO.WEB-DL.mkv [5.91 GB]',
       'https://gdflix.dev/file/episode-1',
-    ].join('\\n'),
+    ].join('\n'),
   }], '1');
 
   assert.equal(result.links.length, 1);
