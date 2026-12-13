@@ -31,3 +31,25 @@ test('legacy exports without classification remain eligible for parser validatio
   assert.equal(shouldSkipMessageForImport({ text: 'legacy post' }), false);
   assert.equal(isImportableLink('https://files.example/x', new Map()), true);
 });
+
+
+test('parser-confirmed review links survive uncertain classifier labels but promo links remain blocked', () => {
+  const purposes = getLinkPurposeMap({ links: [
+    { url: 'https://files.example/uploads/film?id=abc', purpose: 'review' },
+    { url: 'https://t.me/joinchat/promo', purpose: 'promotion' },
+  ] });
+  assert.equal(isImportableLink('https://files.example/uploads/film?id=abc', purposes, { parserConfirmed: true }), true);
+  assert.equal(isImportableLink('https://files.example/uploads/film?id=abc', purposes), false);
+  assert.equal(isImportableLink('https://t.me/joinchat/promo', purposes, { parserConfirmed: true }), false);
+});
+
+test('review-only messages reach the parser instead of being discarded before parsing', () => {
+  assert.equal(shouldSkipMessageForImport({
+    classification: { is_download: false, is_promotion: false, needs_review: true },
+    links: [{ url: 'https://unknown.example/file?id=x', purpose: 'review' }],
+  }), false);
+  assert.equal(shouldSkipMessageForImport({
+    classification: { is_download: false, is_promotion: true },
+    links: [{ url: 'https://t.me/joinchat/promo', host: 't.me', purpose: 'promotion' }],
+  }), true);
+});
