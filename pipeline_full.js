@@ -417,7 +417,7 @@ function recomputeAggregates(doc) {
   const dls = doc.downloads || [];
 
   // Sort downloads: quality order first, then size descending within each quality
-  const QUALITY_ORDER = ['8K BluRay REMUX', '8K BluRay', '8K', '4K BluRay REMUX', '4K BluRay', '4K', 'BluRay REMUX', 'BluRay', '1440p', '1080p', '720p', '576p', '540p', '480p', '360p', '240p', 'SD', 'HD'];
+  const QUALITY_ORDER = ['8K BluRay REMUX', '8K BluRay', '8K', '4K BluRay REMUX', '4K BluRay', 'BluRay REMUX', '4K', 'BluRay', '1440p', '1080p', '720p', '576p', '540p', '480p', '360p', '240p', 'SD', 'HD'];
   dls.sort((a, b) => {
     const qa = QUALITY_ORDER.indexOf(a.quality); 
     const qb = QUALITY_ORDER.indexOf(b.quality);
