@@ -14,7 +14,7 @@ function collectPotentialLinks(message) {
   const msg = message || {};
   const candidates = [];
   const add = (value, purpose) => {
-    const url = String(value || '').trim().replace(/[)>\\],;'"`]+$/, '');
+    const url = String(value || '').trim().replace(/[),;.!?]+$/, '');
     if (!url || String(purpose || '').toLowerCase() === 'promotion') return;
     candidates.push(url);
   };
@@ -59,7 +59,7 @@ function collectPotentialLinks(message) {
     }
   }
   for (const text of textParts) {
-    const matches = String(text).match(/https?:\\/\\/[^\\s<>"'()[\\]{}]+/gi) || [];
+    const matches = String(text).match(/https?:\/\/[^\s<>"']+/gi) || [];
     for (const url of matches) add(url);
   }
   return [...new Set(candidates)];
@@ -67,7 +67,7 @@ function collectPotentialLinks(message) {
 
 function isTelegramOnlyOrSocialUrl(value) {
   try {
-    const host = new URL(value).hostname.toLowerCase().replace(/^www\\./, '');
+    const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
     return host === 't.me' || host.endsWith('.t.me')
       || host === 'telegram.me' || host.endsWith('.telegram.me')
       || host === 'telegram.dog' || host.endsWith('.telegram.dog')
