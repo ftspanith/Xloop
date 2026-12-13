@@ -19,7 +19,11 @@ function consumeRateLimit(key) {
   }
   bucket.count += 1;
 
-  if (rateBuckets.size > 5000) {
+  if (!rateBuckets.has(key) && rateBuckets.size >= 5000) {
+    const oldestKey = rateBuckets.keys().next().value;
+    if (oldestKey) rateBuckets.delete(oldestKey);
+  }
+  if (rateBuckets.size > 4500) {
     for (const [entryKey, entry] of rateBuckets) {
       if (now - entry.startedAt >= RATE_WINDOW_MS) rateBuckets.delete(entryKey);
     }
@@ -51,8 +55,12 @@ router.post('/resolve', async (req, res) => {
   }
 
   activeResolutions += 1;
+  const abortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) abortController.abort();
+  });
   try {
-    const result = await resolveDownloadLink(rawUrl);
+    const result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
     return res.json(result);
   } catch (error) {
     const code = error && error.code ? error.code : 'RESOLUTION_FAILED';
