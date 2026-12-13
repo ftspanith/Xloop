@@ -26,11 +26,25 @@ function shouldSkipMessageForImport(message) {
   return false;
 }
 
+function hasExplicitFileEvidence(value) {
+  try {
+    const parsed = new URL(String(value || ''));
+    const host = parsed.hostname.toLowerCase();
+    if (/(^|\\.)(gdflix|gdlink|hubcloud|drivehub|filepress|fpgo|dtflix|dotflix|tmbcloud|filebee|gofile|pixeldrain|1fichier)(\\.|$)/i.test(host)
+      || /(^|\\.)(drive\\.google|dropbox|mediafire|mega\\.nz|onedrive)(\\.|$)/i.test(host)) return true;
+    if (/\\.(mkv|mp4|avi|mov|m2ts|ts|zip|rar|7z|iso)(?:$|[?#])/i.test(parsed.pathname)) return true;
+    return /\\/(?:file|files|download|downloads|uploads?|d|dl|f)\\/[a-z0-9_-]{3,}(?:\\/|$)/i.test(parsed.pathname);
+  } catch (_) {
+    return false;
+  }
+}
+
 function isImportableLink(url, purposes, options = {}) {
   if (!(purposes instanceof Map) || purposes.size === 0) return true;
   const purpose = purposes.get(comparableUrl(url));
   if (purpose === 'promotion') return false;
   if (purpose === 'download') return true;
+  if (purpose === 'review') return !!(options && options.parserConfirmed && hasExplicitFileEvidence(url));
   return !!(options && options.parserConfirmed);
 }
 
