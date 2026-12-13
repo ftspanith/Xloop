@@ -1009,7 +1009,8 @@ router.post('/manual-batch', auth, async (req, res) => {
   // Group by title+year to avoid duplicate TMDB calls
   const groups = {};
   for (const e of entries) {
-    const entryType = String(e.contentType || e.type || (e.isSeries ? 'series' : 'movie')).toLowerCase();
+    const rawType = String(e.contentType || e.type || (e.isSeries ? 'series' : 'movie')).toLowerCase();
+    const entryType = rawType === 'tv' || rawType === 'tvshow' ? 'series' : rawType;
     const key = `${(e.title || '').toLowerCase().trim()}__${e.year || ''}__${entryType}`;
     if (!groups[key]) groups[key] = [];
     groups[key].push(e);
@@ -1017,7 +1018,8 @@ router.post('/manual-batch', auth, async (req, res) => {
 
   for (const [, items] of Object.entries(groups)) {
     const rep = items[0];
-    const isSer = rep.type === 'series' || rep.type === 'anime';
+    const repType = String(rep.contentType || rep.type || (rep.isSeries ? 'series' : 'movie')).toLowerCase();
+    const isSer = ['series', 'anime', 'tv', 'tvshow'].includes(repType);
 
     // TMDB lookup
     let meta = {};
@@ -1037,7 +1039,7 @@ router.post('/manual-batch', auth, async (req, res) => {
     }
     if (!meta.title) meta.title = rep.title;
 
-    const finalType = rep.type === 'anime' ? 'anime' : (isSer ? 'series' : 'movie');
+    const finalType = repType === 'anime' ? 'anime' : (isSer ? 'series' : 'movie');
     const titleEsc = meta.title.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
     let existing = await findExistingContent({
       tmdbId: meta.tmdbId, imdbId: meta.imdbId, title: meta.title,
@@ -1054,6 +1056,7 @@ router.post('/manual-batch', auth, async (req, res) => {
       const hdr   = item.hdr   || detectHDR(fn)   || null;
       const audio = item.audio || extractAudio(fn) || null;
       for (const link of (item.links || [])) {
+        if (!link || !link.url || isBareDomainUrl(link.url)) continue;
         const host = detectHost(link.url);
         downloads.push({
           quality: item.quality || 'HD',
@@ -1061,11 +1064,23 @@ router.post('/manual-batch', auth, async (req, res) => {
           filename: item.filename || '',
           language: item.language || parsedLanguage || '',
           codec, hdr, audio,
-          season:  item.season  ?? null,
+          season: item.season ?? null,
           episode: item.episode ?? null,
+          isSeasonPack: !!item.isSeasonPack,
+          seasonStart: item.seasonStart ?? null,
+          seasonEnd: item.seasonEnd ?? null,
+          container: item.container || '',
+          bitDepth: item.bitDepth || null,
+          audioChannels: item.audioChannels || null,
+          source: item.source || '',
           links: [{ host, url: normalizeGdflixUrl(link.url), isFast: /gdflix\.dev|hubcloud|gdlink/i.test(link.url) }],
         });
       }
+    }
+
+    if (!downloads.length) {
+      results.push({ title: meta.title, action: 'skipped', added: 0, reason: 'no_valid_full_download_urls' });
+      continue;
     }
 
     if (existing) {
