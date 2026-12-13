@@ -48,7 +48,7 @@ function sameFileVariant(existing, incoming) {
   if (!sameEpisodeSlot(existing, incoming)) return false;
   const oldName = cleanFilename(existing.filename);
   const newName = cleanFilename(incoming.filename);
-  if (oldName && newName) return oldName === newName;
+  if (oldName || newName) return !!oldName && !!newName && oldName === newName;
 
   const quality = String(incoming.quality || '').toLowerCase();
   if (!quality || quality !== String(existing.quality || '').toLowerCase()) return false;
