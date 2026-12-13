@@ -32,6 +32,7 @@ const { spawn }     = require('child_process');
 const Movie         = require('./models/Movie');
 const { cleanTitleForApi, detectHost } = require('./utils/parser');
 const { selectExistingMovie } = require('./utils/import-matching');
+const { normalizeDownloadUrl, comparableUrl } = require('./utils/link-normalization');
 
 // ─── CLI args (only used when run directly, not when require()'d) ─────────────
 const IS_MAIN = require.main === module;
@@ -76,19 +77,7 @@ const HUBCLOUD_RE  = /^https?:\/\/hubcloud\.(foo|one|art|cx|lol|bz|club|in|to|wo
 const DRIVEHUB_RE  = /^https?:\/\/drivehub\.(dev|to|in|online)/i;
 
 function normalizeUrl(url) {
-  if (!url) return url;
-  try {
-    const parsed = new URL(url);
-    // GDFlix family → gdflix.dev
-    if (GDFLIX_RE.test(url) || GDLINK_RE.test(url)) {
-      return `https://gdflix.dev${parsed.pathname}${parsed.search}`;
-    }
-    // HubCloud / DriveHub family → hubcloud.one
-    if (HUBCLOUD_RE.test(url) || DRIVEHUB_RE.test(url)) {
-      return `https://hubcloud.one${parsed.pathname}${parsed.search}`;
-    }
-  } catch (_) {}
-  return url;
+  return normalizeDownloadUrl(url);
 }
 
 // Only accept these as valid bypassed direct URLs (reliable cloud hosts only)
@@ -481,7 +470,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   // ── Group by title+year for TMDB efficiency ───────────────────────────────────────
   const groups = {};
   for (const item of deduped) {
-    const key = `${(item.title || '').toLowerCase().trim()}__${item.year || ''}`;
+    const itemType = item.contentType === 'anime' || item.type === 'anime' ? 'anime'
+      : (item.isSeries || item.contentType === 'series' || item.type === 'series') ? 'series' : 'movie';
+    const key = `${(item.title || '').toLowerCase().trim()}__${item.year || ''}__${itemType}`;
     if (!groups[key]) groups[key] = { items: [], msgDate: item.date || null };
     if (item.date && (!groups[key].msgDate || item.date < groups[key].msgDate)) groups[key].msgDate = item.date;
     groups[key].items.push(item);
@@ -544,14 +535,15 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
     const esc = (cleanTitle || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let existing = null;
-    if (rep.tmdbIdHint) existing = await Movie.findOne({ tmdbId: String(rep.tmdbIdHint) });
+    const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
+    if (rep.tmdbIdHint) existing = await Movie.findOne({ tmdbId: String(rep.tmdbIdHint), type: typeFilter });
     if (!existing && cleanTitle) {
-      const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
       const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
       if (rep.year != null && Number.isFinite(Number(rep.year))) {
-        existing = await Movie.findOne({ ...titleFilter, year: Number(rep.year) });
+        const candidates = await Movie.find({ ...titleFilter, year: Number(rep.year) }).limit(2);
+        existing = selectExistingMovie(candidates, { year: Number(rep.year), type: isSer ? 'series' : 'movie' });
       } else {
-        const candidates = await Movie.find(titleFilter).limit(2);
+        const candidates = await Movie.find(titleFilter).limit(3);
         existing = selectExistingMovie(candidates, { type: isSer ? 'series' : 'movie' });
       }
     }
@@ -637,7 +629,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
-      if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId) });
+      if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: typeFilter });
       if (!dbRec && cleanTitle) {
         const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
         const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
@@ -658,7 +650,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       };
 
       if (dbRec) {
-        if (dbRec.downloads?.some(d => d.links?.some(l => l.url === finalUrl))) { skipped++; continue; }
+        if (dbRec.downloads?.some(d => d.links?.some(l => comparableUrl(l.url) === comparableUrl(finalUrl)))) { skipped++; continue; }
         const newMB = toMB(size);
         let matchedIdx = -1;
         for (let j = 0; j < dbRec.downloads.length; j++) {
@@ -666,15 +658,16 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
           // Series/anime: season+episode must match
           const seasOk = (finalType === 'series' || finalType === 'anime')
-            ? (ex.season == correctSeason && ex.episode == (item.episode ?? null) && !!ex.isSeasonPack === isSeasonPack)
+            ? (ex.season == correctSeason && ex.episode == (item.episode ?? null) && !!ex.isSeasonPack === isSeasonPack && (ex.seasonStart ?? null) === (item.seasonStart ?? null) && (ex.seasonEnd ?? null) === (item.seasonEnd ?? null))
             : true;
           if (!seasOk) continue;
 
           // TIER 1 — Filename match: same .mkv/.mp4 name = definitely same file
           const exFn  = (ex.filename  || '').trim().toLowerCase();
           const newFn = (item.filename || '').trim().toLowerCase();
-          if (exFn && newFn && exFn === newFn) {
-            matchedIdx = j; break;
+          if (exFn && newFn) {
+            if (exFn === newFn) { matchedIdx = j; break; }
+            continue;
           }
 
           const qualOk  = ex.quality === quality;
@@ -741,24 +734,10 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           }
           const existLinks = dbRec.downloads[matchedIdx]?.links || [];
           // Skip: exact same URL already stored
-          if (existLinks.some(l => l.url === finalUrl)) { skipped++; continue; }
-          // Skip: same host already in this group AND sizes also match (true duplicate mirror).
-          // If sizes differ, the new link is a different rip from the same host — keep it.
-          const sameHostInGroup = existLinks.some(l => detectHost(l.url) === host);
-          const sizesMatchExisting = existLinks.some(l => {
-            const lMB = toMB(dbRec.downloads[matchedIdx]?.size);
-            return detectHost(l.url) === host && bothKnownCheck(newMB, lMB);
-          });
-          function bothKnownCheck(a, b) {
-            if (a <= 0 || b <= 0) return false;
-            return Math.abs(a - b) / Math.max(a, b) < 0.05;
-          }
-          if (sameHostInGroup && sizesMatchExisting) { skipped++; continue; }
-          // Cap: max 8 links per individual quality group
-          if (existLinks.length >= 8) { skipped++; continue; }
-          // Cap: max 30 total links per content
-          const totalLinksInContent = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
-          if (totalLinksInContent >= 30) { skipped++; continue; }
+          if (existLinks.some(l => comparableUrl(l.url) === comparableUrl(finalUrl))) { skipped++; continue; }
+          // Never discard a newly discovered URL just because its host or file size
+          // resembles an existing mirror. Exact full-URL identity is the dedup rule.
+
 
           const op = { $addToSet: { [`downloads.${matchedIdx}.links`]: newDl.links[0] } };
           if (Object.keys(metaSet).length) op.$set = metaSet;
@@ -777,9 +756,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             updated++;
           } else skipped++;
         } else {
-          // New download group — cap at 30 total links per content
-          const totalLinksInContent2 = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
-          if (totalLinksInContent2 >= 30) { skipped++; continue; }
+          // Keep all distinct file variants; only exact URL duplicates are removed.
           const op = { $push: { downloads: newDl } };
           if (Object.keys(metaSet).length) op.$set = metaSet;
           const res = await Movie.findByIdAndUpdate(dbRec._id, op, { new: true });
