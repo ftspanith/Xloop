@@ -102,9 +102,15 @@ async function lookupPublicAddresses(hostname) {
 }
 
 function normalizeHttpsUrl(rawValue, baseUrl) {
+  const raw = String(rawValue || '').trim();
+  if (!raw || raw.length > 4096) {
+    const error = new Error('URL is empty or exceeds the length limit');
+    error.code = 'INVALID_URL';
+    throw error;
+  }
   let parsed;
   try {
-    parsed = baseUrl ? new URL(String(rawValue || ''), baseUrl) : new URL(String(rawValue || ''));
+    parsed = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
   } catch (_) {
     const error = new Error('Invalid URL');
     error.code = 'INVALID_URL';
