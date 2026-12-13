@@ -97,6 +97,50 @@ test('resolver never follows an unapproved external redirect', async () => {
   await assert.rejects(resolver.resolve('https://new11.gdflix.io/file/abc'), { code: 'UNSUPPORTED_REDIRECT_HOST' });
 });
 
+test('resolver follows a supported HubCloud interstitial and extracts the final Drive URL', async () => {
+  const requested = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    finalDomains: ['drive.google.com'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requested.push(url);
+      if (url === 'https://new11.gdflix.io/file/xyz') {
+        return { statusCode: 302, headers: { location: 'https://hubcloud.foo/drive/xyz' }, body: '' };
+      }
+      return {
+        statusCode: 200,
+        headers: { 'content-type': 'text/html' },
+        body: '<a class="btn" href="https://drive.google.com/file/d/xyz/view">Download File</a>',
+      };
+    },
+  });
+
+  const result = await resolver.resolve('https://new11.gdflix.io/file/xyz');
+  assert.equal(result.resolvedUrl, 'https://drive.google.com/file/d/xyz/view');
+  assert.deepEqual(requested, [
+    'https://new11.gdflix.io/file/xyz',
+    'https://hubcloud.foo/drive/xyz',
+  ]);
+});
+
+test('an already-aborted request does not start an upstream fetch', async () => {
+  let requestCount = 0;
+  const controller = new AbortController();
+  controller.abort();
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => { requestCount += 1; return {}; },
+  });
+
+  await assert.rejects(
+    resolver.resolve('https://new11.gdflix.io/file/abc', { signal: controller.signal }),
+    { code: 'REQUEST_ABORTED' }
+  );
+  assert.equal(requestCount, 0);
+});
+
 test('resolver rejects a source URL outside the configured base domain before making a request', async () => {
   let requestCount = 0;
   const resolver = createDownloadLinkResolver({
