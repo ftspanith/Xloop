@@ -43,8 +43,9 @@ function isImportableLink(url, purposes, options = {}) {
   const purpose = purposes.get(comparableUrl(url));
   if (purpose === 'promotion') return false;
   if (purpose === 'download') return true;
-  if (purpose === 'review') return !!(options && options.parserConfirmed && hasExplicitFileEvidence(url));
-  return !!(options && options.parserConfirmed);
+  // Parser confirmation alone is not enough for links whose classifier
+  // purpose is unknown; shorteners and promotion redirects can parse as URLs too.
+  return !!(options && options.parserConfirmed && hasExplicitFileEvidence(url));
 }
 
 module.exports = { comparableUrl, getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink };
