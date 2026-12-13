@@ -132,8 +132,9 @@ function extractLinksFromMessages(messages, account) {
     for (const slot of messageSlots.values()) {
       slot.sort((a, b) => hostRank(a.host) - hostRank(b.host));
       for (const entry of slot) {
-        if (seenUrls.has(entry.url)) continue;
-        seenUrls.add(comparableUrl(entry.url));
+        const urlKey = comparableUrl(entry.url);
+        if (seenUrls.has(urlKey)) continue;
+        seenUrls.add(urlKey);
         extracted.push(entry);
       }
     }
@@ -157,12 +158,26 @@ async function backupCollection(ExtractedLink) {
 }
 
 async function applyImports(account1Links, account2Links, ExtractedLink, PipelineCache) {
-  if (!account1Links.length) throw new Error('Account 1 produced zero extracted links; refusing to refresh Account 1 records.');
-  if (!account2Links.length) throw new Error('Account 2 produced zero extracted links; refusing to merge an empty Account 2 export.');
+  const normalizeEntries = entries => {
+    const seen = new Set();
+    return (Array.isArray(entries) ? entries : []).filter(entry => {
+      if (!entry || !entry.url) return false;
+      entry.url = normalizeDownloadUrl(entry.url);
+      if (!entry.url || isBareDomainUrl(entry.url) || isJunkDownloadUrl(entry.url)) return false;
+      const key = comparableUrl(entry.url);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const cleanAccount1Links = normalizeEntries(account1Links);
+  const cleanAccount2Links = normalizeEntries(account2Links);
+  if (!cleanAccount1Links.length) throw new Error('Account 1 produced zero valid download links; refusing to refresh Account 1 records.');
+  if (!cleanAccount2Links.length) throw new Error('Account 2 produced zero valid download links; refusing to merge an empty Account 2 export.');
 
   const batch1 = 'termux_acc1_' + Date.now();
   let acc1Upserts = 0;
-  for (const group of chunk(account1Links, CHUNK_SIZE)) {
+  for (const group of chunk(cleanAccount1Links, CHUNK_SIZE)) {
     const ops = group.map(link => ({
       updateOne: {
         filter: { url: link.url },
@@ -184,14 +199,16 @@ async function applyImports(account1Links, account2Links, ExtractedLink, Pipelin
   const batch2 = 'termux_acc2_' + Date.now();
   let acc2Inserted = 0;
   let acc2Duplicates = 0;
-  for (const group of chunk(account2Links, CHUNK_SIZE)) {
-    const urls = group.map(link => link.url);
-    const existing = await ExtractedLink.find({ url: { $in: urls } }).select('url').lean();
-    const existingUrls = new Set(existing.map(doc => doc.url));
-    const seen = new Set();
+  // Load the URL column once and compare canonical identities, not provider aliases.
+  // This avoids repeated DB scans per chunk and prevents cross-account mirror aliases
+  // from being stored as duplicate extracted-link rows.
+  const existingUrlRows = await ExtractedLink.find({}, 'url').lean();
+  const existingCanonicalUrls = new Set(existingUrlRows.map(doc => comparableUrl(doc.url)));
+  for (const group of chunk(cleanAccount2Links, CHUNK_SIZE)) {
     const fresh = group.filter(link => {
-      if (existingUrls.has(link.url) || seen.has(link.url)) return false;
-      seen.add(link.url);
+      const key = comparableUrl(link.url);
+      if (!key || existingCanonicalUrls.has(key)) return false;
+      existingCanonicalUrls.add(key);
       return true;
     });
     acc2Duplicates += group.length - fresh.length;
