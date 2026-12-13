@@ -779,7 +779,7 @@
   function cmVariantLabel(lk) {
     const fn = lk.filename || lk.title || '';  // keep original case — use /i flag below
     const q  = lk.quality  || '';
-    if (/\bREMUX\b/i.test(fn))                    return 'REMUX';
+    if (/\bREMUX\b/i.test(fn) || /\bREMUX\b/i.test(q)) return 'REMUX';
     if (/\bIMAX\b/i.test(fn))                     return 'IMAX';
     if (/OPEN[\s-]?MATTE/i.test(fn))               return 'OPEN MATTE';
     if (/\b144\s*FPS\b/i.test(fn))                return '144FPS';
@@ -790,6 +790,13 @@
     if (/\bDV\b/.test(fn) && /\bHDR\b/i.test(fn)) return 'DOLBY VISION'; // "DV HDR" in filenames
     if (/\bHDR\b/i.test(fn) && !/\bSDR\b/i.test(fn)) return 'HDR';
     if (/\bSDR\b/i.test(fn))                      return 'SDR';
+    // Source tier must win over the resolution token: 1080p BluRay is BluRay,
+    // not generic 1080p. Keep 4K BluRay distinct from 4K WEB-DL.
+    const isBluRay = /\b(?:BLU[.\s_-]?RAY|BD[.\s_-]?(?:25|50|RIP)|BRRIP)\b/i.test(fn + ' ' + q);
+    if (isBluRay) {
+      if (/\b2160p\b|\b4K\b/i.test(fn) || /\b2160p\b|\b4K\b/i.test(q)) return '4K BLURAY';
+      return 'BLURAY';
+    }
     // Resolution/format tier — check fn first, fall back to quality field
     if (/\b2160p\b|\b4K\b/i.test(fn) || /\b2160p\b|\b4K\b/i.test(q)) return '4K';
     if (/\b1080p\b/i.test(fn) || /\b1080p\b/i.test(q)) return '1080p';
@@ -851,7 +858,7 @@
     }
 
     // Sort groups: REMUX > IMAX > OPEN MATTE > 144FPS > 60FPS > 4K > HDR10+ > HDR10 > DV > HDR > SDR > 1080p > 720p > 480p > rest
-    const ORDER = ['REMUX','IMAX','OPEN MATTE','144FPS','60FPS','4K','HDR10+','HDR10','DOLBY VISION','HDR','SDR','1080p','720p','480p','360p','WEB-DL','BLURAY','HD'];
+    const ORDER = ['REMUX','IMAX','OPEN MATTE','144FPS','60FPS','4K BLURAY','BLURAY','4K','HDR10+','HDR10','DOLBY VISION','HDR','SDR','1080p','720p','576p','540p','480p','360p','240p','WEB-DL','HD'];
     const sorted = [...groups.entries()].sort((a, b) => {
       const ai = ORDER.indexOf(a[0].split(' · ')[0]), bi = ORDER.indexOf(b[0].split(' · ')[0]);
       return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
