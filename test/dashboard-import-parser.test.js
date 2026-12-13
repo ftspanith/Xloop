@@ -145,7 +145,7 @@ test('manual import keeps valid Drive, DTFlix, GoFile and file URLs under generi
     ].join('\n'),
   }], '1');
 
-  assert.equal(result.links.length, 5);
+  assert.equal(result.links.length, 5, JSON.stringify(result.links.map(({ url, host }) => ({ url, host })), null, 2));
   assert.equal(
     Array.from(result.links, link => link.host).sort().join(','),
     ['DTFlix', 'Direct', 'Direct', 'Download', 'Download'].sort().join(',')
