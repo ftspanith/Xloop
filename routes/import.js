@@ -56,7 +56,7 @@ function hasDownloadUrl(downloads, url) {
 }
 
 function escapeTitleRegex(value) {
-  return String(value || '').replace(/[.*+?^$|(){}[\]\\]/g, '\\$&');
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 async function findExistingContent({ tmdbId, imdbId, title, year, type }) {
@@ -840,6 +840,15 @@ router.post('/manual-add', auth, async (req, res) => {
       codec:    link.codec    || detectCodec(fn)    || 'Other',
       hdr:      link.hdr      || detectHDR(fn)      || null,
       audio:    link.audio    || extractAudio(fn)   || null,
+      season: link.season ?? season ?? null,
+      episode: link.episode ?? episode ?? null,
+      isSeasonPack: !!(link.isSeasonPack ?? isSeasonPack),
+      seasonStart: link.seasonStart ?? seasonStart ?? null,
+      seasonEnd: link.seasonEnd ?? seasonEnd ?? null,
+      container: link.container || '',
+      bitDepth: link.bitDepth || null,
+      audioChannels: link.audioChannels || null,
+      source: link.source || '',
       links: [{ host: detectHost(link.url), url: normalizeGdflixUrl(link.url), isFast: /gdflix\.dev|hubcloud|gdlink/i.test(link.url) }],
     };
   });
@@ -868,7 +877,7 @@ router.post('/manual-add', auth, async (req, res) => {
     Object.assign(existing, {
       title: title || meta.title || existing.title,
       tmdbId: meta.tmdbId || existing.tmdbId,
-      type: meta.type || existing.type,
+      type: finalType,
       totalSeasons: meta.totalSeasons || existing.totalSeasons,
       description: meta.description || existing.description,
       poster: poster || meta.poster || existing.poster,
