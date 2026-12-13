@@ -250,12 +250,14 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
       if (!rawText.trim() || !parsed) { skipped++; continue; }
 
       const msgSlots = new Map();
+      const messageSeenUrls = new Set();
       for (const dl of parsed.downloads) {
         const lang = dl.language || parsed.language || '';
         if (!dl.size && !dl.filename && !lang && dl.season === null && !parsed.title) continue;
         for (const link of dl.links) {
           const url = normalizeDownloadUrl(link.url);
-          if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isBareDomainUrl(url) || isJunkUrl(url) || seenUrls.has(comparableUrl(url))) continue;
+          const urlKey = comparableUrl(url);
+          if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isBareDomainUrl(url) || isJunkUrl(url) || seenUrls.has(urlKey) || messageSeenUrls.has(urlKey)) continue;
           const urlType = classifyUrl(url);
           if (urlType === 'Ignore' || urlType === 'Paste') continue;
           const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
@@ -269,7 +271,8 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
             host: urlType, url, bypassedUrl: null,
             isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
             imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
-          if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(comparableUrl(url)); continue; }
+          messageSeenUrls.add(urlKey);
+          if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(urlKey); continue; }
           const sk = slotKey(entry);
           if (msgSlots.has(sk)) {
             // Allow ALL URLs for the same file slot — same file can have multiple GDFlix/HubCloud links.
@@ -513,16 +516,25 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
 
     if (await isAborted()) return await abortResponse();
 
-    // Tag and insert this chunk. Account labels help audit dual-account imports.
-    links.forEach(e => {
-      e.url = normalizeDownloadUrl(e.url);
-      e.uploadBatch = batchId;
-      if (sourceAccount) e.sourceAccount = sourceAccount;
-    });
+    // Normalize and validate every link before either merge or replace mode writes it.
+    const incomingUrls = new Set();
     for (let i = links.length - 1; i >= 0; i--) {
-      if (!links[i].url || isBareDomainUrl(links[i].url)) links.splice(i, 1);
+      const entry = links[i];
+      if (!entry || typeof entry !== 'object') {
+        links.splice(i, 1);
+        continue;
+      }
+      entry.url = normalizeDownloadUrl(entry.url);
+      const urlKey = comparableUrl(entry.url);
+      if (!entry.url || isBareDomainUrl(entry.url) || isJunkDownloadUrl(entry.url) || incomingUrls.has(urlKey)) {
+        links.splice(i, 1);
+        continue;
+      }
+      incomingUrls.add(urlKey);
+      entry.uploadBatch = batchId;
+      if (sourceAccount) entry.sourceAccount = sourceAccount;
     }
-    if (!links.length) return res.status(422).json({ message: 'No full download URLs remain after validation. Existing links were left untouched.' });
+    if (!links.length) return res.status(422).json({ message: 'No valid full download URLs remain after validation. Existing links were left untouched.' });
 
     const CHUNK = 500;
     // Load the existing URL set once; repeated full-collection scans per chunk
