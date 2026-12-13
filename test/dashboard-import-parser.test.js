@@ -130,3 +130,24 @@ test('legacy export skips a release header and derives the series title from the
   assert.equal(result.links[0].episode, 1);
   assert.equal(result.links[0].filename.startsWith('Dune.Prophecy.S01E01'), true);
 });
+
+test('manual import keeps valid Drive, DTFlix, GoFile and file URLs under generic asset paths', () => {
+  const result = parseImportMessages([{
+    id: 45,
+    text: [
+      'Example Film 2024 1080p WEB-DL',
+      'Example.Film.2024.1080p.WEB-DL.mkv',
+      'https://drive.google.com/file/d/drive-id/view',
+      'https://dtflix.ink/file/dtflix-id',
+      'https://gofile.io/d/gofile-id',
+      'https://cdn.example/uploads/Example.Film.2024.1080p.WEB-DL.mkv?token=abc',
+      'https://cdn.example/assets/Example.Film.2024.1080p.WEB-DL.mp4',
+    ].join('\\n'),
+  }], '1');
+
+  assert.equal(result.links.length, 5);
+  assert.deepEqual(
+    result.links.map(link => link.host).sort(),
+    ['DTFlix', 'Direct', 'Direct', 'Download', 'Download'].sort()
+  );
+});
