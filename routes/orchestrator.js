@@ -464,17 +464,26 @@ router.post('/import-batch', auth, async (req, res) => {
 
         // Match exact title + year + compatible content type; never let a
         // same-title movie collide with a series or a different remake.
-        const escapedTitle = cleanTitle.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\        // Check duplicate
         const escapedTitle = cleanTitle.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-        let existing = rep.year
-          ? await Movie.findOne({ title: { $regex: '^' + escapedTitle + '$', $options: 'i' }, year: Number(rep.year) })
-          : await Movie.findOne({ title: { $regex: '^' + escapedTitle + '$', $options: 'i' } });');
         const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
         let existing = rep.tmdbIdHint
           ? await Movie.findOne({ tmdbId: String(rep.tmdbIdHint), type: typeFilter })
           : null;
         if (!existing) {
-          const identityFilter = { title: { $regex: '^' + escapedTitle + '
+          const identityFilter = {
+            title: { $regex: '^' + escapedTitle + '$', $options: 'i' },
+            type: typeFilter,
+          };
+          const identityYear = rep.year != null && Number.isFinite(Number(rep.year)) ? Number(rep.year) : null;
+          if (identityYear != null) identityFilter.year = identityYear;
+          const candidates = await Movie.find(identityFilter).limit(3);
+          existing = selectExistingMovie(candidates, {
+            type: isSer ? 'series' : 'movie',
+            year: identityYear,
+            tmdbId: rep.tmdbIdHint,
+            imdbId: rep.imdbId,
+          });
+        }
 
         // Full TMDB + OMDB enrichment
         let meta = {};
