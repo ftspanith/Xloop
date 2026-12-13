@@ -27,6 +27,29 @@ test('mixed messages remain importable while their promotional links are exclude
   assert.equal(isImportableLink('https://unannotated.example/x', purposes), false);
 });
 
+test('promotion classification does not skip canonical metadata, hidden buttons or text URLs', () => {
+  assert.equal(shouldSkipMessageForImport({
+    classification: { is_download: false, is_promotion: true },
+    content_metadata: { downloads: [{ links: [{ url: 'https://gdflix.dev/file/ABC' }] }] },
+  }), false);
+  assert.equal(shouldSkipMessageForImport({
+    classification: { is_download: false, is_promotion: true },
+    reply_markup: { inline_keyboard: [[{ url: 'https://hubcloud.one/file/XYZ' }]] },
+  }), false);
+  assert.equal(shouldSkipMessageForImport({
+    classification: { is_download: false, is_promotion: true },
+    text: 'Movie post https://files.example/download/movie?id=ABC',
+  }), false);
+});
+
+test('promotion-only Telegram/social posts without file media remain skippable', () => {
+  assert.equal(shouldSkipMessageForImport({
+    classification: { is_download: false, is_promotion: true },
+    text: 'Join https://t.me/example',
+    links: [{ url: 'https://t.me/example', purpose: 'promotion' }],
+  }), true);
+});
+
 test('legacy exports without classification remain eligible for parser validation', () => {
   assert.equal(shouldSkipMessageForImport({ text: 'legacy post' }), false);
   assert.equal(isImportableLink('https://files.example/x', new Map()), true);
