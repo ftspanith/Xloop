@@ -269,7 +269,7 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
             host: urlType, url, bypassedUrl: null,
             isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
             imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
-          if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(url); continue; }
+          if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(comparableUrl(url)); continue; }
           const sk = slotKey(entry);
           if (msgSlots.has(sk)) {
             // Allow ALL URLs for the same file slot — same file can have multiple GDFlix/HubCloud links.
@@ -280,7 +280,7 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
       }
       for (const sl of msgSlots.values()) {
         sl.sort((a,b)=>hostRank(a.host)-hostRank(b.host));
-        for (const e of sl) { seenUrls.add(e.url); extracted.push(e); }
+        for (const e of sl) { seenUrls.add(comparableUrl(e.url)); extracted.push(e); }
       }
     }
 
