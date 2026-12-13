@@ -25,3 +25,10 @@ test('URL identity does not collapse distinct paths or query tokens', () => {
   assert.notEqual(comparableUrl('https://files.example/download/A?token=one'), comparableUrl('https://files.example/download/B?token=one'));
   assert.notEqual(comparableUrl('https://files.example/download/A?token=one'), comparableUrl('https://files.example/download/A?token=two'));
 });
+
+
+test('rejects host-only root URLs instead of storing a base domain as a file link', () => {
+  const { isBareDomainUrl } = require('../utils/link-normalization');
+  assert.equal(isBareDomainUrl('https://gdflix.dev/'), true);
+  assert.equal(isBareDomainUrl('https://gdflix.dev/file/AbC?token=x'), false);
+});
