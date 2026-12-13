@@ -85,7 +85,7 @@ function extractFileSize(pageContent) {
   for (const pattern of patterns) {
     const match = source.match(pattern);
     if (match) {
-      const normalized = normalizeSizeToken(match[1].replace(/,/g, ''));
+      const normalized = normalizeSizeToken(match[1]);
       if (normalized) return normalized;
     }
   }
@@ -190,7 +190,7 @@ async async function readFileSizeFromLink(url) {
   }
 }
 
-function resolveMissingSizes(values, options) {
+async function resolveMissingSizes(values, options) {
   const settings = options || {};
   const limit = Math.max(0, Math.min(20, Number(settings.limit) || 20));
   const concurrency = Math.max(1, Math.min(5, Number(settings.concurrency) || 5));
