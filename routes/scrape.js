@@ -13,7 +13,7 @@ const auth     = require('../middleware/auth');
 const { analyzeVariantSet } = require('../utils/variant-intelligence');
 const { getUploadGeneration, abortUploads, isUploadGenerationCurrent } = require('../utils/upload-control');
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('../utils/message-filter');
-const { normalizeDownloadUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
 const { resolveTelegramImportData } = require('../utils/telegram-import');
 // Expose the shared abort action to routes/orchestrator.js.
 router.abortUploads = abortUploads;
@@ -255,7 +255,7 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
         if (!dl.size && !dl.filename && !lang && dl.season === null && !parsed.title) continue;
         for (const link of dl.links) {
           const url = normalizeDownloadUrl(link.url);
-          if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isJunkUrl(url) || seenUrls.has(url)) continue;
+          if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isBareDomainUrl(url) || isJunkUrl(url) || seenUrls.has(comparableUrl(url))) continue;
           const urlType = classifyUrl(url);
           if (urlType === 'Ignore' || urlType === 'Paste') continue;
           const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
@@ -317,10 +317,10 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     if (mergeMode) {
       // Get all URLs already stored so we can skip exact duplicates
       const existingUrls = new Set(
-        (await ExtractedLink.find({}, 'url').lean()).map(d => d.url)
+        (await ExtractedLink.find({}, 'url').lean()).map(d => comparableUrl(d.url))
       );
       const before = linksToSave.length;
-      linksToSave = linksToSave.filter(e => !existingUrls.has(e.url));
+      linksToSave = linksToSave.filter(e => !existingUrls.has(comparableUrl(e.url)));
       const skippedDupes = before - linksToSave.length;
       if (skippedDupes > 0) console.log(`[merge] Skipped ${skippedDupes} exact-duplicate URLs from previous account`);
     }
@@ -515,6 +515,7 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
 
     // Tag and insert this chunk. Account labels help audit dual-account imports.
     links.forEach(e => {
+      e.url = normalizeDownloadUrl(e.url);
       e.uploadBatch = batchId;
       if (sourceAccount) e.sourceAccount = sourceAccount;
     });
@@ -526,12 +527,11 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
       const slice = links.slice(i, i + CHUNK);
       if (mergeMode) {
         // Merge mode: skip URLs that already exist in the database.
-        const incomingUrls = [...new Set(slice.map(l => l.url).filter(Boolean))];
-        const existing = await ExtractedLink.find({ url: { $in: incomingUrls } }).select('url').lean();
+        const existing = await ExtractedLink.find({}, 'url').lean();
 
         if (await isAborted()) return await abortResponse();
 
-        const existingUrls = new Set(existing.map(e => e.url));
+        const existingUrls = new Set(existing.map(e => comparableUrl(e.url)));
         const seenIncoming = new Set();
         const uniqueLinks = slice.filter(l => {
           if (!l.url || existingUrls.has(l.url) || seenIncoming.has(l.url)) return false;
@@ -906,7 +906,7 @@ router.get('/json-search-links', auth, async (req, res) => {
         for (const lk of (dl.links || [])) {
           const url = (lk.url || '').trim();
           if (!url || seenUrls.has(url) || SHORTENER_RE.test(url)) continue;
-          seenUrls.add(url);
+          seenUrls.add(comparableUrl(url));
           links.push({
             title:       parsed.title,
             year:        parsed.year   || null,
