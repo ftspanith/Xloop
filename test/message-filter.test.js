@@ -54,6 +54,15 @@ test('parser-confirmed review links require a file-like URL', () => {
   assert.equal(isImportableLink('https://unknown.example/article', purposes, { parserConfirmed: true }), false);
 });
 
+test('unknown-purpose parser-confirmed links still need file evidence', () => {
+  const purposes = getLinkPurposeMap({ links: [
+    { url: 'https://bit.ly/possibly-download', purpose: 'unknown' },
+    { url: 'https://files.example/uploads/movie?id=ABC', purpose: 'unknown' },
+  ] });
+  assert.equal(isImportableLink('https://bit.ly/possibly-download', purposes, { parserConfirmed: true }), false);
+  assert.equal(isImportableLink('https://files.example/uploads/movie?id=ABC', purposes, { parserConfirmed: true }), true);
+});
+
 test('review-only messages reach the parser instead of being discarded before parsing', () => {
   assert.equal(shouldSkipMessageForImport({
     classification: { is_download: false, is_promotion: false, needs_review: true },
