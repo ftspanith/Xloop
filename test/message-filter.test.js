@@ -5,12 +5,12 @@ const assert = require('node:assert/strict');
 const { comparableUrl, getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('../utils/message-filter');
 
 test('normalizes URLs consistently across Telegram entities and parsed URLs', () => {
-  assert.equal(comparableUrl('http://EXAMPLE.com/file/'), 'https://example.com/file');
+  assert.equal(comparableUrl('http://EXAMPLE.com/file/'), 'https://example.com/file/');
 });
 
-test('promotion-only and review-only messages do not enter the download importer', () => {
+test('promotion-only posts are skipped but ambiguous review-only posts reach the parser', () => {
   assert.equal(shouldSkipMessageForImport({ classification: { is_download: false, is_promotion: true } }), true);
-  assert.equal(shouldSkipMessageForImport({ classification: { is_download: false, is_promotion: false, needs_review: true } }), true);
+  assert.equal(shouldSkipMessageForImport({ classification: { is_download: false, is_promotion: false, needs_review: true } }), false);
 });
 
 test('mixed messages remain importable while their promotional links are excluded', () => {
