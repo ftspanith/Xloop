@@ -145,13 +145,14 @@ test('manual import keeps valid Drive, DTFlix, GoFile and file URLs under generi
       'https://gofile.io/d/gofile-id',
       'https://cdn.example/uploads/Example.Film.2024.1080p.WEB-DL.mkv?token=abc',
       'https://cdn.example/assets/Example.Film.2024.1080p.WEB-DL.mp4',
+      'https://xloop-download.workers.dev/api/download?id=opaque-token',
     ].join('\n'),
   }], '1');
 
-  assert.equal(result.links.length, 5, JSON.stringify(result.links.map(({ url, host }) => ({ url, host })), null, 2));
+  assert.equal(result.links.length, 6, JSON.stringify(result.links.map(({ url, host }) => ({ url, host })), null, 2));
   assert.equal(
     Array.from(result.links, link => link.host).sort().join(','),
-    ['DTFlix', 'Direct', 'Direct', 'Direct', 'Direct'].sort().join(',')
+    ['DTFlix', 'Direct', 'Direct', 'Direct', 'Direct', 'Download'].sort().join(',')
   );
 });
 
