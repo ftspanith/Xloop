@@ -143,6 +143,7 @@ const IGNORE_RE = [
 function classifyUrl(url) {
   if (!url) return 'Ignore';
   if (IGNORE_RE.some(r=>r.test(url)))    return 'Ignore';
+  if (/gofile\\.io/i.test(url)) return 'Download';
   if (/mediainfo|media\.info|mfinfo/i.test(url)) return 'Ignore';
   if (PASTE_RE.some(r=>r.test(url)))     return 'Paste';
   if (SHORTLINK_RE.some(r=>r.test(url))) return 'Shortlink';
