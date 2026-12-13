@@ -4,6 +4,11 @@ on:
   push:
     paths:
       - 'utils/parser.js'
+      - 'utils/link-normalization.js'
+      - 'utils/telegram-import.js'
+      - 'test/link-normalization.test.js'
+      - 'test/telegram-import.test.js'
+      - 'routes/import.js'
       - 'utils/import-matching.js'
       - 'test/import-matching.test.js'
       - 'test/season-pack-parser.test.js'
@@ -75,6 +80,10 @@ jobs:
       - run: node --check scrape_api.js
       - run: node --check routes/search.js
       - run: node --check utils/parser.js
+      - run: node --check routes/import.js
+      - run: node --check routes/orchestrator.js
+      - run: node --check utils/link-normalization.js
+      - run: node --check utils/telegram-import.js
       - run: node --check utils/telegram-intelligence.js
       - run: node --check import-telegram-json-to-mongodb.js
       - run: node --check pipeline_full.js
