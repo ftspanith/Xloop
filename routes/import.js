@@ -548,7 +548,7 @@ router.post('/bulk', auth, async (req, res) => {
     });
     if (!existing && finalTitle !== title) {
       existing = await findExistingContent({
-        tmdbId, imdbId: meta.imdbId, title, year: year || meta.year, type: finalType,
+        tmdbId, imdbId: imdbId || meta.imdbId, title, year: year || meta.year, type: finalType,
       });
     }
 
@@ -881,6 +881,7 @@ router.post('/manual-add', auth, async (req, res) => {
       title: title || meta.title || existing.title,
       tmdbId: tmdbId || existing.tmdbId,
       type: finalType,
+      imdbId: imdbId || existing.imdbId,
       totalSeasons: meta.totalSeasons || existing.totalSeasons,
       description: meta.description || existing.description,
       poster: poster || meta.poster || existing.poster,
@@ -930,8 +931,40 @@ router.post('/manual-add', auth, async (req, res) => {
 // ── PATCH /api/import/update-movie/:id ──────────────────────
 router.patch('/update-movie/:id', auth, async (req, res) => {
   try {
-    const movie = await Movie.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
+    const update = { ...(req.body || {}) };
+    if (Object.prototype.hasOwnProperty.call(update, 'title')) {
+      update.title = String(update.title || '').trim();
+      if (!update.title) return res.status(400).json({ message: 'Title cannot be empty.' });
+    }
+    if (Object.prototype.hasOwnProperty.call(update, 'type')) {
+      update.type = String(update.type || '').toLowerCase();
+      if (!['movie', 'series', 'anime'].includes(update.type)) {
+        return res.status(400).json({ message: 'Content type must be movie, series or anime.' });
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(update, 'downloads')) {
+      if (!Array.isArray(update.downloads)) {
+        return res.status(400).json({ message: 'Downloads must be an array.' });
+      }
+      update.downloads = update.downloads.map(download => ({
+        ...download,
+        links: (Array.isArray(download.links) ? download.links : [])
+          .map(link => {
+            const url = normalizeDownloadUrl(link && link.url);
+            if (!url || isBareDomainUrl(url) || isJunkDownloadUrl(url)) return null;
+            return { ...link, url, host: detectHost(url) };
+          })
+          .filter(Boolean),
+      })).filter(download => download.links.length);
+    }
+    const movie = await Movie.findById(req.params.id);
     if (!movie) return res.status(404).json({ message: 'Movie not found' });
+    Object.assign(movie, update);
+    if (Object.prototype.hasOwnProperty.call(update, 'downloads')) {
+      const { recomputeAggregates } = require('../pipeline_full');
+      recomputeAggregates(movie);
+    }
+    await movie.save();
     res.json({ message: 'Updated', movie });
   } catch (e) { res.status(500).json({ message: e.message }); }
 });
