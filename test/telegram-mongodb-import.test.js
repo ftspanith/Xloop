@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readExport, extractLinksFromMessages, isJunkUrl } = require('../import-telegram-json-to-mongodb');
+const { readExport, extractLinksFromMessages, isJunkUrl, applyImports } = require('../import-telegram-json-to-mongodb');
 
 test('Telegram JSON validator accepts full account exports and checks message identity', () => {
   const fs = require('fs');
@@ -150,4 +150,80 @@ test('mixed messages import only download-purpose links and leave review links o
   const result = extractLinksFromMessages(messages, '1');
   assert.equal(result.links.length, 1);
   assert.equal(result.links[0].url, 'https://gdflix.dev/file/example-good');
+});
+
+test('JSON import canonicalizes URL identities for both accounts before merge writes', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const source = fs.readFileSync(path.join(__dirname, '../import-telegram-json-to-mongodb.js'), 'utf8');
+  assert.match(source, /const urlKey = comparableUrl\(entry\.url\)/);
+  assert.match(source, /const cleanAccount1Links = normalizeEntries\(account1Links\)/);
+  assert.match(source, /const cleanAccount2Links = normalizeEntries\(account2Links\)/);
+  assert.match(source, /const existingCanonicalUrls = new Set\(existingUrlRows\.map\(doc => comparableUrl\(doc\.url\)\)\)/);
+  assert.match(source, /existingCanonicalUrls\.add\(key\)/);
+  assert.match(source, /isBareDomainUrl\(entry\.url\) \|\| isJunkDownloadUrl\(entry\.url\)/);
+});
+
+test('applyImports merges provider aliases across accounts into one canonical ExtractedLink row', async () => {
+  const records = [];
+  const ExtractedLink = {
+    bulkWrite: async operations => {
+      let upsertedCount = 0, modifiedCount = 0;
+      for (const operation of operations) {
+        const update = operation.updateOne;
+        const existing = records.find(row => row.url === update.filter.url);
+        if (existing) {
+          Object.assign(existing, update.update.$set);
+          modifiedCount++;
+        } else {
+          records.push({ ...update.update.$set });
+          upsertedCount++;
+        }
+      }
+      return { upsertedCount, modifiedCount };
+    },
+    deleteMany: async filter => {
+      const before = records.length;
+      const staleBatch = filter.uploadBatch.$ne;
+      for (let i = records.length - 1; i >= 0; i--) {
+        if (records[i].sourceAccount === filter.sourceAccount && records[i].uploadBatch !== staleBatch) records.splice(i, 1);
+      }
+      return { deletedCount: before - records.length };
+    },
+    find: () => ({ lean: async () => records.map(row => ({ url: row.url })) }),
+    insertMany: async rows => { records.push(...rows.map(row => ({ ...row }))); return rows; },
+    countDocuments: async () => records.length,
+  };
+  const PipelineCache = { findOneAndUpdate: async () => ({}) };
+  const result = await applyImports(
+    [{ url: 'https://gdflix.to/file/CaseID?token=KeepMe', title: 'Example', sourceAccount: '1' }],
+    [{ url: 'https://gdflix.dev/file/CaseID?token=KeepMe', title: 'Example', sourceAccount: '2' }],
+    ExtractedLink,
+    PipelineCache
+  );
+  assert.equal(result.account1Upserts, 1);
+  assert.equal(result.account2Inserted, 0);
+  assert.equal(result.account2DuplicatesSkipped, 1);
+  assert.equal(result.databaseTotal, 1);
+  assert.equal(records[0].url, 'https://gdflix.dev/file/CaseID?token=KeepMe');
+});
+
+test('applyImports rejects invalid-only account exports before replacing prior account rows', async () => {
+  let bulkWrites = 0, deletes = 0;
+  const ExtractedLink = {
+    bulkWrite: async () => { bulkWrites++; return { upsertedCount: 0, modifiedCount: 0 }; },
+    deleteMany: async () => { deletes++; return { deletedCount: 0 }; },
+  };
+  const PipelineCache = { findOneAndUpdate: async () => ({}) };
+  await assert.rejects(
+    applyImports(
+      [{ url: 'https://example.com/poster.jpg' }],
+      [{ url: 'https://example.com/master.m3u8' }],
+      ExtractedLink,
+      PipelineCache
+    ),
+    /Account 1 produced zero valid download links/
+  );
+  assert.equal(bulkWrites, 0);
+  assert.equal(deletes, 0);
 });

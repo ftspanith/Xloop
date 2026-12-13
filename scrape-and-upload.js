@@ -39,6 +39,8 @@
 require('dotenv').config();
 const { spawn }   = require('child_process');
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
+const { resolveTelegramImportData } = require('./utils/telegram-import');
 const fs          = require('fs');
 const path        = require('path');
 const https       = require('https');
@@ -232,12 +234,7 @@ async function uploadExport(token, mergeMode = false) {
 
   const HOST_PRIORITY = ['GDFlix','HubCloud','FilePress','DTFlix','TMBCloud','Direct','Download'];
   const hostRank = h => { const i = HOST_PRIORITY.indexOf(h); return i === -1 ? 99 : i; };
-  const CDN_RE = [/\.(m3u8|ts|m4s)(\?|$)/i, /\/(image|img|thumbnail|poster|banner|cover)\//i,
-    /\/(uploads?|wp-content|static|assets?)\//i, /cdn\.(hotstar|zee5|sonyliv)/i,
-    /vod\d*\./i, /img\d*\./i, /thumbs?\./i, /akamaized\.net/i, /cloudfront\.net/i];
-  const isJunkUrl = u => { if (!u) return true;
-    if (/workers\.dev/i.test(u)) return !/\.(mkv|mp4|avi|zip|rar)([?#]|$)/i.test(u);
-    return CDN_RE.some(r => r.test(u)); };
+  const isJunkUrl = isJunkDownloadUrl;
 
   // Dedup messages by channel:msgId
   const msgMap = new Map();
@@ -252,28 +249,16 @@ async function uploadExport(token, mergeMode = false) {
   for (const msg of dedupedMsgs) {
     if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
     const linkPurposes = getLinkPurposeMap(msg);
-    let rawText = '';
-    if (typeof msg.text === 'string') rawText = msg.text;
-    else if (Array.isArray(msg.text)) rawText = msg.text.map(p => {
-      if (typeof p === 'string') return p;
-      if (p.type === 'text_link' && p.href) return `${p.text}\n${p.href}\n`;
-      return p.text || '';
-    }).join('');
-    if (msg.reply_markup?.inline_keyboard) {
-      for (const row of msg.reply_markup.inline_keyboard)
-        for (const btn of (row||[])) if (btn.url) rawText += `\n${btn.url}`;
-    }
-    if (!rawText.trim()) { skipped++; continue; }
-    let parsed;
-    try { parsed = parseMessageBlock(rawText, msg.id); } catch { skipped++; continue; }
-    if (!parsed || !parsed.downloads?.length || !parsed.title || isJunkTitle(parsed.title)) { skipped++; continue; }
+    const { rawText, parsed, parserConfirmedUrls } = resolveTelegramImportData(msg, parseMessageBlock);
+    if (!rawText.trim() || !parsed) { skipped++; continue; }
 
     const msgSlots = new Map();
     for (const dl of parsed.downloads) {
       const lang = dl.language || parsed.language || '';
       for (const link of dl.links) {
-        const url = link.url.replace(/^http:\/\//i,'https://').replace(/\/$/,'');
-        if (!isImportableLink(url, linkPurposes) || isJunkUrl(url) || seenUrls.has(url)) continue;
+        const url = normalizeDownloadUrl(link.url);
+        const urlKey = comparableUrl(url);
+        if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isBareDomainUrl(url) || isJunkUrl(url) || seenUrls.has(urlKey)) continue;
         const urlType = typeof classifyUrl === 'function' ? classifyUrl(url) : (/gdflix|hubcloud|gdlink|fpgo/i.test(url) ? 'GDFlix' : 'Direct');
         if (urlType === 'Ignore' || urlType === 'Paste') continue;
         const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
@@ -288,14 +273,14 @@ async function uploadExport(token, mergeMode = false) {
           isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
           imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
         const sk = `${dl.quality||''}|${(dl.size||'').replace(/\s/g,'')}|${(dl.filename||'').slice(0,80)}|${lang}|${dl.isSeasonPack || parsed.isSeasonPack ? 'pack' : 'episode'}|${dl.seasonStart ?? parsed.seasonStart ?? ''}|${dl.seasonEnd ?? parsed.seasonEnd ?? ''}`;
-        if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(url); continue; }
+        if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(urlKey); continue; }
         if (msgSlots.has(sk)) msgSlots.get(sk).push(entry);
         else msgSlots.set(sk, [entry]);
       }
     }
     for (const sl of msgSlots.values()) {
       sl.sort((a,b)=>hostRank(a.host)-hostRank(b.host));
-      for (const e of sl) { seenUrls.add(e.url); extracted.push(e); }
+      for (const e of sl) { const urlKey = comparableUrl(e.url); if (seenUrls.has(urlKey)) continue; seenUrls.add(urlKey); extracted.push(e); }
     }
   }
   const allLinks = [...extracted, ...shortlinks];

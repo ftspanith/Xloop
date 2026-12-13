@@ -29,3 +29,11 @@ test('Collection Master removes entries by index so same-title editions remain i
   assert.match(html, /function cmRemoveItem\(index\)/);
   assert.match(html, /cmRemoveItem\(' \+ i \+ '\)/);
 });
+
+test('Collection Master labels BluRay source above 1080p resolution', () => {
+  assert.ok(html.includes("const isBluRay = /"));
+  assert.ok(html.includes("return '4K BLURAY'"));
+  assert.ok(html.includes("return 'BLURAY'"));
+  assert.ok(html.includes("'4K BLURAY','BLURAY','4K'"));
+  assert.ok(html.includes("test(q)) return 'REMUX';"));
+});

@@ -13,6 +13,9 @@ const auth     = require('../middleware/auth');
 const { analyzeVariantSet } = require('../utils/variant-intelligence');
 const { getUploadGeneration, abortUploads, isUploadGenerationCurrent } = require('../utils/upload-control');
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('../utils/message-filter');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
+const { resolveTelegramImportData } = require('../utils/telegram-import');
+const { resolveMissingSizes } = require('../utils/link-size-scraper');
 // Expose the shared abort action to routes/orchestrator.js.
 router.abortUploads = abortUploads;
 
@@ -20,6 +23,28 @@ const ROOT          = path.join(__dirname, '..');
 const SCRAPE_SCRIPT = path.join(ROOT, 'scrape_api.js');
 const os = require('os');
 const EXPORT_FILE   = process.env.VERCEL ? path.join(os.tmpdir(), 'telegram_export.json') : path.join(ROOT, 'telegram_export.json');
+
+/**
+ * Resolve sizes only for a small, bounded set of recognized file-host pages.
+ * The helper rejects non-provider hosts and private/reserved IP destinations.
+ * Links that cannot be inspected are still retained by the importer.
+ */
+router.post('/resolve-missing-sizes', auth, async (req, res) => {
+  try {
+    const links = req.body && req.body.links;
+    if (!Array.isArray(links)) {
+      return res.status(400).json({ error: 'links must be an array', results: [] });
+    }
+    if (links.length > 100) {
+      return res.status(413).json({ error: 'A maximum of 100 links can be checked per request.', results: [] });
+    }
+    const result = await resolveMissingSizes(links, { limit: 20, concurrency: 5 });
+    return res.json({ ok: true, ...result });
+  } catch (error) {
+    return res.status(500).json({ error: 'Could not inspect missing file sizes.', results: [] });
+  }
+});
+
 
 // ── Sync status helpers — stored in MongoDB so they persist on Vercel ────────
 const SYNC_CACHE_KEY = '_scrape_sync_status';
@@ -228,13 +253,8 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     // MAX_HOSTS removed — store ALL URLs per file, not just 3 per host type.
     // The collection master needs every available cloud link for a given movie.
     const hostRank = h => { const i = HOST_PRIORITY.indexOf(h); return i === -1 ? 99 : i; };
-    const CDN_RE = [/\.(m3u8|ts|m4s)(\?|$)/i, /\/(image|img|thumbnail|poster|banner|cover)\//i,
-      /\/(uploads?|wp-content|static|assets?)\//i, /cdn\.(hotstar|zee5|sonyliv)/i,
-      /vod\d*\./i, /img\d*\./i, /thumbs?\./i, /akamaized\.net/i, /cloudfront\.net/i];
-    const isJunkUrl = u => { if (!u) return true;
-      if (/workers\.dev/i.test(u)) return !/\.(mkv|mp4|avi|zip|rar)([?#]|$)/i.test(u);
-      return CDN_RE.some(r => r.test(u)); };
-    const slotKey = e => {
+    const isJunkUrl = isJunkDownloadUrl;
+        const slotKey = e => {
       const sz = (e.size||'').replace(/\s/g,'').toLowerCase();
       const fn = (e.filename||'').toLowerCase().trim().slice(0,80);
       let d = '';
@@ -249,28 +269,18 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     for (const msg of messages) {
       if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
       const linkPurposes = getLinkPurposeMap(msg);
-      let rawText = '';
-      if (typeof msg.text === 'string') rawText = msg.text;
-      else if (Array.isArray(msg.text)) rawText = msg.text.map(p => {
-        if (typeof p === 'string') return p;
-        if (p.type === 'text_link' && p.href) return `${p.text}\n${p.href}\n`;
-        return p.text || '';
-      }).join('');
-      if (msg.reply_markup?.inline_keyboard) {
-        for (const row of msg.reply_markup.inline_keyboard)
-          for (const btn of (row||[])) if (btn.url) rawText += `\n${btn.url}`;
-      }
-      if (!rawText.trim()) { skipped++; continue; }
-      const parsed = parseMessageBlock(rawText, msg.id);
-      if (!parsed || !parsed.downloads?.length || !parsed.title || isJunkTitle(parsed.title)) { skipped++; continue; }
+      const { rawText, parsed, parserConfirmedUrls } = resolveTelegramImportData(msg, parseMessageBlock);
+      if (!rawText.trim() || !parsed) { skipped++; continue; }
 
       const msgSlots = new Map();
+      const messageSeenUrls = new Set();
       for (const dl of parsed.downloads) {
         const lang = dl.language || parsed.language || '';
         if (!dl.size && !dl.filename && !lang && dl.season === null && !parsed.title) continue;
         for (const link of dl.links) {
-          const url = link.url.replace(/^http:\/\//i,'https://').replace(/\/$/,'');
-          if (!isImportableLink(url, linkPurposes) || isJunkUrl(url) || seenUrls.has(url)) continue;
+          const url = normalizeDownloadUrl(link.url);
+          const urlKey = comparableUrl(url);
+          if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isBareDomainUrl(url) || isJunkUrl(url) || seenUrls.has(urlKey) || messageSeenUrls.has(urlKey)) continue;
           const urlType = classifyUrl(url);
           if (urlType === 'Ignore' || urlType === 'Paste') continue;
           const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
@@ -284,7 +294,8 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
             host: urlType, url, bypassedUrl: null,
             isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
             imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
-          if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(url); continue; }
+          messageSeenUrls.add(urlKey);
+          if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(urlKey); continue; }
           const sk = slotKey(entry);
           if (msgSlots.has(sk)) {
             // Allow ALL URLs for the same file slot — same file can have multiple GDFlix/HubCloud links.
@@ -295,7 +306,7 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
       }
       for (const sl of msgSlots.values()) {
         sl.sort((a,b)=>hostRank(a.host)-hostRank(b.host));
-        for (const e of sl) { seenUrls.add(e.url); extracted.push(e); }
+        for (const e of sl) { seenUrls.add(comparableUrl(e.url)); extracted.push(e); }
       }
     }
 
@@ -305,6 +316,23 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     // ── Save to ExtractedLink collection (one doc per link — no 16MB limit) ──
     // Each upload gets a batch ID so we can atomically replace the previous batch.
     const ExtractedLink = require('../models/ExtractedLink');
+
+    // Safety: never let an empty/fully-filtered export erase the current collection.
+    // In replace mode the old implementation reached deleteMany() even when parsing
+    // produced zero links, wiping every previously imported batch.
+    if (allLinks.length === 0) {
+      const existingCount = await ExtractedLink.countDocuments({}).catch(() => 0);
+      return res.status(422).json({
+        message: 'No importable download links were found. Existing stored links were left untouched.',
+        count: 0,
+        totalCount: existingCount,
+        messages: messages.length,
+        rawMessages: rawCount,
+        skipped,
+        mergeMode: req.query.merge === 'true',
+      });
+    }
+
     const mergeMode = req.query.merge === 'true'; // ?merge=true = add to existing (multi-account)
     const batchId = `batch_${Date.now()}`;
 
@@ -315,10 +343,10 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     if (mergeMode) {
       // Get all URLs already stored so we can skip exact duplicates
       const existingUrls = new Set(
-        (await ExtractedLink.find({}, 'url').lean()).map(d => d.url)
+        (await ExtractedLink.find({}, 'url').lean()).map(d => comparableUrl(d.url))
       );
       const before = linksToSave.length;
-      linksToSave = linksToSave.filter(e => !existingUrls.has(e.url));
+      linksToSave = linksToSave.filter(e => !existingUrls.has(comparableUrl(e.url)));
       const skippedDupes = before - linksToSave.length;
       if (skippedDupes > 0) console.log(`[merge] Skipped ${skippedDupes} exact-duplicate URLs from previous account`);
     }
@@ -511,33 +539,46 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
 
     if (await isAborted()) return await abortResponse();
 
-    // Tag and insert this chunk. Account labels help audit dual-account imports.
-    links.forEach(e => {
-      e.uploadBatch = batchId;
-      if (sourceAccount) e.sourceAccount = sourceAccount;
-    });
+    // Normalize and validate every link before either merge or replace mode writes it.
+    const incomingUrls = new Set();
+    const validLinks = [];
+    for (const entry of links) {
+      if (!entry || typeof entry !== 'object') continue;
+      entry.url = normalizeDownloadUrl(entry.url);
+      const urlKey = comparableUrl(entry.url);
+      if (!entry.url || isBareDomainUrl(entry.url) || isJunkDownloadUrl(entry.url) || incomingUrls.has(urlKey)) continue;
+      incomingUrls.add(urlKey);
+      entry.uploadBatch = batchId;
+      if (sourceAccount) entry.sourceAccount = sourceAccount;
+      validLinks.push(entry);
+    }
+    links.splice(0, links.length, ...validLinks);
+    if (!links.length) return res.status(422).json({ message: 'No valid full download URLs remain after validation. Existing links were left untouched.' });
 
     const CHUNK = 500;
+    // Load the existing URL set once; repeated full-collection scans per chunk
+    // become quadratic for large exports.
+    const existingUrls = mergeMode
+      ? new Set((await ExtractedLink.find({}, 'url').lean()).map(e => comparableUrl(e.url)))
+      : new Set();
+
     for (let i = 0; i < links.length; i += CHUNK) {
       if (await isAborted()) return await abortResponse();
 
       const slice = links.slice(i, i + CHUNK);
       if (mergeMode) {
-        // Merge mode: skip URLs that already exist in the database.
-        const incomingUrls = [...new Set(slice.map(l => l.url).filter(Boolean))];
-        const existing = await ExtractedLink.find({ url: { $in: incomingUrls } }).select('url').lean();
-
+        // Merge mode: compare exact canonical URL identities against the loaded set.
         if (await isAborted()) return await abortResponse();
-
-        const existingUrls = new Set(existing.map(e => e.url));
         const seenIncoming = new Set();
         const uniqueLinks = slice.filter(l => {
-          if (!l.url || existingUrls.has(l.url) || seenIncoming.has(l.url)) return false;
-          seenIncoming.add(l.url);
+          const key = comparableUrl(l.url);
+          if (!l.url || isBareDomainUrl(l.url) || existingUrls.has(key) || seenIncoming.has(key)) return false;
+          seenIncoming.add(key);
           return true;
         });
         if (uniqueLinks.length > 0) {
           await ExtractedLink.insertMany(uniqueLinks, { ordered: false });
+          for (const link of uniqueLinks) existingUrls.add(comparableUrl(link.url));
         }
       } else {
         // Replace mode: insert everything.
@@ -904,7 +945,7 @@ router.get('/json-search-links', auth, async (req, res) => {
         for (const lk of (dl.links || [])) {
           const url = (lk.url || '').trim();
           if (!url || seenUrls.has(url) || SHORTENER_RE.test(url)) continue;
-          seenUrls.add(url);
+          seenUrls.add(comparableUrl(url));
           links.push({
             title:       parsed.title,
             year:        parsed.year   || null,

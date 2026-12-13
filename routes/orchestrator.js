@@ -405,6 +405,8 @@ router.post('/import-batch', auth, async (req, res) => {
   const ExtractedLinkM = require('../models/ExtractedLink');
   const Movie = require('../models/Movie');
   const { cleanTitleForApi, detectHost } = require('../utils/parser');
+  const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
+  const { selectExistingMovie } = require('../utils/import-matching');
   const { searchTMDB, searchOMDB, toMB, detectCodecLocal, seasonFromFilename, recomputeAggregates, searchGoogleImage } = require('../pipeline_full');
 
   try {
@@ -427,7 +429,9 @@ router.post('/import-batch', auth, async (req, res) => {
       if (item.host === 'Shortlink' && !item.bypassedUrl && !DIRECT_URL_RE.test(item.url)) continue;
       const cTitle = cleanTitleForApi(item.title || '', item.year);
       if (!cTitle) continue;
-      const key = cTitle.toLowerCase() + '__' + (item.year || '');
+      const itemType = item.contentType === 'anime' || item.type === 'anime' ? 'anime'
+        : (item.isSeries || item.contentType === 'series' || item.type === 'series') ? 'series' : 'movie';
+      const key = cTitle.toLowerCase() + '__' + (item.year || '') + '__' + itemType;
       if (!groups[key]) groups[key] = { items: [], msgDate: item.date || null };
       groups[key].items.push(item);
     }
@@ -458,11 +462,29 @@ router.post('/import-batch', auth, async (req, res) => {
         const cleanTitle = cleanTitleForApi(rep.title || '', rep.year);
         if (!cleanTitle || cleanTitle.length < 2) { skipped++; continue; }
 
-        // Check duplicate
+        // Match exact title + year + compatible content type; never let a
+        // same-title movie collide with a series or a different remake.
         const escapedTitle = cleanTitle.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-        let existing = rep.year
-          ? await Movie.findOne({ title: { $regex: '^' + escapedTitle + '$', $options: 'i' }, year: Number(rep.year) })
-          : await Movie.findOne({ title: { $regex: '^' + escapedTitle + '$', $options: 'i' } });
+        const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
+        let existing = rep.tmdbIdHint
+          ? await Movie.findOne({ tmdbId: String(rep.tmdbIdHint), type: typeFilter })
+          : null;
+        if (!existing && rep.imdbId) existing = await Movie.findOne({ imdbId: String(rep.imdbId), type: typeFilter });
+        if (!existing) {
+          const identityFilter = {
+            title: { $regex: '^' + escapedTitle + '$', $options: 'i' },
+            type: typeFilter,
+          };
+          const identityYear = rep.year != null && Number.isFinite(Number(rep.year)) ? Number(rep.year) : null;
+          if (identityYear != null) identityFilter.year = identityYear;
+          const candidates = await Movie.find(identityFilter).limit(3);
+          existing = selectExistingMovie(candidates, {
+            type: isSer ? 'series' : 'movie',
+            year: identityYear,
+            tmdbId: rep.tmdbIdHint,
+            imdbId: rep.imdbId,
+          });
+        }
 
         // Full TMDB + OMDB enrichment
         let meta = {};
@@ -502,12 +524,20 @@ router.post('/import-batch', auth, async (req, res) => {
         else finalType = 'movie';
 
         const finalTitle = meta.title || cleanTitle || rep.title;
+        const compatibleExisting = existing && (
+          finalType === 'movie' ? existing.type === 'movie' : ['series', 'anime'].includes(existing.type)
+        );
+        if (existing && !compatibleExisting) existing = null;
+        const metadataTypeFilter = finalType === 'movie' ? 'movie' : { $in: ['series', 'anime'] };
+        if (!existing && meta.tmdbId) existing = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: metadataTypeFilter });
+        if (!existing && meta.imdbId) existing = await Movie.findOne({ imdbId: String(meta.imdbId), type: metadataTypeFilter });
         const origLang2 = meta.originalLanguage || meta.language || '';
 
         // Insert / Merge items
         for (const item of group.items) {
           let finalUrl = item.bypassedUrl || item.url;
-          finalUrl = finalUrl.replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
+          finalUrl = normalizeDownloadUrl(finalUrl);
+          if (isBareDomainUrl(finalUrl) || isJunkDownloadUrl(finalUrl)) { skipped++; continue; }
           const host = detectHost(finalUrl);
 
           if (host === 'Shortlink' && !item.bypassedUrl) { skipped++; continue; }
@@ -522,30 +552,51 @@ router.post('/import-batch', auth, async (req, res) => {
 
           let dbRec = existing;
           if (!dbRec && meta.tmdbId) {
-            dbRec = await Movie.findOne({ tmdbId: meta.tmdbId });
+            const typeFilter = finalType === 'movie' ? 'movie' : { $in: ['series', 'anime'] };
+            dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: typeFilter });
             existing = dbRec;
           }
 
           const newDl = {
             quality, size, filename: item.filename || '', language, codec, hdr, audio,
             season: correctSeason, episode: item.episode ?? null,
+            isSeasonPack: !!item.isSeasonPack, seasonStart: item.seasonStart ?? null, seasonEnd: item.seasonEnd ?? null,
+            container: item.container || '', bitDepth: item.bitDepth || null,
+            audioChannels: item.audioChannels || null, source: item.source || '',
             links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink/i.test(finalUrl) }],
           };
 
           if (dbRec) {
-            if (dbRec.downloads?.some(d => d.links?.some(l => l.url === finalUrl))) { skipped++; continue; }
+            if (dbRec.downloads?.some(d => d.links?.some(l => comparableUrl(l.url) === comparableUrl(finalUrl)))) { skipped++; continue; }
             const newMB = toMB(size);
             let matchedIdx = -1;
             for (let j = 0; j < dbRec.downloads.length; j++) {
               const ex = dbRec.downloads[j];
+              const exName = String(ex.filename || '').trim().toLowerCase();
+              const newName = String(item.filename || '').trim().toLowerCase();
               const qualOk = ex.quality === quality;
-              const seasOk = (finalType === 'series' || finalType === 'anime') ? (ex.season == correctSeason && ex.episode == (item.episode ?? null)) : true;
+              const seasOk = (finalType === 'series' || finalType === 'anime')
+                ? (ex.season == correctSeason && ex.episode == (item.episode ?? null)
+                  && !!ex.isSeasonPack === !!item.isSeasonPack
+                  && (ex.seasonStart ?? null) === (item.seasonStart ?? null)
+                  && (ex.seasonEnd ?? null) === (item.seasonEnd ?? null))
+                : true;
+              if (exName || newName) {
+                if (exName && newName && exName === newName && seasOk) { matchedIdx = j; break; }
+                continue;
+              }
 
-              const exactSizeMatch = (newMB > 0 && toMB(ex.size) > 0 && Math.abs(newMB - toMB(ex.size)) < 2);
-              const langOk = (ex.language || '') === (language || '');
-              const sizeOk = ex.size === size || exactSizeMatch || (!ex.size && !size);
+              const exactSizeMatch = (newMB > 0 && toMB(ex.size) > 0 && Math.abs(newMB - toMB(ex.size)) <= 2);
+              const signalPairs = [
+                [ex.codec, codec], [ex.language, language], [ex.hdr, hdr],
+                [ex.audio, audio], [ex.container, item.container], [ex.bitDepth, item.bitDepth],
+                [ex.audioChannels, item.audioChannels],
+              ].filter(([a, b]) => a || b);
+              const metadataMatch = signalPairs.length > 0 && signalPairs.every(([a, b]) =>
+                String(a || '').toLowerCase().trim() === String(b || '').toLowerCase().trim()
+              );
 
-              if (qualOk && seasOk && (exactSizeMatch || (sizeOk && langOk))) {
+              if (seasOk && qualOk && exactSizeMatch && metadataMatch) {
                 matchedIdx = j;
                 // If we merged based on exact size but language was missing in existing, let's capture the language
                 if (language && language !== 'Multi' && (!ex.language || ex.language === 'Multi')) {
@@ -570,7 +621,7 @@ router.post('/import-batch', auth, async (req, res) => {
                 metaSet[`downloads.${matchedIdx}.language`] = dbRec.downloads[matchedIdx].language;
               }
               const existLinks = dbRec.downloads[matchedIdx]?.links || [];
-              if (existLinks.length >= 3 || existLinks.map(l => l.host).includes(host)) { skipped++; continue; }
+              // Keep every distinct mirror. URL identity, not host count, is the dedup rule.
               const op = { $addToSet: { [`downloads.${matchedIdx}.links`]: newDl.links[0] } };
               if (Object.keys(metaSet).length) op.$set = metaSet;
               const res = await Movie.findOneAndUpdate({ _id: dbRec._id, [`downloads.${matchedIdx}.links.url`]: { $ne: finalUrl } }, op, { new: true });
@@ -801,8 +852,6 @@ router.get('/logs', auth, async (req, res) => {
   }
 });
 
-
-module.exports = router;
 router.get('/start-local', async (req, res) => {
   if (pipelineRunning) return res.status(400).json({ error: 'Pipeline is already running' });
 
@@ -853,3 +902,5 @@ router.get('/start-local', async (req, res) => {
     }
   });
 });
+
+module.exports = router;

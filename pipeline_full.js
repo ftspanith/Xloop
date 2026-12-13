@@ -32,6 +32,7 @@ const { spawn }     = require('child_process');
 const Movie         = require('./models/Movie');
 const { cleanTitleForApi, detectHost } = require('./utils/parser');
 const { selectExistingMovie } = require('./utils/import-matching');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
 
 // ─── CLI args (only used when run directly, not when require()'d) ─────────────
 const IS_MAIN = require.main === module;
@@ -76,19 +77,7 @@ const HUBCLOUD_RE  = /^https?:\/\/hubcloud\.(foo|one|art|cx|lol|bz|club|in|to|wo
 const DRIVEHUB_RE  = /^https?:\/\/drivehub\.(dev|to|in|online)/i;
 
 function normalizeUrl(url) {
-  if (!url) return url;
-  try {
-    const parsed = new URL(url);
-    // GDFlix family → gdflix.dev
-    if (GDFLIX_RE.test(url) || GDLINK_RE.test(url)) {
-      return `https://gdflix.dev${parsed.pathname}${parsed.search}`;
-    }
-    // HubCloud / DriveHub family → hubcloud.one
-    if (HUBCLOUD_RE.test(url) || DRIVEHUB_RE.test(url)) {
-      return `https://hubcloud.one${parsed.pathname}${parsed.search}`;
-    }
-  } catch (_) {}
-  return url;
+  return normalizeDownloadUrl(url);
 }
 
 // Only accept these as valid bypassed direct URLs (reliable cloud hosts only)
@@ -428,7 +417,7 @@ function recomputeAggregates(doc) {
   const dls = doc.downloads || [];
 
   // Sort downloads: quality order first, then size descending within each quality
-  const QUALITY_ORDER = ['4K', '1080p', '720p', '480p', '360p', 'HD'];
+  const QUALITY_ORDER = ['8K BluRay REMUX', '8K BluRay', '8K', '4K BluRay REMUX', '4K BluRay', 'BluRay REMUX', '4K', 'BluRay', '1440p', '1080p', '720p', '576p', '540p', '480p', '360p', '240p', 'SD', 'HD'];
   dls.sort((a, b) => {
     const qa = QUALITY_ORDER.indexOf(a.quality); 
     const qb = QUALITY_ORDER.indexOf(b.quality);
@@ -451,10 +440,18 @@ function recomputeAggregates(doc) {
 // PHASE 2: IMPORT TO MONGODB
 // ═══════════════════════════════════════════════════════════════════════════
 async function phaseImport(allEntries, RESUME = false, isStopRequested = () => false) {
-  // Accept: direct links OR shortlinks that were successfully bypassed
-  const valid = allEntries.filter(e => {
+  // Normalize and validate direct links and successfully bypassed shortlinks.
+  // Missing size remains valid; only host-only, image and stream-manifest URLs are rejected.
+  const normalizedEntries = (Array.isArray(allEntries) ? allEntries : []).map(entry => ({
+    ...entry,
+    url: normalizeDownloadUrl(entry && entry.url),
+    bypassedUrl: entry && entry.bypassedUrl ? normalizeDownloadUrl(entry.bypassedUrl) : '',
+  }));
+  const valid = normalizedEntries.filter(e => {
+    const finalUrl = e.bypassedUrl || e.url;
+    if (!finalUrl || isBareDomainUrl(finalUrl) || isJunkDownloadUrl(finalUrl)) return false;
     if (e.host !== 'Shortlink') return true;
-    return e.bypassedUrl && DIRECT_HOST_RE.test(e.bypassedUrl);
+    return !!(e.bypassedUrl && DIRECT_HOST_RE.test(e.bypassedUrl));
   });
   const stillShort = allEntries.length - valid.length;
 
@@ -463,9 +460,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   // entry both exist in the list — they'd produce identical finalUrls and cause duplicates.
   const seenFinalUrls = new Set();
   const deduped = valid.filter(e => {
-    const resolved = normalizeUrl(
-      (e.bypassedUrl || e.url || '').replace(/^http:\/\//i,'https://').replace(/\/$/, '')
-    );
+    const resolved = normalizeDownloadUrl(e.bypassedUrl || e.url || '');
     if (!resolved || seenFinalUrls.has(resolved)) return false;
     seenFinalUrls.add(resolved);
     return true;
@@ -481,7 +476,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   // ── Group by title+year for TMDB efficiency ───────────────────────────────────────
   const groups = {};
   for (const item of deduped) {
-    const key = `${(item.title || '').toLowerCase().trim()}__${item.year || ''}`;
+    const itemType = item.contentType === 'anime' || item.type === 'anime' ? 'anime'
+      : (item.isSeries || item.contentType === 'series' || item.type === 'series') ? 'series' : 'movie';
+    const key = `${(item.title || '').toLowerCase().trim()}__${item.year || ''}__${itemType}`;
     if (!groups[key]) groups[key] = { items: [], msgDate: item.date || null };
     if (item.date && (!groups[key].msgDate || item.date < groups[key].msgDate)) groups[key].msgDate = item.date;
     groups[key].items.push(item);
@@ -544,14 +541,16 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
     const esc = (cleanTitle || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let existing = null;
-    if (rep.tmdbIdHint) existing = await Movie.findOne({ tmdbId: String(rep.tmdbIdHint) });
+    const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
+    if (rep.tmdbIdHint) existing = await Movie.findOne({ tmdbId: String(rep.tmdbIdHint), type: typeFilter });
+    if (!existing && rep.imdbId) existing = await Movie.findOne({ imdbId: String(rep.imdbId), type: typeFilter });
     if (!existing && cleanTitle) {
-      const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
       const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
       if (rep.year != null && Number.isFinite(Number(rep.year))) {
-        existing = await Movie.findOne({ ...titleFilter, year: Number(rep.year) });
+        const candidates = await Movie.find({ ...titleFilter, year: Number(rep.year) }).limit(2);
+        existing = selectExistingMovie(candidates, { year: Number(rep.year), type: isSer ? 'series' : 'movie' });
       } else {
-        const candidates = await Movie.find(titleFilter).limit(2);
+        const candidates = await Movie.find(titleFilter).limit(3);
         existing = selectExistingMovie(candidates, { type: isSer ? 'series' : 'movie' });
       }
     }
@@ -613,8 +612,8 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       // DEDUP FIX: if bypass produced a *different* URL, only store the bypassed URL —
       // never store both the shortlink AND the direct URL as separate entries.
       let finalUrl = item.bypassedUrl || item.url;
-      finalUrl = finalUrl.replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
-      finalUrl = normalizeUrl(finalUrl);  // Canonicalize GDFlix → gdflix.dev, HubCloud → hubcloud.one
+      finalUrl = normalizeUrl(finalUrl);
+      if (isBareDomainUrl(finalUrl)) { skipped++; continue; }  // Canonicalize GDFlix → gdflix.dev, HubCloud → hubcloud.one
       const host = detectHost(finalUrl);
 
       // If we skipped the bypasser, do NOT insert unresolved shortlinks!
@@ -637,16 +636,20 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
-      if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId) });
+      if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: typeFilter });
+      if (!dbRec && meta.imdbId) dbRec = await Movie.findOne({ imdbId: String(meta.imdbId), type: typeFilter });
       if (!dbRec && cleanTitle) {
-        const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
         const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
-        if (rep.year != null && Number.isFinite(Number(rep.year))) {
-          dbRec = await Movie.findOne({ ...titleFilter, year: Number(rep.year) });
-        } else {
-          const candidates = await Movie.find(titleFilter).limit(2);
-          dbRec = selectExistingMovie(candidates, { type: isSer ? 'series' : 'movie' });
-        }
+        const identityYear = rep.year != null && Number.isFinite(Number(rep.year)) ? Number(rep.year) : null;
+        const candidates = await Movie.find(identityYear != null
+          ? { ...titleFilter, year: identityYear }
+          : titleFilter).limit(3);
+        dbRec = selectExistingMovie(candidates, {
+          type: isSer ? 'series' : 'movie',
+          year: identityYear,
+          tmdbId: rep.tmdbIdHint,
+          imdbId: rep.imdbId,
+        });
       }
 
       const newDl = {
@@ -658,7 +661,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       };
 
       if (dbRec) {
-        if (dbRec.downloads?.some(d => d.links?.some(l => l.url === finalUrl))) { skipped++; continue; }
+        if (dbRec.downloads?.some(d => d.links?.some(l => comparableUrl(l.url) === comparableUrl(finalUrl)))) { skipped++; continue; }
         const newMB = toMB(size);
         let matchedIdx = -1;
         for (let j = 0; j < dbRec.downloads.length; j++) {
@@ -666,29 +669,35 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
           // Series/anime: season+episode must match
           const seasOk = (finalType === 'series' || finalType === 'anime')
-            ? (ex.season == correctSeason && ex.episode == (item.episode ?? null) && !!ex.isSeasonPack === isSeasonPack)
+            ? (ex.season == correctSeason && ex.episode == (item.episode ?? null) && !!ex.isSeasonPack === isSeasonPack && (ex.seasonStart ?? null) === (item.seasonStart ?? null) && (ex.seasonEnd ?? null) === (item.seasonEnd ?? null))
             : true;
           if (!seasOk) continue;
 
           // TIER 1 — Filename match: same .mkv/.mp4 name = definitely same file
           const exFn  = (ex.filename  || '').trim().toLowerCase();
           const newFn = (item.filename || '').trim().toLowerCase();
-          if (exFn && newFn && exFn === newFn) {
-            matchedIdx = j; break;
+          if (exFn || newFn) {
+            if (exFn && newFn && exFn === newFn) { matchedIdx = j; break; }
+            continue;
           }
 
           const qualOk  = ex.quality === quality;
           const exMB    = toMB(ex.size);
           const bothKnown = newMB > 0 && exMB > 0;
-          const pct       = bothKnown ? Math.abs(newMB - exMB) / Math.max(newMB, exMB) : 1;
-          // Within 5%: definitely the same encode (was 3%, loosened further)
-          const sizeClose = bothKnown && pct < 0.05;
-          const exCodec   = (ex.codec || '').toLowerCase().trim();
-          const newCodec  = (codec    || '').toLowerCase().trim();
-          const codecOk   = !exCodec || !newCodec || exCodec === newCodec;
+          // A 5% tolerance can mean hundreds of MB for large files. Use a tight
+          // 2 MB tolerance and require at least one matching technical signal.
+          const sizeClose = bothKnown && Math.abs(newMB - exMB) <= 2;
+          const signalPairs = [
+            [ex.codec, codec], [ex.language, language], [ex.hdr, hdr],
+            [ex.audio, audio], [ex.container, container], [ex.bitDepth, bitDepth],
+            [ex.audioChannels, audioChannels],
+          ].filter(([a, b]) => a || b);
+          const technicalMatch = signalPairs.length > 0 && signalPairs.every(([a, b]) =>
+            String(a || '').toLowerCase().trim() === String(b || '').toLowerCase().trim()
+          );
 
-          // TIER 2 — Quality + size + codec: same quality, size within 5%, same codec
-          if (qualOk && sizeClose && codecOk) {
+          // TIER 2 — same quality, effectively same size, and matching known metadata.
+          if (qualOk && sizeClose && technicalMatch) {
             matchedIdx = j;
             if (language && language !== 'Multi' && (!ex.language || ex.language === 'Multi')) {
               ex.language = language;
@@ -696,34 +705,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             break;
           }
 
-          // TIER 3 — Quality + language + both sizes unknown + filename prefix matches
-          // Requires 60%+ filename similarity so we don't collapse two different no-size rips
-          const langNorm    = (s) => (s||'').toLowerCase().replace(/\s+/g,'');
-          const langOk      = langNorm(ex.language) === langNorm(language);
-          const bothUnknown = !size && !ex.size;
-          const fnPrefixOk  = (() => {
-            if (!exFn || !newFn) return false;
-            const shorter = Math.min(exFn.length, newFn.length);
-            if (shorter < 6) return false;
-            // Count matching leading characters
-            let common = 0;
-            while (common < shorter && exFn[common] === newFn[common]) common++;
-            return common / shorter >= 0.6;
-          })();
-          if (qualOk && langOk && bothUnknown && fnPrefixOk) {
-            matchedIdx = j; break;
-          }
+          // Without an exact filename, only the strict quality+size+codec
+          // match above can merge this into an existing file slot.
 
-          // TIER 4 — Quality + host + size bucket: same quality, same host, same size bracket
-          // "Same size bracket" = both sizes unknown OR sizes within 5%.
-          // This prevents 1080p GDFlix and 720p GDFlix from being collapsed.
-          // Also prevents two DIFFERENT 1080p GDFlix rips with different sizes from collapsing.
-          const exHostsInGroup = (ex.links || []).map(l => detectHost(l.url));
-          const hostMatch = qualOk && exHostsInGroup.includes(host);
-          const sizeBracketOk = bothKnown ? sizeClose : (!size && !ex.size);
-          if (hostMatch && sizeBracketOk) {
-            matchedIdx = j; break;
-          }
         }
         const metaSet = {};
         if (!dbRec.backdrop       && meta.backdrop)       metaSet.backdrop       = meta.backdrop;
@@ -741,24 +725,10 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           }
           const existLinks = dbRec.downloads[matchedIdx]?.links || [];
           // Skip: exact same URL already stored
-          if (existLinks.some(l => l.url === finalUrl)) { skipped++; continue; }
-          // Skip: same host already in this group AND sizes also match (true duplicate mirror).
-          // If sizes differ, the new link is a different rip from the same host — keep it.
-          const sameHostInGroup = existLinks.some(l => detectHost(l.url) === host);
-          const sizesMatchExisting = existLinks.some(l => {
-            const lMB = toMB(dbRec.downloads[matchedIdx]?.size);
-            return detectHost(l.url) === host && bothKnownCheck(newMB, lMB);
-          });
-          function bothKnownCheck(a, b) {
-            if (a <= 0 || b <= 0) return false;
-            return Math.abs(a - b) / Math.max(a, b) < 0.05;
-          }
-          if (sameHostInGroup && sizesMatchExisting) { skipped++; continue; }
-          // Cap: max 8 links per individual quality group
-          if (existLinks.length >= 8) { skipped++; continue; }
-          // Cap: max 30 total links per content
-          const totalLinksInContent = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
-          if (totalLinksInContent >= 30) { skipped++; continue; }
+          if (existLinks.some(l => comparableUrl(l.url) === comparableUrl(finalUrl))) { skipped++; continue; }
+          // Never discard a newly discovered URL just because its host or file size
+          // resembles an existing mirror. Exact full-URL identity is the dedup rule.
+
 
           const op = { $addToSet: { [`downloads.${matchedIdx}.links`]: newDl.links[0] } };
           if (Object.keys(metaSet).length) op.$set = metaSet;
@@ -777,9 +747,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             updated++;
           } else skipped++;
         } else {
-          // New download group — cap at 30 total links per content
-          const totalLinksInContent2 = dbRec.downloads.reduce((sum, d) => sum + (d.links?.length || 0), 0);
-          if (totalLinksInContent2 >= 30) { skipped++; continue; }
+          // Keep all distinct file variants; only exact URL duplicates are removed.
           const op = { $push: { downloads: newDl } };
           if (Object.keys(metaSet).length) op.$set = metaSet;
           const res = await Movie.findByIdAndUpdate(dbRec._id, op, { new: true });

@@ -74,11 +74,13 @@ test('Dashboard supports selecting and validating both account exports before up
   assert.doesNotMatch(dashboard, /dashUploadBtn|dashUploadMsg|dashSafeClose|dashBothProgress/);
 });
 
-test('Account merge deduplicates URLs within a chunk and against MongoDB', () => {
+test('Account merge deduplicates canonical URLs within a chunk and against MongoDB', () => {
   const route = read('routes/scrape.js');
-  assert.match(route, /const incomingUrls = \[\.\.\.new Set\(slice\.map\(l => l\.url\)\.filter\(Boolean\)\)\]/);
-  assert.match(route, /const seenIncoming = new Set\(\)/);
-  assert.match(route, /existingUrls\.has\(l\.url\) \|\| seenIncoming\.has\(l\.url\)/);
+  assert.ok(route.includes("ExtractedLink.find({}, 'url').lean()"));
+  assert.ok(route.includes('map(e => comparableUrl(e.url))'));
+  assert.ok(route.includes('const seenIncoming = new Set()'));
+  assert.ok(route.includes('existingUrls.has(key) || seenIncoming.has(key)'));
+  assert.ok(route.includes('for (const link of uniqueLinks) existingUrls.add(comparableUrl(link.url))'));
 });
 
 test('Server tags extracted-link uploads with the selected source account', () => {
@@ -86,7 +88,7 @@ test('Server tags extracted-link uploads with the selected source account', () =
   const model = read('models/ExtractedLink.js');
 
   assert.match(route, /const sourceAccount = \['1', '2'\]/);
-  assert.match(route, /if \(sourceAccount\) e\.sourceAccount = sourceAccount/);
+  assert.match(route, /if \(sourceAccount\) entry\.sourceAccount = sourceAccount/);
   assert.match(model, /sourceAccount:\s*\{\s*type:\s*String/);
 });
 
@@ -100,10 +102,18 @@ test('Inline JavaScript on every admin page parses without syntax errors', () =>
 
     scripts.forEach((match, index) => {
       checked += 1;
-      assert.doesNotThrow(
-        () => new vm.Script(match[1], { filename: page + ':inline-script-' + (index + 1) }),
-        page + ' inline script ' + (index + 1) + ' must parse'
-      );
+      try {
+        new vm.Script(match[1], { filename: page + ':inline-script-' + (index + 1) });
+      } catch (error) {
+        const stack = String(error && error.stack || error);
+        const lineMatch = stack.match(/inline-script-\d+:(\d+):(\d+)/);
+        const sourceLines = match[1].split('\n');
+        const lineNumber = lineMatch ? Number(lineMatch[1]) : 0;
+        const excerpt = lineNumber
+          ? sourceLines.slice(Math.max(0, lineNumber - 3), Math.min(sourceLines.length, lineNumber + 2)).join('\n')
+          : sourceLines.slice(0, 8).join('\n');
+        throw new Error(page + ' inline script ' + (index + 1) + ' must parse: ' + stack + '\n' + excerpt);
+      }
     });
   }
 

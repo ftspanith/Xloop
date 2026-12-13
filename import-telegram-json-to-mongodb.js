@@ -11,6 +11,8 @@ const path = require('path');
 const mongoose = require('mongoose');
 const { parseMessageBlock, isJunkTitle, classifyUrl } = require('./utils/parser');
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
+const { resolveTelegramImportData } = require('./utils/telegram-import');
 
 const FILES = {
   '1': path.join(__dirname, 'telegram_export.json'),
@@ -22,18 +24,7 @@ const hostRank = host => {
   const index = HOST_PRIORITY.indexOf(host);
   return index === -1 ? 99 : index;
 };
-const CDN_RE = [
-  /\.(m3u8|ts|m4s)(\?|$)/i,
-  /\/(image|img|thumbnail|poster|banner|cover)\//i,
-  /cdn\.(hotstar|zee5|sonyliv)/i,
-  /vod\d*\./i, /img\d*\./i, /thumbs?\./i,
-  /akamaized\.net/i, /cloudfront\.net/i,
-];
-function isJunkUrl(url) {
-  if (!url) return true;
-  if (/workers\.dev/i.test(url)) return !/\.(mkv|mp4|avi|zip|rar)([?#]|$)/i.test(url);
-  return CDN_RE.some(re => re.test(url));
-}
+function isJunkUrl(url) { return isJunkDownloadUrl(url); }
 
 function readExport(file, account) {
   if (!fs.existsSync(file)) throw new Error('Missing export file: ' + path.basename(file));
@@ -60,17 +51,6 @@ function readExport(file, account) {
     messageCount: messages.length, uniqueMessageCount: ids.size, messages };
 }
 
-function comparableUrl(value) {
-  const raw = String(value || '').trim().replace(/^http:\/\//i, 'https://');
-  try {
-    const parsed = new URL(raw);
-    parsed.protocol = parsed.protocol.toLowerCase();
-    parsed.hostname = parsed.hostname.toLowerCase();
-    return parsed.toString().replace(/\/$/, '');
-  } catch (_) {
-    return raw;
-  }
-}
 
 function extractLinksFromMessages(messages, account) {
   const messageMap = new Map();
@@ -89,35 +69,17 @@ function extractLinksFromMessages(messages, account) {
     if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
     const classifiedLinkPurposes = getLinkPurposeMap(msg);
 
-    let rawText = '';
-    if (typeof msg.text === 'string') rawText = msg.text;
-    else if (Array.isArray(msg.text)) {
-      rawText = msg.text.map(part => {
-        if (typeof part === 'string') return part;
-        if (part && part.type === 'text_link' && part.href) return String(part.text || '') + '\n' + part.href + '\n';
-        return part && part.text ? part.text : '';
-      }).join('');
-    }
-    if (msg.reply_markup && msg.reply_markup.inline_keyboard) {
-      for (const row of msg.reply_markup.inline_keyboard) {
-        for (const button of (row || [])) if (button && button.url) rawText += '\n' + button.url;
-      }
-    }
-    if (!rawText.trim()) { skipped++; continue; }
-
-    let parsed;
-    try { parsed = parseMessageBlock(rawText, msg.id); } catch (_) { skipped++; continue; }
-    if (!parsed || !parsed.downloads || !parsed.downloads.length ||
-        !parsed.title || isJunkTitle(parsed.title)) { skipped++; continue; }
+    const { rawText, parsed, parserConfirmedUrls } = resolveTelegramImportData(msg, parseMessageBlock);
+    if (!rawText.trim() || !parsed) { skipped++; continue; }
 
     const messageSlots = new Map();
     for (const download of parsed.downloads) {
       const language = download.language || parsed.language || '';
       for (const link of (download.links || [])) {
         if (!link || !link.url) continue;
-        const url = String(link.url).replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
-        if (!isImportableLink(url, classifiedLinkPurposes)) continue;
-        if (isJunkUrl(url) || seenUrls.has(url)) continue;
+        const url = normalizeDownloadUrl(link.url);
+        if (!isImportableLink(url, classifiedLinkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) })) continue;
+        if (isBareDomainUrl(url) || isJunkUrl(url) || seenUrls.has(comparableUrl(url))) continue;
         const host = typeof classifyUrl === 'function'
           ? classifyUrl(url)
           : (/gdflix|hubcloud|gdlink|fpgo/i.test(url) ? 'GDFlix' : 'Direct');
@@ -170,8 +132,9 @@ function extractLinksFromMessages(messages, account) {
     for (const slot of messageSlots.values()) {
       slot.sort((a, b) => hostRank(a.host) - hostRank(b.host));
       for (const entry of slot) {
-        if (seenUrls.has(entry.url)) continue;
-        seenUrls.add(entry.url);
+        const urlKey = comparableUrl(entry.url);
+        if (seenUrls.has(urlKey)) continue;
+        seenUrls.add(urlKey);
         extracted.push(entry);
       }
     }
@@ -195,12 +158,26 @@ async function backupCollection(ExtractedLink) {
 }
 
 async function applyImports(account1Links, account2Links, ExtractedLink, PipelineCache) {
-  if (!account1Links.length) throw new Error('Account 1 produced zero extracted links; refusing to refresh Account 1 records.');
-  if (!account2Links.length) throw new Error('Account 2 produced zero extracted links; refusing to merge an empty Account 2 export.');
+  const normalizeEntries = entries => {
+    const seen = new Set();
+    return (Array.isArray(entries) ? entries : []).filter(entry => {
+      if (!entry || !entry.url) return false;
+      entry.url = normalizeDownloadUrl(entry.url);
+      if (!entry.url || isBareDomainUrl(entry.url) || isJunkDownloadUrl(entry.url)) return false;
+      const key = comparableUrl(entry.url);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const cleanAccount1Links = normalizeEntries(account1Links);
+  const cleanAccount2Links = normalizeEntries(account2Links);
+  if (!cleanAccount1Links.length) throw new Error('Account 1 produced zero valid download links; refusing to refresh Account 1 records.');
+  if (!cleanAccount2Links.length) throw new Error('Account 2 produced zero valid download links; refusing to merge an empty Account 2 export.');
 
   const batch1 = 'termux_acc1_' + Date.now();
   let acc1Upserts = 0;
-  for (const group of chunk(account1Links, CHUNK_SIZE)) {
+  for (const group of chunk(cleanAccount1Links, CHUNK_SIZE)) {
     const ops = group.map(link => ({
       updateOne: {
         filter: { url: link.url },
@@ -222,14 +199,16 @@ async function applyImports(account1Links, account2Links, ExtractedLink, Pipelin
   const batch2 = 'termux_acc2_' + Date.now();
   let acc2Inserted = 0;
   let acc2Duplicates = 0;
-  for (const group of chunk(account2Links, CHUNK_SIZE)) {
-    const urls = group.map(link => link.url);
-    const existing = await ExtractedLink.find({ url: { $in: urls } }).select('url').lean();
-    const existingUrls = new Set(existing.map(doc => doc.url));
-    const seen = new Set();
+  // Load the URL column once and compare canonical identities, not provider aliases.
+  // This avoids repeated DB scans per chunk and prevents cross-account mirror aliases
+  // from being stored as duplicate extracted-link rows.
+  const existingUrlRows = await ExtractedLink.find({}, 'url').lean();
+  const existingCanonicalUrls = new Set(existingUrlRows.map(doc => comparableUrl(doc.url)));
+  for (const group of chunk(cleanAccount2Links, CHUNK_SIZE)) {
     const fresh = group.filter(link => {
-      if (existingUrls.has(link.url) || seen.has(link.url)) return false;
-      seen.add(link.url);
+      const key = comparableUrl(link.url);
+      if (!key || existingCanonicalUrls.has(key)) return false;
+      existingCanonicalUrls.add(key);
       return true;
     });
     acc2Duplicates += group.length - fresh.length;
