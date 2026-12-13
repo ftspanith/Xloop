@@ -321,15 +321,14 @@ function normalizeDownloadHttpUrl(value) {
 function isGdflixResolverUrl(value, hostLabel) {
   const labelMatches = /^gdflix$/i.test(String(hostLabel || '').trim());
   try {
-    const hostname = new URL(value).hostname.toLowerCase().replace(/\\.$/, '');
-    const knownGdflixHost = /(?:^|\\.)gdflix\\.(?:vip|io|dev|to|one|link|net|dad|cfd|life|rest|me)$/.test(hostname)
-      || /(?:^|\\.)gdlink\\.dev$/.test(hostname);
+    const hostname = new URL(value).hostname.toLowerCase().replace(/\.$/, '');
+    const knownGdflixHost = /(?:^|\.)gdflix\.(?:vip|io|dev|to|one|link|net|dad|cfd|life|rest|me)$/.test(hostname)
+      || /(?:^|\.)gdlink\.dev$/.test(hostname);
     return labelMatches || knownGdflixHost;
   } catch (_) {
     return false;
   }
 }
-
 // ── Flat-list download section ─────────────────────────────────────────────────
 function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   if (!rawDownloads || rawDownloads.length === 0) return '';
