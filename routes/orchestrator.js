@@ -537,6 +537,7 @@ router.post('/import-batch', auth, async (req, res) => {
         for (const item of group.items) {
           let finalUrl = item.bypassedUrl || item.url;
           finalUrl = normalizeDownloadUrl(finalUrl);
+          if (isBareDomainUrl(finalUrl)) { skipped++; continue; }
           const host = detectHost(finalUrl);
 
           if (host === 'Shortlink' && !item.bypassedUrl) { skipped++; continue; }
@@ -559,6 +560,9 @@ router.post('/import-batch', auth, async (req, res) => {
           const newDl = {
             quality, size, filename: item.filename || '', language, codec, hdr, audio,
             season: correctSeason, episode: item.episode ?? null,
+            isSeasonPack: !!item.isSeasonPack, seasonStart: item.seasonStart ?? null, seasonEnd: item.seasonEnd ?? null,
+            container: item.container || '', bitDepth: item.bitDepth || null,
+            audioChannels: item.audioChannels || null, source: item.source || '',
             links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink/i.test(finalUrl) }],
           };
 
