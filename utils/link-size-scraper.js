@@ -18,7 +18,7 @@ const PROVIDER_ROOTS = [
 ];
 
 function isAllowedSizeScrapeHost(value) {
-  const host = String(value || '').trim().toLowerCase().replace(/\\.$/, '');
+  const host = String(value || '').trim().toLowerCase().replace(/\.$/, '');
   return !!host && PROVIDER_ROOTS.some(root => host === root || host.endsWith('.' + root));
 }
 
@@ -28,10 +28,10 @@ function isPublicIp(address) {
     const p = address.split('.').map(Number);
     const a = p[0], b = p[1], c = p[2];
     if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
-    if (a === 169 && b === 254) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false; // carrier-grade NAT
+    if (a === 169 && b === 254) return false; // link-local
     if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && (b === 168 || (b === 0 && c === 0) || (b === 0 && c === 2) || (b === 0 && c === 168))) return false;
-    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 192 && (b === 0 || b === 168 || (b === 88 && c === 99))) return false;
     if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
     if (a === 203 && b === 0 && c === 113) return false;
     return true;
@@ -39,14 +39,25 @@ function isPublicIp(address) {
   if (family === 6) {
     const value = address.toLowerCase().split('%')[0];
     if (value.startsWith('::ffff:')) return isPublicIp(value.slice(7));
-    const first = parseInt(value.split(':')[0] || '0', 16);
-    return first >= 0x2000 && first <= 0x3fff;
+    // Only global-unicast space is considered. Exclude documentation,
+    // transition and special-purpose allocations from the global range.
+    const firstTwo = value.split(':').slice(0, 2);
+    const first = parseInt(firstTwo[0] || '0', 16);
+    const second = parseInt(firstTwo[1] || '0', 16);
+    if (first < 0x2000 || first > 0x3fff) return false;
+    if (first === 0x2001 && (second === 0x0000 || second === 0x0db8 || second <= 0x001f)) return false;
+    if (first === 0x2002 || first === 0x3fff) return false;
+    return true;
   }
   return false;
 }
-
 function normalizeSizeToken(value) {
-  const match = String(value || '').replace(/,/g, '').match(/^\\s*(\\d+(?:\\.\\d+)?)\\s*(TB|GB|MB|KB)\\s*$/i);
+  let token = String(value || '').trim();
+  // Treat a single decimal comma as a decimal separator; other commas are
+  // thousands separators (e.g. 1,024 MB).
+  if (/^\d+,\d{1,2}\s*(?:TB|GB|MB|KB)$/i.test(token)) token = token.replace(',', '.');
+  else token = token.replace(/,/g, '');
+  const match = token.match(/^(\d+(?:\.\d+)?)\s*(TB|GB|MB|KB)$/i);
   if (!match) return '';
   const amount = Number(match[1]);
   const unit = match[2].toUpperCase();
@@ -59,17 +70,17 @@ function normalizeSizeToken(value) {
 function extractFileSize(pageContent) {
   const raw = String(pageContent || '').slice(0, 2 * 1024 * 1024);
   const visible = raw
-    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, ' ')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;|&#160;/gi, ' ')
     .replace(/&amp;/gi, '&')
-    .replace(/\\s+/g, ' ');
+    .replace(/\s+/g, ' ');
   const source = raw + ' ' + visible;
   const patterns = [
-    /(?:file|download|total)\\s*size(?:\\s*is)?\\s*[:=\\-]?\\s*([\\d,.]+\\s*(?:TB|GB|MB|KB))/i,
-    /\\bsize\\s*(?:is|[:=\\-])\\s*([\\d,.]+\\s*(?:TB|GB|MB|KB))/i,
-    /(?:data-(?:file-)?size|filesize)\\s*[:=]\\s*[\\"']?([\\d,.]+\\s*(?:TB|GB|MB|KB))/i
+    /(?:file|download|total)\s*size(?:\s*is)?\s*[:=\-]?\s*([\d,.]+\s*(?:TB|GB|MB|KB))/i,
+    /\bsize\s*(?:is|[:=\-])\s*([\d,.]+\s*(?:TB|GB|MB|KB))/i,
+    /(?:data-(?:file-)?size|filesize)\s*[:=]\s*[\"']?([\d,.]+\s*(?:TB|GB|MB|KB))/i
   ];
   for (const pattern of patterns) {
     const match = source.match(pattern);
@@ -85,9 +96,8 @@ function formatContentLength(value) {
   const bytes = Number(value);
   if (!Number.isFinite(bytes) || bytes <= 0) return '';
   const megabytes = bytes / (1024 * 1024);
-  if (megabytes >= 1024) return megabytes / 1024 >= 1024
-    ? String(Number((megabytes / 1024).toFixed(2))) + 'GB'
-    : String(Number((megabytes / 1024).toFixed(2))) + 'GB';
+  if (megabytes >= 1024 * 1024) return String(Number((megabytes / (1024 * 1024)).toFixed(2))) + 'TB';
+  if (megabytes >= 1024) return String(Number((megabytes / 1024).toFixed(2))) + 'GB';
   return String(Number(megabytes.toFixed(2))) + 'MB';
 }
 
@@ -152,22 +162,26 @@ async function requestPage(value, method, redirectDepth) {
   return response;
 }
 
-async function readFileSizeFromLink(url) {
+async async function readFileSizeFromLink(url) {
   try {
     const head = await requestPage(url, 'HEAD', 0);
-    if (!head) return '';
-    const headType = String(head.headers['content-type'] || '').toLowerCase();
-    const headLength = head.headers['content-length'];
-    if (head.status >= 200 && head.status < 300 && headLength && !/(?:text\\/html|application\\/json|javascript)/i.test(headType)) {
-      return formatContentLength(headLength);
+    if (head) {
+      const headType = String(head.headers['content-type'] || '').toLowerCase();
+      const headLength = head.headers['content-length'];
+      if (head.status >= 200 && head.status < 300 && headLength &&
+          !/(?:text\/html|application\/json|javascript)/i.test(headType)) {
+        return formatContentLength(headLength);
+      }
+      if (head.status >= 400 && ![403, 405, 501].includes(head.status)) return '';
     }
-    if (head.status >= 400 && ![403, 405, 501].includes(head.status)) return '';
 
+    // Some file providers do not support HEAD or close the connection early.
+    // Fall back to a bounded GET rather than dropping the valid download URL.
     const page = await requestPage(url, 'GET', 0);
     if (!page || page.status < 200 || page.status >= 300) return '';
     const contentType = String(page.headers['content-type'] || '').toLowerCase();
     const contentLength = page.headers['content-length'];
-    if (contentLength && !/(?:text\\/html|application\\/json|javascript)/i.test(contentType)) {
+    if (contentLength && !/(?:text\/html|application\/json|javascript)/i.test(contentType)) {
       return formatContentLength(contentLength);
     }
     return extractFileSize(page.data);
@@ -176,7 +190,7 @@ async function readFileSizeFromLink(url) {
   }
 }
 
-async function resolveMissingSizes(values, options) {
+function resolveMissingSizes(values, options) {
   const settings = options || {};
   const limit = Math.max(0, Math.min(20, Number(settings.limit) || 20));
   const concurrency = Math.max(1, Math.min(5, Number(settings.concurrency) || 5));
