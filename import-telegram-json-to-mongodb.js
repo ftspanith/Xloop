@@ -51,17 +51,6 @@ function readExport(file, account) {
     messageCount: messages.length, uniqueMessageCount: ids.size, messages };
 }
 
-function comparableUrl(value) {
-  const raw = String(value || '').trim().replace(/^http:\/\//i, 'https://');
-  try {
-    const parsed = new URL(raw);
-    parsed.protocol = parsed.protocol.toLowerCase();
-    parsed.hostname = parsed.hostname.toLowerCase();
-    return parsed.toString().replace(/\/$/, '');
-  } catch (_) {
-    return raw;
-  }
-}
 
 function extractLinksFromMessages(messages, account) {
   const messageMap = new Map();
