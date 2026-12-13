@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { detectSeasonPack, parseMessageBlock, parseManualInput, detectContentType, cleanTitleForApi } = require('../utils/parser');
+const { detectSeasonPack, parseMessageBlock, parseManualInput, detectContentType, cleanTitleForApi, normalizeQuality } = require('../utils/parser');
 
 test('detects explicit season ranges in Season and Sxx-Syy forms', () => {
   assert.deepEqual(detectSeasonPack('Show Name Season 1-5 Complete'), {
@@ -50,4 +50,14 @@ test('classifies TV shows and television series as series content', () => {
 test('poster API title cleaning removes pack and TV-show descriptors', () => {
   assert.equal(cleanTitleForApi('Stranger.Things.Complete.Series.S01-S05.1080p.WEB-DL'), 'Stranger Things');
   assert.equal(cleanTitleForApi('The Bear TV Show 2022 1080p WEB-DL', 2022), 'The Bear');
+});
+
+test('BluRay and Remux releases use source tiers instead of being mislabeled as generic HD resolutions', () => {
+  assert.equal(normalizeQuality('Film.2024.1080p.BluRay.x264'), 'BluRay');
+  assert.equal(normalizeQuality('Film.BD50'), 'BluRay');
+  assert.equal(normalizeQuality('Film.BD25'), 'BluRay');
+  assert.equal(normalizeQuality('Film.1080p.BluRay.REMUX'), 'BluRay REMUX');
+  assert.equal(normalizeQuality('Film.2160p.BluRay.REMUX'), '4K BluRay REMUX');
+  assert.equal(normalizeQuality('Film.2160p.WEB-DL'), '4K');
+  assert.equal(normalizeQuality('Film.1080p.WEB-DL'), '1080p');
 });
