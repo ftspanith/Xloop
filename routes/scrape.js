@@ -305,6 +305,23 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     // ── Save to ExtractedLink collection (one doc per link — no 16MB limit) ──
     // Each upload gets a batch ID so we can atomically replace the previous batch.
     const ExtractedLink = require('../models/ExtractedLink');
+
+    // Safety: never let an empty/fully-filtered export erase the current collection.
+    // In replace mode the old implementation reached deleteMany() even when parsing
+    // produced zero links, wiping every previously imported batch.
+    if (allLinks.length === 0) {
+      const existingCount = await ExtractedLink.countDocuments({}).catch(() => 0);
+      return res.status(422).json({
+        message: 'No importable download links were found. Existing stored links were left untouched.',
+        count: 0,
+        totalCount: existingCount,
+        messages: messages.length,
+        rawMessages: rawCount,
+        skipped,
+        mergeMode: req.query.merge === 'true',
+      });
+    }
+
     const mergeMode = req.query.merge === 'true'; // ?merge=true = add to existing (multi-account)
     const batchId = `batch_${Date.now()}`;
 
