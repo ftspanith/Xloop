@@ -11,6 +11,8 @@ const {
   detectHDR,
   extractAudio,
 } = require('../utils/parser');
+const { normalizeDownloadUrl, comparableUrl } = require('../utils/link-normalization');
+const { mergeDownloadVariants, selectExistingMovie } = require('../utils/import-matching');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB } = require('../utils/tmdbSearch');
 
 
@@ -40,28 +42,44 @@ function normalizeQuality(str) {
   return 'HD';
 }
 
-// Canonicalize GDFlix subdomains while preserving each link's path and query.
+// Canonicalize provider hostnames while preserving the full file URL.
 function normalizeGdflixUrl(value) {
-  try {
-    const parsed = new URL(value);
-    const host = parsed.hostname.toLowerCase();
-    if (host === 'gdflix.dev' || host.endsWith('.gdflix.dev')) {
-      parsed.hostname = 'gdflix.dev';
-      return parsed.toString();
-    }
-    if (host === 'hubcloud.one' || host.endsWith('.hubcloud.one')) {
-      parsed.hostname = 'hubcloud.one';
-      return parsed.toString();
-    }
-    return value;
-  } catch (_) {
-    return value;
-  }
+  return normalizeDownloadUrl(value);
 }
 
 function hasDownloadUrl(downloads, url) {
-  const target = normalizeGdflixUrl(String(url || ''));
-  return (downloads || []).some(d => (d.links || []).some(l => normalizeGdflixUrl(String(l.url || '')) === target));
+  const target = comparableUrl(String(url || ''));
+  if (!target) return false;
+  return (downloads || []).some(download =>
+    (download.links || []).some(link => comparableUrl(String(link.url || '')) === target)
+  );
+}
+
+function escapeTitleRegex(value) {
+  return String(value || '').replace(/[.*+?^$|(){}[\]\\]/g, '\\$&');
+}
+
+async function findExistingContent({ tmdbId, imdbId, title, year, type }) {
+  const contentType = String(type || 'movie').toLowerCase();
+  const typeFilter = contentType === 'series' || contentType === 'anime' ? { $in: ['series', 'anime'] } : 'movie';
+
+  if (tmdbId) {
+    const byTmdb = await Movie.findOne({ tmdbId: String(tmdbId), type: typeFilter });
+    if (byTmdb) return byTmdb;
+  }
+  if (imdbId) {
+    const byImdb = await Movie.findOne({ imdbId: String(imdbId), type: typeFilter });
+    if (byImdb) return byImdb;
+  }
+  if (!title) return null;
+
+  const query = { title: { $regex: '^' + escapeTitleRegex(title) + '$', $options: 'i' }, type: typeFilter };
+  const numericYear = year != null && Number.isFinite(Number(year)) ? Number(year) : null;
+  if (numericYear != null) query.year = numericYear;
+  const candidates = await Movie.find(query).limit(3);
+  return selectExistingMovie(candidates, {
+    tmdbId, imdbId, year: numericYear, type: contentType,
+  });
 }
 
 // Host detector
@@ -512,12 +530,13 @@ router.post('/bulk', auth, async (req, res) => {
     const finalType  = resolveType(parsed, meta);
 
     // ── Smart Deduplication ───────────────────────────────
-    let existing = tmdbId ? await Movie.findOne({ tmdbId }) : null;
-    if (!existing) {
-      existing = await Movie.findOne({ title: { $regex: `^${finalTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
-    }
+    let existing = await findExistingContent({
+      tmdbId, imdbId: meta.imdbId, title: finalTitle, year: year || meta.year, type: finalType,
+    });
     if (!existing && finalTitle !== title) {
-      existing = await Movie.findOne({ title: { $regex: `^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
+      existing = await findExistingContent({
+        tmdbId, imdbId: meta.imdbId, title, year: year || meta.year, type: finalType,
+      });
     }
 
     if (existing) {
@@ -526,17 +545,12 @@ router.post('/bulk', auth, async (req, res) => {
 
       let updated = false;
       for (const newDl of downloads) {
-        // 1. Check if the URL already exists anywhere in this movie
+        // Filter mirrors independently: an existing first URL must not hide new mirrors.
         newDl.links = (newDl.links || []).map(link => ({ ...link, url: normalizeGdflixUrl(link.url) }));
-        const newUrl = newDl.links[0]?.url;
-        const hasUrl = hasDownloadUrl(existing.downloads, newUrl);
-        
-        if (hasUrl) {
-          // Link already exists, skip it entirely
-          continue;
-        }
+        newDl.links = newDl.links.filter(link => link.url && !hasDownloadUrl(existing.downloads, link.url));
+        if (!newDl.links.length) continue;
 
-        // 2. If it's a new URL, try to group it with an existing download by filename/size
+        // Group only with a verified same-file variant (filename or strict metadata).
         // Never merge distinct file variants merely because quality/language match.
         // Prefer exact filename identity; only use a strict metadata signature when
         // one or both legacy records have no filename.
@@ -825,42 +839,22 @@ router.post('/manual-add', auth, async (req, res) => {
   });
 
   const tmdbId = meta.tmdbId || '';
-  let existing = tmdbId ? await Movie.findOne({ tmdbId }) : null;
-  if (!existing) existing = await Movie.findOne({ title: { $regex: `^${finalTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
+  const finalType = meta.type || 'movie';
+  let existing = await findExistingContent({
+    tmdbId, imdbId: meta.imdbId, title: finalTitle, year: year || meta.year, type: finalType,
+  });
 
   if (existing && !overwrite) {
-    for (const newDl of downloads) {
-      const newUrl = newDl.links[0]?.url;
-      const hasUrl = existing.downloads.some(d => d.links?.some(l => l.url === newUrl));
-      if (hasUrl) continue; // exact URL already exists
-
-      // Preserve different encodes (e.g. x264 vs HEVC) as separate rows.
-      const existingDl = existing.downloads.find(d => {
-        const oldName = String(d.filename || '').trim().toLowerCase();
-        const newName = String(newDl.filename || '').trim().toLowerCase();
-        if (oldName && newName) return oldName === newName;
-        return (
-          d.quality === newDl.quality &&
-          String(d.size || '') === String(newDl.size || '') &&
-          String(d.codec || '') === String(newDl.codec || '') &&
-          String(d.hdr || '') === String(newDl.hdr || '') &&
-          String(d.audio || '') === String(newDl.audio || '') &&
-          String(d.language || '') === String(newDl.language || '')
-        );
-      });
-
-      if (existingDl) {
-        for (const link of newDl.links) {
-          if (!existingDl.links.find(l => l.url === link.url)) {
-            existingDl.links.push(link);
-          }
-        }
-      } else {
-        existing.downloads.push(newDl);
-      }
+    const merged = mergeDownloadVariants(existing.downloads, downloads);
+    if (merged.addedLinks > 0) {
+      const { recomputeAggregates } = require('../pipeline_full');
+      recomputeAggregates(existing);
+      await existing.save();
     }
-    await existing.save();
-    return res.json({ message: `Updated existing: ${existing.title}`, movie: existing });
+    return res.json({
+      message: 'Updated existing: ' + existing.title + ' (+' + merged.addedLinks + ' links, ' + merged.addedVariants + ' new variants)',
+      addedLinks: merged.addedLinks, addedVariants: merged.addedVariants, movie: existing,
+    });
   }
 
   if (existing && overwrite) {
@@ -880,9 +874,14 @@ router.post('/manual-add', auth, async (req, res) => {
       isFeatured: isFeatured !== undefined ? isFeatured : existing.isFeatured,
       isTrending: isTrending !== undefined ? isTrending : existing.isTrending,
     });
-    existing.downloads.push(...downloads);
+    const merged = mergeDownloadVariants(existing.downloads, downloads);
+    const { recomputeAggregates } = require('../pipeline_full');
+    recomputeAggregates(existing);
     await existing.save();
-    return res.json({ message: `Overwritten: ${existing.title}`, movie: existing });
+    return res.json({
+      message: 'Updated existing: ' + existing.title + ' (+' + merged.addedLinks + ' links)',
+      addedLinks: merged.addedLinks, addedVariants: merged.addedVariants, movie: existing,
+    });
   }
 
   const movie = await Movie.create({
@@ -1032,8 +1031,10 @@ router.post('/manual-batch', auth, async (req, res) => {
 
     const finalType = rep.type === 'anime' ? 'anime' : (isSer ? 'series' : 'movie');
     const titleEsc = meta.title.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-    let existing = meta.tmdbId ? await Movie.findOne({ tmdbId: meta.tmdbId }) : null;
-    if (!existing) existing = await Movie.findOne({ title: { $regex: `^${titleEsc}$`, $options: 'i' } });
+    let existing = await findExistingContent({
+      tmdbId: meta.tmdbId, imdbId: meta.imdbId, title: meta.title,
+      year: meta.year || rep.year, type: finalType,
+    });
 
     const downloads = [];
     for (const item of items) {
@@ -1060,18 +1061,11 @@ router.post('/manual-batch', auth, async (req, res) => {
     }
 
     if (existing) {
-      // Merge: add new downloads, skip exact URL duplicates
-      let added = 0;
-      for (const dl of downloads) {
-        const url = dl.links[0]?.url;
-        if (!url || existing.downloads.some(d => d.links?.some(l => l.url === url))) continue;
-        existing.downloads.push(dl);
-        added++;
-      }
-      if (added > 0) {
+      const merged = mergeDownloadVariants(existing.downloads, downloads);
+      if (merged.addedLinks > 0) {
         recomputeAggregates(existing);
         await existing.save();
-        results.push({ title: meta.title, action: 'updated', added });
+        results.push({ title: meta.title, action: 'updated', added: merged.addedLinks, variants: merged.addedVariants });
       } else {
         results.push({ title: meta.title, action: 'skipped', added: 0 });
       }
