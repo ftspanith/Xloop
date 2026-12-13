@@ -656,7 +656,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   const pillsHtml = quals.length > 1
     ? `<div class="dl-filter-pills">
         <button class="dl-pill active" data-filter="all" onclick="dlFilter(this,'all')">All</button>
-        ${quals.map(q=>`<button class="dl-pill" data-filter="${q}" onclick="dlFilter(this,'${q}')">${q}</button>`).join('')}
+        ${quals.map(q=>`<button class="dl-pill" data-filter="${escapeDownloadAttribute(q)}" onclick="dlFilter(this,this.dataset.filter)">${escapeDownloadAttribute(q)}</button>`).join('')}
        </div>`
     : '';
 
