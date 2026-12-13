@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeQuality } = require('../utils/parser');
+const { normalizeQuality, cleanTitleForApi, parseManualInput } = require('../utils/parser');
 const { recomputeAggregates } = require('../pipeline_full');
 
 test('BluRay source overrides a generic 1080p quality label', () => {
@@ -34,4 +34,15 @@ test('database aggregate ordering recognizes Remux and BluRay quality tiers', ()
   ]);
   assert.equal(movie.quality, 'BluRay REMUX');
   assert.deepEqual(movie.formats, ['BluRay REMUX', '4K', 'BluRay', '1080p']);
+});
+
+test('BD25 and BD50 release markers do not leak into poster-search or manual titles', () => {
+  assert.equal(cleanTitleForApi('Film.2024.BD50.1080p'), 'Film');
+  assert.equal(cleanTitleForApi('Film.2024.BD25.1080p'), 'Film');
+  const bd50 = parseManualInput('Film.2024.BD50.1080p');
+  const bd25 = parseManualInput('Film.2024.BD25.1080p');
+  assert.equal(bd50.title, 'Film');
+  assert.equal(bd50.quality, 'BluRay');
+  assert.equal(bd25.title, 'Film');
+  assert.equal(bd25.quality, 'BluRay');
 });
