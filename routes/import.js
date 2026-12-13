@@ -12,7 +12,7 @@ const {
   extractAudio,
 } = require('../utils/parser');
 const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl } = require('../utils/link-normalization');
-const { mergeDownloadVariants, selectExistingMovie } = require('../utils/import-matching');
+const { mergeDownloadVariants, selectExistingMovie, sameFileVariant } = require('../utils/import-matching');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB } = require('../utils/tmdbSearch');
 
 
@@ -516,7 +516,7 @@ router.post('/bulk', auth, async (req, res) => {
     }
 
     const { msgObj, parsed, meta } = item;
-    const { title, year, language, quality, downloads, isSeries } = parsed;
+    const { title, year, language, quality, downloads, isSeries, imdbId } = parsed;
 
     // Skip very low confidence results (wrong movie entirely)
     if (meta.confidence !== undefined && meta.confidence < 35) {
@@ -554,21 +554,7 @@ router.post('/bulk', auth, async (req, res) => {
         // Never merge distinct file variants merely because quality/language match.
         // Prefer exact filename identity; only use a strict metadata signature when
         // one or both legacy records have no filename.
-        const existingDl = existing.downloads.find(d => {
-          const oldName = String(d.filename || '').trim().toLowerCase();
-          const newName = String(newDl.filename || '').trim().toLowerCase();
-          if (oldName && newName) return oldName === newName;
-          return (
-            d.quality === newDl.quality &&
-            String(d.size || '') === String(newDl.size || '') &&
-            String(d.codec || '') === String(newDl.codec || '') &&
-            String(d.hdr || '') === String(newDl.hdr || '') &&
-            String(d.audio || '') === String(newDl.audio || '') &&
-            String(d.language || '') === String(newDl.language || '') &&
-            (d.season ?? null) === (newDl.season ?? null) &&
-            (d.episode ?? null) === (newDl.episode ?? null)
-          );
-        });
+        const existingDl = existing.downloads.find(d => sameFileVariant(d, newDl));
 
         if (existingDl) {
           for (const link of newDl.links) {
