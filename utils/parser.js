@@ -125,8 +125,7 @@ const PASTE_RE = [
 const IGNORE_RE = [
   /t\.me\//i,/telegram\.me\//i,
   /youtube\.com/i,/youtu\.be/i,/yt\.be/i,/youtube-nocookie\.com/i,
-  /gofile\.io/i,
-  /drive\.google\.com/i,/image\.tmdb\.org/i,/m\.media-amazon\.com/i,
+  /image\.tmdb\.org/i,/m\.media-amazon\.com/i,
   /hotstar/i,/jiohotstar\./i,/jiocinema\./i,
   /primevideo\./i,/netflix\./i,/play\.google\./i,
   /mxplayer\./i,/etvwin/i,/zee5\./i,
@@ -136,7 +135,7 @@ const IGNORE_RE = [
   /x\.com/i,/twitter\.com/i,/instagram\.com/i,/facebook\.com/i,
   /encrypted-tbn0\.gstatic\.com/i,/i\.ibb\.co/i,/iili\.io/i,
   /occ-0-\d+-\d+\./i,/img\d*\.hotstar\.com/i,/i\.slow\.pics/i,
-  /photo\.chelpbot\.me/i,/akamaized\.net/i,/cloudfront\.net/i,
+  /photo\.chelpbot\.me/i,
   /vflix\./i, /vifix\./i, /dtflix\./i, /dotflix\./i,
   /\.(jpg|jpeg|png|webp|gif|svg)(\?.*)?$/i,
 ];
