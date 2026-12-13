@@ -103,6 +103,18 @@ let logFn = (msg) => process.stdout.write(msg + '\n');
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
+function toUnixSeconds(value) {
+  if (value == null) return 0;
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+  }
+  const numeric = Number(value);
+  if (Number.isFinite(numeric)) return Math.floor(numeric > 1e12 ? numeric / 1000 : numeric);
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+}
+
 // ── Load / save crash-recovery progress ──────────────────────
 function loadProgress() {
   try {
@@ -181,6 +193,7 @@ async function withRetry(fn, maxRetries = 4) {
 // ── Core channel scraper ──────────────────────────────────────
 async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDate = 0, onBatch = null } = {}) {
   const peer = `-100${channelId}`;
+  let inputPeer = peer;
   let channelName = `channel_${channelId}`;
   let scanned = 0, collected = 0, skipped = 0, offsetId = 0;
   const msgs_out = [];
@@ -188,10 +201,17 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
 
   try {
     const entity = await withRetry(() => client.getEntity(peer));
+    inputPeer = await withRetry(() => client.getInputEntity(entity));
     channelName = entity.title || entity.username || channelName;
     logFn(`   Name: ${channelName}`);
-  } catch(_) {
-    logFn(`   Could not resolve name, using ID: ${channelId}`);
+  } catch(resolveError) {
+    try {
+      inputPeer = await withRetry(() => client.getInputEntity(peer));
+      logFn(`   Resolved input peer from session cache: ${channelId}`);
+    } catch(inputError) {
+      scanStats.channelErrors.push({ channel_id: channelId, reason: 'input_entity_unresolved', error: String(inputError && inputError.message || inputError).slice(0, 240) });
+      throw new Error(`Channel ${channelId} entity resolution failed: ${inputError.message || resolveError.message}`);
+    }
   }
 
   while (true) {
@@ -199,7 +219,7 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
     try {
       batch = await withRetry(() => client.invoke(
         new Api.messages.GetHistory({
-          peer, offsetId,
+          peer: inputPeer, offsetId,
           offsetDate: 0, addOffset: 0,
           limit: BATCH_SIZE, maxId: 0,
           minId, hash: BigInt(0),
@@ -224,8 +244,9 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
         continue;
       }
 
-      if (minDate > 0 && msg.date < minDate) { hitBoundary = true; break; }
-      if (maxDate > 0 && msg.date > maxDate) { scanned++; scanStats.scanned++; continue; }
+      const messageDate = toUnixSeconds(msg.date);
+      if (messageDate > 0 && minDate > 0 && messageDate < minDate) { hitBoundary = true; break; }
+      if (messageDate > 0 && maxDate > 0 && messageDate > maxDate) { scanned++; scanStats.scanned++; continue; }
       scanned++;
       scanStats.scanned++;
 
