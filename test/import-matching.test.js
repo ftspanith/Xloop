@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { compatibleType, selectExistingMovie, mergeDownloadVariants } = require('../utils/import-matching');
+const { compatibleType, selectExistingMovie, mergeDownloadVariants, sameFileVariant } = require('../utils/import-matching');
 
 test('series and anime can share a parent record, movies cannot', () => {
   assert.equal(compatibleType('anime', 'series'), true);
@@ -72,4 +72,16 @@ test('mergeDownloadVariants does not merge different filenames or episodes', () 
   }]);
   assert.equal(result.addedVariants, 1);
   assert.equal(existing.length, 2);
+});
+
+
+test('variant matcher refuses one-sided filenames and weak size-only matches', () => {
+  assert.equal(sameFileVariant(
+    { quality: '1080p', size: '1.5 GB', filename: 'Film.1080p.mkv', codec: 'x265' },
+    { quality: '1080p', size: '1.5 GB', filename: '', codec: 'x265' }
+  ), false);
+  assert.equal(sameFileVariant(
+    { quality: '1080p', size: '1.5 GB', filename: '', codec: '', hdr: '', audio: '', language: '' },
+    { quality: '1080p', size: '1.5 GB', filename: '', codec: '', hdr: '', audio: '', language: '' }
+  ), false);
 });
