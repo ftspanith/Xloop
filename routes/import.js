@@ -11,7 +11,7 @@ const {
   detectHDR,
   extractAudio,
 } = require('../utils/parser');
-const { normalizeDownloadUrl, comparableUrl } = require('../utils/link-normalization');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl } = require('../utils/link-normalization');
 const { mergeDownloadVariants, selectExistingMovie } = require('../utils/import-matching');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB } = require('../utils/tmdbSearch');
 
@@ -815,16 +815,22 @@ router.post('/search-imdb', auth, async (req, res) => {
 
 // ── POST /api/import/manual-add ─────────────────────────────
 router.post('/manual-add', auth, async (req, res) => {
-  const { title, year, duration, genre, rating, poster, backdrop, streamEmbed, isFeatured, isTrending, links, overwrite } = req.body;
+  const { title, year, duration, genre, rating, poster, backdrop, streamEmbed, isFeatured, isTrending, links, overwrite,
+    type, contentType, isSeries, season, episode, isSeasonPack, seasonStart, seasonEnd } = req.body;
   const { tmdbKey, omdbKey } = resolveKeys(req);
   if (!title)           return res.status(400).json({ message: 'Title required' });
   if (!links?.length)   return res.status(400).json({ message: 'At least one link required' });
 
-  const parsed   = { title, year: year ? parseInt(year) : null, isSeries: false, contentType: 'movie' };
+  const requestedType = String(contentType || type || (isSeries ? 'series' : 'movie')).toLowerCase();
+  const parsed = { title, year: year ? parseInt(year) : null,
+    isSeries: !!isSeries || ['series', 'anime', 'tv'].includes(requestedType),
+    contentType: requestedType === 'tv' ? 'series' : requestedType,
+    season: season ?? null, episode: episode ?? null,
+    isSeasonPack: !!isSeasonPack, seasonStart: seasonStart ?? null, seasonEnd: seasonEnd ?? null };
   const meta     = await fetchMeta(parsed, tmdbKey, omdbKey);
   const finalTitle = meta.title || title;
 
-  const downloads = links.map(link => {
+  const downloads = links.filter(link => link && link.url && !isBareDomainUrl(link.url)).map(link => {
     const fn = link.filename || '';
     return {
       quality:  link.quality  || 'HD',
@@ -838,8 +844,9 @@ router.post('/manual-add', auth, async (req, res) => {
     };
   });
 
+  if (!downloads.length) return res.status(422).json({ message: 'No valid full download URL provided.' });
   const tmdbId = meta.tmdbId || '';
-  const finalType = meta.type || 'movie';
+  const finalType = ['series', 'anime'].includes(parsed.contentType) ? parsed.contentType : (meta.type || 'movie');
   let existing = await findExistingContent({
     tmdbId, imdbId: meta.imdbId, title: finalTitle, year: year || meta.year, type: finalType,
   });
@@ -887,7 +894,7 @@ router.post('/manual-add', auth, async (req, res) => {
   const movie = await Movie.create({
     title: title || finalTitle,
     tmdbId: meta.tmdbId || '',
-    type: meta.type || 'movie',
+    type: finalType,
     totalSeasons: meta.totalSeasons || 0,
     description: meta.description || '',
     poster: poster || meta.poster || '',
@@ -1002,7 +1009,8 @@ router.post('/manual-batch', auth, async (req, res) => {
   // Group by title+year to avoid duplicate TMDB calls
   const groups = {};
   for (const e of entries) {
-    const key = `${(e.title || '').toLowerCase().trim()}__${e.year || ''}`;
+    const entryType = String(e.contentType || e.type || (e.isSeries ? 'series' : 'movie')).toLowerCase();
+    const key = `${(e.title || '').toLowerCase().trim()}__${e.year || ''}__${entryType}`;
     if (!groups[key]) groups[key] = [];
     groups[key].push(e);
   }
