@@ -39,3 +39,37 @@ test('unknown year requires a verified TMDB identity even when only one title ca
   assert.equal(selectExistingMovie([only], { type: 'series' }), null);
   assert.equal(selectExistingMovie([only], { type: 'movie', tmdbId: '329865' }), only);
 });
+
+
+test('IMDb identity is accepted only for a compatible content type', () => {
+  const series = { title: 'Example', imdbId: 'tt1234567', type: 'series' };
+  assert.equal(selectExistingMovie([series], { imdbId: 'tt1234567', type: 'series' }), series);
+  assert.equal(selectExistingMovie([series], { imdbId: 'tt1234567', type: 'movie' }), null);
+});
+
+test('mergeDownloadVariants adds a new mirror even when an earlier mirror already exists', () => {
+  const existing = [{ quality: '1080p', size: '1.5 GB', filename: 'Film.2024.1080p.WEB-DL.mkv',
+    links: [{ host: 'GDFlix', url: 'https://gdflix.dev/file/ABC?token=one' }] }];
+  const result = mergeDownloadVariants(existing, [{
+    quality: '1080p', size: '1.5 GB', filename: 'Film.2024.1080p.WEB-DL.mkv',
+    links: [
+      { host: 'GDFlix', url: 'https://gdflix.to/file/ABC?token=one' },
+      { host: 'HubCloud', url: 'https://hubcloud.foo/file/XYZ?token=two' },
+    ],
+  }]);
+  assert.equal(result.addedLinks, 1);
+  assert.equal(result.addedVariants, 0);
+  assert.equal(existing[0].links.length, 2);
+  assert.equal(existing[0].links[1].url, 'https://hubcloud.one/file/XYZ?token=two');
+});
+
+test('mergeDownloadVariants does not merge different filenames or episodes', () => {
+  const existing = [{ quality: '1080p', size: '1 GB', filename: 'Film.S01E01.mkv',
+    season: 1, episode: 1, links: [{ url: 'https://files.example/one' }] }];
+  const result = mergeDownloadVariants(existing, [{
+    quality: '1080p', size: '1 GB', filename: 'Film.S01E02.mkv',
+    season: 1, episode: 2, links: [{ url: 'https://files.example/two' }],
+  }]);
+  assert.equal(result.addedVariants, 1);
+  assert.equal(existing.length, 2);
+});
