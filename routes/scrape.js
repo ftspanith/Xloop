@@ -13,6 +13,8 @@ const auth     = require('../middleware/auth');
 const { analyzeVariantSet } = require('../utils/variant-intelligence');
 const { getUploadGeneration, abortUploads, isUploadGenerationCurrent } = require('../utils/upload-control');
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('../utils/message-filter');
+const { normalizeDownloadUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
+const { resolveTelegramImportData } = require('../utils/telegram-import');
 // Expose the shared abort action to routes/orchestrator.js.
 router.abortUploads = abortUploads;
 
@@ -228,13 +230,8 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     // MAX_HOSTS removed — store ALL URLs per file, not just 3 per host type.
     // The collection master needs every available cloud link for a given movie.
     const hostRank = h => { const i = HOST_PRIORITY.indexOf(h); return i === -1 ? 99 : i; };
-    const CDN_RE = [/\.(m3u8|ts|m4s)(\?|$)/i, /\/(image|img|thumbnail|poster|banner|cover)\//i,
-      /\/(uploads?|wp-content|static|assets?)\//i, /cdn\.(hotstar|zee5|sonyliv)/i,
-      /vod\d*\./i, /img\d*\./i, /thumbs?\./i, /akamaized\.net/i, /cloudfront\.net/i];
-    const isJunkUrl = u => { if (!u) return true;
-      if (/workers\.dev/i.test(u)) return !/\.(mkv|mp4|avi|zip|rar)([?#]|$)/i.test(u);
-      return CDN_RE.some(r => r.test(u)); };
-    const slotKey = e => {
+    const isJunkUrl = isJunkDownloadUrl;
+        const slotKey = e => {
       const sz = (e.size||'').replace(/\s/g,'').toLowerCase();
       const fn = (e.filename||'').toLowerCase().trim().slice(0,80);
       let d = '';
@@ -249,28 +246,16 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
     for (const msg of messages) {
       if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
       const linkPurposes = getLinkPurposeMap(msg);
-      let rawText = '';
-      if (typeof msg.text === 'string') rawText = msg.text;
-      else if (Array.isArray(msg.text)) rawText = msg.text.map(p => {
-        if (typeof p === 'string') return p;
-        if (p.type === 'text_link' && p.href) return `${p.text}\n${p.href}\n`;
-        return p.text || '';
-      }).join('');
-      if (msg.reply_markup?.inline_keyboard) {
-        for (const row of msg.reply_markup.inline_keyboard)
-          for (const btn of (row||[])) if (btn.url) rawText += `\n${btn.url}`;
-      }
-      if (!rawText.trim()) { skipped++; continue; }
-      const parsed = parseMessageBlock(rawText, msg.id);
-      if (!parsed || !parsed.downloads?.length || !parsed.title || isJunkTitle(parsed.title)) { skipped++; continue; }
+      const { rawText, parsed, parserConfirmedUrls } = resolveTelegramImportData(msg, parseMessageBlock);
+      if (!rawText.trim() || !parsed) { skipped++; continue; }
 
       const msgSlots = new Map();
       for (const dl of parsed.downloads) {
         const lang = dl.language || parsed.language || '';
         if (!dl.size && !dl.filename && !lang && dl.season === null && !parsed.title) continue;
         for (const link of dl.links) {
-          const url = link.url.replace(/^http:\/\//i,'https://').replace(/\/$/,'');
-          if (!isImportableLink(url, linkPurposes) || isJunkUrl(url) || seenUrls.has(url)) continue;
+          const url = normalizeDownloadUrl(link.url);
+          if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isJunkUrl(url) || seenUrls.has(url)) continue;
           const urlType = classifyUrl(url);
           if (urlType === 'Ignore' || urlType === 'Paste') continue;
           const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
