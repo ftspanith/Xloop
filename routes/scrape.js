@@ -519,6 +519,10 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
       e.uploadBatch = batchId;
       if (sourceAccount) e.sourceAccount = sourceAccount;
     });
+    for (let i = links.length - 1; i >= 0; i--) {
+      if (!links[i].url || isBareDomainUrl(links[i].url)) links.splice(i, 1);
+    }
+    if (!links.length) return res.status(422).json({ message: 'No full download URLs remain after validation. Existing links were left untouched.' });
 
     const CHUNK = 500;
     for (let i = 0; i < links.length; i += CHUNK) {
@@ -534,8 +538,9 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
         const existingUrls = new Set(existing.map(e => comparableUrl(e.url)));
         const seenIncoming = new Set();
         const uniqueLinks = slice.filter(l => {
-          if (!l.url || existingUrls.has(l.url) || seenIncoming.has(l.url)) return false;
-          seenIncoming.add(l.url);
+          const key = comparableUrl(l.url);
+          if (!l.url || isBareDomainUrl(l.url) || existingUrls.has(key) || seenIncoming.has(key)) return false;
+          seenIncoming.add(key);
           return true;
         });
         if (uniqueLinks.length > 0) {
