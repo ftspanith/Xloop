@@ -11,7 +11,7 @@ const path = require('path');
 const mongoose = require('mongoose');
 const { parseMessageBlock, isJunkTitle, classifyUrl } = require('./utils/parser');
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
-const { normalizeDownloadUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
 const { resolveTelegramImportData } = require('./utils/telegram-import');
 
 const FILES = {
@@ -90,7 +90,7 @@ function extractLinksFromMessages(messages, account) {
         if (!link || !link.url) continue;
         const url = normalizeDownloadUrl(link.url);
         if (!isImportableLink(url, classifiedLinkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) })) continue;
-        if (isJunkUrl(url) || seenUrls.has(url)) continue;
+        if (isBareDomainUrl(url) || isJunkUrl(url) || seenUrls.has(comparableUrl(url))) continue;
         const host = typeof classifyUrl === 'function'
           ? classifyUrl(url)
           : (/gdflix|hubcloud|gdlink|fpgo/i.test(url) ? 'GDFlix' : 'Direct');
@@ -144,7 +144,7 @@ function extractLinksFromMessages(messages, account) {
       slot.sort((a, b) => hostRank(a.host) - hostRank(b.host));
       for (const entry of slot) {
         if (seenUrls.has(entry.url)) continue;
-        seenUrls.add(entry.url);
+        seenUrls.add(comparableUrl(entry.url));
         extracted.push(entry);
       }
     }
