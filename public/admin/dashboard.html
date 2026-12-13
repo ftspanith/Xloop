@@ -1001,8 +1001,16 @@
       try {
         const parsed = new URL(raw);
         parsed.protocol = 'https:';
-        parsed.hostname = parsed.hostname.toLowerCase();
-        parsed.hash = '';
+        const host = parsed.hostname.toLowerCase();
+        if (/^(?:[a-z0-9-]+\.)*gdflix\.(?:dev|to|one|link|net|dad|cfd|xyz)$/i.test(host) || host === 'gdlink.dev') {
+          parsed.hostname = 'gdflix.dev';
+        } else if (/^(?:[a-z0-9-]+\.)*hubcloud\.(?:foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best)$/i.test(host)
+          || /^(?:[a-z0-9-]+\.)*drivehub\.(?:dev|to|in|online)$/i.test(host)) {
+          parsed.hostname = 'hubcloud.one';
+        } else {
+          parsed.hostname = host;
+        }
+        // Preserve signed query parameters and URL fragments.
         return parsed.toString().replace(/\/$/, '');
       } catch (_) {
         return raw.replace(/^http:\/\//i, 'https:').replace(/\/$/, '');
