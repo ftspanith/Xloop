@@ -15,6 +15,7 @@ const { getUploadGeneration, abortUploads, isUploadGenerationCurrent } = require
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('../utils/message-filter');
 const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
 const { resolveTelegramImportData } = require('../utils/telegram-import');
+const { resolveMissingSizes } = require('../utils/link-size-scraper');
 // Expose the shared abort action to routes/orchestrator.js.
 router.abortUploads = abortUploads;
 
@@ -22,6 +23,28 @@ const ROOT          = path.join(__dirname, '..');
 const SCRAPE_SCRIPT = path.join(ROOT, 'scrape_api.js');
 const os = require('os');
 const EXPORT_FILE   = process.env.VERCEL ? path.join(os.tmpdir(), 'telegram_export.json') : path.join(ROOT, 'telegram_export.json');
+
+/**
+ * Resolve sizes only for a small, bounded set of recognized file-host pages.
+ * The helper rejects non-provider hosts and private/reserved IP destinations.
+ * Links that cannot be inspected are still retained by the importer.
+ */
+router.post('/resolve-missing-sizes', auth, async (req, res) => {
+  try {
+    const links = req.body && req.body.links;
+    if (!Array.isArray(links)) {
+      return res.status(400).json({ error: 'links must be an array', results: [] });
+    }
+    if (links.length > 100) {
+      return res.status(413).json({ error: 'A maximum of 100 links can be checked per request.', results: [] });
+    }
+    const result = await resolveMissingSizes(links, { limit: 20, concurrency: 5 });
+    return res.json({ ok: true, ...result });
+  } catch (error) {
+    return res.status(500).json({ error: 'Could not inspect missing file sizes.', results: [] });
+  }
+});
+
 
 // ── Sync status helpers — stored in MongoDB so they persist on Vercel ────────
 const SYNC_CACHE_KEY = '_scrape_sync_status';
