@@ -480,7 +480,33 @@
     .scope-btn:hover { border-color:rgba(229,9,20,0.4); color:rgba(255,255,255,0.7); }
     .scope-btn.scope-active { border-color:#e50914; background:rgba(229,9,20,0.12); color:#e50914; }
     #scopeTitleInput:focus { border-color:rgba(229,9,20,0.5); }
-  </style>
+  
+  /* Telegram export preview: per-contact clean links and animated copy actions */
+  .dash-contact-preview { display:none; grid-template-columns:1fr; gap:9px; margin-top:11px; }
+  .dash-contact-preview-summary { color:rgba(255,255,255,.52); font-size:.68rem; line-height:1.5; padding:7px 9px; border-radius:8px; background:rgba(255,255,255,.035); }
+  .dash-contact-card { min-width:0; border:1px solid rgba(255,255,255,.09); background:rgba(255,255,255,.035); border-radius:10px; padding:10px; }
+  .dash-contact-card-head { display:flex; align-items:center; justify-content:space-between; gap:9px; margin-bottom:8px; }
+  .dash-contact-name { color:#fff; font-size:.75rem; font-weight:800; overflow-wrap:anywhere; }
+  .dash-contact-meta { color:rgba(255,255,255,.42); font-size:.65rem; margin-top:3px; line-height:1.45; }
+  .dash-contact-links { display:grid; gap:6px; }
+  .dash-contact-link-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; padding:7px 8px; border-radius:7px; background:rgba(0,0,0,.22); }
+  .dash-contact-link-title { color:rgba(255,255,255,.82); font-size:.68rem; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dash-contact-link-url { display:block; color:rgba(255,255,255,.38); font-size:.61rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:3px; }
+  .dash-contact-link-size { display:inline-block; margin-top:4px; color:rgba(99,179,237,.9); font-size:.6rem; }
+  .dash-contact-copy { flex-shrink:0; border:1px solid rgba(99,179,237,.28); background:rgba(99,179,237,.09); color:#8ccfff; border-radius:7px; padding:5px 8px; font-size:.64rem; font-weight:800; cursor:pointer; transition:background .18s,border-color .18s,transform .18s; }
+  .dash-contact-copy:hover:not(:disabled) { background:rgba(99,179,237,.17); border-color:rgba(99,179,237,.5); transform:translateY(-1px); }
+  .dash-contact-copy:disabled { opacity:.32; cursor:not-allowed; }
+  .dash-contact-copy.copied { color:#4ade80; border-color:rgba(74,222,128,.45); background:rgba(74,222,128,.13); animation:dashCopyPulse .48s ease; }
+  .dash-contact-more { margin-top:7px; color:rgba(255,255,255,.48); font-size:.65rem; cursor:pointer; }
+  .dash-contact-more summary { padding:5px 2px; }
+  .dash-contact-more .dash-contact-links { margin-top:5px; }
+  @keyframes dashCopyPulse { 0%{transform:scale(1)} 35%{transform:scale(1.07)} 70%{transform:scale(.97)} 100%{transform:scale(1)} }
+  @media(max-width:540px) {
+    .dash-contact-link-row { grid-template-columns:minmax(0,1fr) auto; gap:5px; padding:6px; }
+    .dash-contact-copy { padding:5px 6px; font-size:.6rem; }
+  }
+
+</style>
 </head>
 <body>
 <div class="admin-layout">
@@ -665,6 +691,7 @@
             </label>
             <input type="file" id="dashExportFile" accept="application/json,.json" style="display:none;" onchange="dashPreviewExport(this)">
             <span id="dashExportFileName" style="display:block; margin-top:5px; font-size:0.68rem; color:rgba(255,255,255,0.35);">No file selected</span>
+            <div id="dashContactPreview1" class="dash-contact-preview" aria-live="polite"></div>
           </div>
           <div id="acc1AutoInfo" style="font-size:0.68rem; color:rgba(255,255,255,0.35);">Uses existing auto-synced data</div>
         </div>
@@ -693,6 +720,7 @@
             </label>
             <input type="file" id="dashExportFile2" accept="application/json,.json" style="display:none;" onchange="dashPreviewExport2(this)">
             <span id="dashExportFileName2" style="display:block; margin-top:5px; font-size:0.68rem; color:rgba(255,255,255,0.35);">No file selected</span>
+            <div id="dashContactPreview2" class="dash-contact-preview" aria-live="polite"></div>
           </div>
           <div id="acc2AutoInfo" style="font-size:0.68rem; color:rgba(255,255,255,0.35);">Merges with existing auto-synced data</div>
         </div>
@@ -900,26 +928,51 @@
   let _dashRawFiles = [];   // acc1 (replace)
   let _dashRawFiles2 = [];  // acc2 (merge)
 
-  function dashPreviewExport(input) {
+  let _dashPreparedExports = { 1: null, 2: null };
+  const _dashContactGroupsByAccount = { 1: [], 2: [] };
+
+  async function dashPreviewExport(input) {
     _dashRawFiles = Array.from(input.files || []);
+    _dashPreparedExports[1] = null;
     const nameEl = document.getElementById('dashExportFileName');
-    if (!_dashRawFiles.length) { nameEl.textContent = 'No file selected'; updateOrchestratorButtonLabel(); return; }
+    const preview = document.getElementById('dashContactPreview1');
+    if (!_dashRawFiles.length) {
+      nameEl.textContent = 'No file selected';
+      if (preview) { preview.style.display = 'none'; preview.innerHTML = ''; }
+      _dashContactGroupsByAccount[1] = [];
+      updateOrchestratorButtonLabel();
+      return;
+    }
     const file = _dashRawFiles[0];
     const mb = (file.size / 1024 / 1024).toFixed(1);
     nameEl.textContent = `Acc 1: ${file.name} (${mb} MB)`;
     nameEl.style.color = '#fff';
+    if (preview) { preview.style.display = 'grid'; preview.innerHTML = '<div class="dash-contact-preview-summary">Reading export and cleaning links…</div>'; }
     updateOrchestratorButtonLabel();
+    try { await parseAccountExport(file, 1); }
+    catch (error) { dashSetContactPreviewMessage(1, error.message || 'Could not preview this export.', true); }
   }
 
-  function dashPreviewExport2(input) {
+  async function dashPreviewExport2(input) {
     _dashRawFiles2 = Array.from(input.files || []);
+    _dashPreparedExports[2] = null;
     const nameEl = document.getElementById('dashExportFileName2');
-    if (!_dashRawFiles2.length) { nameEl.textContent = 'No file selected'; updateOrchestratorButtonLabel(); return; }
+    const preview = document.getElementById('dashContactPreview2');
+    if (!_dashRawFiles2.length) {
+      nameEl.textContent = 'No file selected';
+      if (preview) { preview.style.display = 'none'; preview.innerHTML = ''; }
+      _dashContactGroupsByAccount[2] = [];
+      updateOrchestratorButtonLabel();
+      return;
+    }
     const file = _dashRawFiles2[0];
     const mb = (file.size / 1024 / 1024).toFixed(1);
     nameEl.textContent = `Acc 2: ${file.name} (${mb} MB)`;
     nameEl.style.color = '#fff';
+    if (preview) { preview.style.display = 'grid'; preview.innerHTML = '<div class="dash-contact-preview-summary">Reading export and cleaning links…</div>'; }
     updateOrchestratorButtonLabel();
+    try { await parseAccountExport(file, 2); }
+    catch (error) { dashSetContactPreviewMessage(2, error.message || 'Could not preview this export.', true); }
   }
   // ── Client-side URL classifier (mirrors utils/parser.js classifyUrl) ────────
   const _IGNORE_RE = [/t\.me\//i,/telegram\.me\//i,/youtube\.com/i,/youtu\.be/i,/image\.tmdb\.org/i,/m\.media-amazon\.com/i,/hotstar/i,/jiohotstar\./i,/jiocinema\./i,/primevideo\./i,/netflix\./i,/play\.google\./i,/mxplayer\./i,/zee5\./i,/aha\.(video|in|com)/i,/sonyliv\./i,/x\.com/i,/twitter\.com/i,/instagram\.com/i,/facebook\.com/i,/vflix\./i,/vifix\./i,/\.(jpg|jpeg|png|webp|gif|svg)(\?.*)?$/i];
@@ -1015,12 +1068,14 @@
         return raw.replace(/^http:\/\//i, 'https:').replace(/\/$/, '');
       }
     };
-    const addEntry = (entry, url) => {
+    const addEntry = (entry, url, contact = {}) => {
       const clean = normalizeImportUrl(url);
       if (!clean || seenUrls.has(clean) || _isJunkUrl(clean)) return;
       const host = _classifyUrl(clean);
       if (host === 'Ignore' || host === 'Paste') return;
-      const complete = { ...entry, url: clean, host: host === 'Shortlink' ? 'Shortlink' : host,
+      const contactId = String(contact.id || '').trim();
+      const contactName = String(contact.name || '').trim() || (contactId ? 'Contact ' + contactId : 'Unknown contact');
+      const complete = { ...entry, contactName, contactId, url: clean, host: host === 'Shortlink' ? 'Shortlink' : host,
         sourceAccount: ['1','2'].includes(String(sourceAccount)) ? String(sourceAccount) : '',
         bypassedUrl: null, isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(clean) };
       seenUrls.add(clean);
@@ -1035,6 +1090,10 @@
       if (classification && classification.is_download !== true) { skipped++; continue; }
 
       const metadata = msg.content_metadata || {};
+      const contact = {
+        name: String(msg.channel_name || msg.chat_name || msg.chat_title || msg.contact_name || msg.peer_name || msg.sender_name || '').trim(),
+        id: String(msg.channel_id == null ? (msg.chat_id == null ? (msg.contact_id == null ? '' : msg.contact_id) : msg.chat_id) : msg.channel_id).trim()
+      };
       const purposeMap = new Map();
       for (const link of (Array.isArray(msg.links) ? msg.links : [])) {
         if (!link || !link.url) continue;
@@ -1081,7 +1140,7 @@
               imdbId: metadata.imdb_id || null,
               tmdbIdHint: metadata.tmdb_id_hint || null,
             };
-            addEntry(entry, url);
+            addEntry(entry, url, contact);
             usedCanonicalMetadata = true;
           }
         }
@@ -1176,13 +1235,170 @@
           source: '',
           imdbId: metadata.imdb_id || null,
           tmdbIdHint: metadata.tmdb_id_hint || null,
-        }, url);
+        }, url, contact);
       }
     }
 
     const priority = host => { const index = HOST_PRIORITY.indexOf(host); return index < 0 ? 99 : index; };
     extracted.sort((a, b) => priority(a.host) - priority(b.host));
     return { links: [...extracted, ...shortlinks], skipped };
+  }
+
+
+  // ── Per-contact cleaned-link preview and copy actions ───────────────────────
+  function _isCleanCopyLink(entry) {
+    if (!entry || !entry.url || entry.host === 'Shortlink') return false;
+    try {
+      const parsed = new URL(String(entry.url));
+      if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
+      if (!parsed.hostname || !parsed.hostname.includes('.')) return false;
+      if (parsed.pathname === '/' && !parsed.search && !parsed.hash) return false;
+      const kind = _classifyUrl(parsed.toString());
+      return kind !== 'Ignore' && kind !== 'Paste' && !_isJunkUrl(parsed.toString());
+    } catch (_) { return false; }
+  }
+
+  function dashEscapePreviewHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function dashSetContactPreviewMessage(account, message, isError) {
+    const panel = document.getElementById('dashContactPreview' + account);
+    if (!panel) return;
+    panel.style.display = 'grid';
+    panel.innerHTML = '<div class="dash-contact-preview-summary" style="color:' +
+      (isError ? '#fca5a5' : 'rgba(255,255,255,.52)') + ';">' +
+      dashEscapePreviewHtml(message) + '</div>';
+  }
+
+  async function dashCopyText(value, button) {
+    const text = String(value || '').trim();
+    if (!text || (button && button.disabled)) return;
+    const original = button ? (button.dataset.originalText || button.textContent) : '';
+    const markCopied = () => {
+      if (!button) return;
+      button.dataset.originalText = original;
+      button.classList.remove('copied');
+      void button.offsetWidth;
+      button.classList.add('copied');
+      button.textContent = 'Copied ✓';
+      setTimeout(() => {
+        if (!button.isConnected) return;
+        button.classList.remove('copied');
+        button.textContent = button.dataset.originalText || original;
+      }, 1500);
+    };
+    const fallback = () => {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(area);
+      if (copied) markCopied();
+      else if (typeof showToast === 'function') showToast('Could not copy links', true);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try { await navigator.clipboard.writeText(text); markCopied(); }
+      catch (_) { fallback(); }
+    } else fallback();
+  }
+
+  function dashCopyContactGroup(account, groupIndex, button) {
+    const groups = _dashContactGroupsByAccount[String(account)] || [];
+    const group = groups[groupIndex];
+    if (!group) return;
+    const text = group.links.filter(_isCleanCopyLink).map(link => link.url).join('\n');
+    dashCopyText(text, button);
+  }
+
+  function dashCopyContactLink(account, groupIndex, linkIndex, button) {
+    const groups = _dashContactGroupsByAccount[String(account)] || [];
+    const group = groups[groupIndex];
+    const link = group && group.links[linkIndex];
+    if (link && _isCleanCopyLink(link)) dashCopyText(link.url, button);
+  }
+
+  function dashRenderContactPreview(account, links, lookup) {
+    const panel = document.getElementById('dashContactPreview' + account);
+    if (!panel) return;
+    const sourceLinks = Array.isArray(links) ? links.filter(link => {
+      if (!link || !link.url) return false;
+      try {
+        const url = new URL(String(link.url));
+        return ['https:', 'http:'].includes(url.protocol) && !_isJunkUrl(url.toString())
+          && !['Ignore', 'Paste'].includes(_classifyUrl(url.toString()));
+      } catch (_) { return false; }
+    }) : [];
+    const grouped = new Map();
+    for (const link of sourceLinks) {
+      const id = String(link.contactId || '').trim();
+      const name = String(link.contactName || '').trim() || (id ? 'Contact ' + id : 'Unknown contact');
+      const key = id ? 'id:' + id : 'name:' + name.toLowerCase();
+      if (!grouped.has(key)) grouped.set(key, { name, id, links: [] });
+      grouped.get(key).links.push(link);
+    }
+    const groups = Array.from(grouped.values()).sort((a, b) => a.name.localeCompare(b.name));
+    _dashContactGroupsByAccount[String(account)] = groups;
+
+    const cleanCount = sourceLinks.filter(_isCleanCopyLink).length;
+    const missingCount = sourceLinks.filter(link => !String(link.size || '').trim()).length;
+    const lookupInfo = lookup || {};
+    let lookupText = missingCount + ' links have no detected size and are retained.';
+    if (lookupInfo.checked) {
+      lookupText += ' Checked ' + lookupInfo.checked + ' provider pages; recovered ' + lookupInfo.enriched + ' sizes.';
+      if (lookupInfo.remaining) lookupText += ' ' + lookupInfo.remaining + ' eligible links remain unchecked.';
+    } else if (lookupInfo.failed) {
+      lookupText += ' Automatic size lookup was unavailable; no links were dropped.';
+    }
+    panel.style.display = 'grid';
+    if (!groups.length) {
+      panel.innerHTML = '<div class="dash-contact-preview-summary">No supported download links were found in this export.</div>';
+      return;
+    }
+
+    const renderRow = (entry, groupIndex, linkIndex) => {
+      const title = entry.filename || entry.title || 'Download link';
+      const safe = _isCleanCopyLink(entry);
+      const sizeLabel = String(entry.size || '').trim() || 'Size not found · link retained';
+      return '<div class="dash-contact-link-row">' +
+        '<div style="min-width:0;">' +
+          '<div class="dash-contact-link-title" title="' + dashEscapePreviewHtml(title) + '">' + dashEscapePreviewHtml(title) + '</div>' +
+          '<code class="dash-contact-link-url" title="' + dashEscapePreviewHtml(entry.url) + '">' + dashEscapePreviewHtml(entry.url) + '</code>' +
+          '<span class="dash-contact-link-size">' + dashEscapePreviewHtml(sizeLabel) + '</span>' +
+        '</div>' +
+        '<button type="button" class="dash-contact-copy" ' + (safe ? 'onclick="dashCopyContactLink(' + account + ',' + groupIndex + ',' + linkIndex + ',this)"' : 'disabled title="Not a clean final download URL"') + '>Copy</button>' +
+      '</div>';
+    };
+
+    const cards = groups.map((group, groupIndex) => {
+      const copyCount = group.links.filter(_isCleanCopyLink).length;
+      const noSize = group.links.filter(link => !String(link.size || '').trim()).length;
+      const first = group.links.slice(0, 6).map((entry, index) => renderRow(entry, groupIndex, index)).join('');
+      const rest = group.links.slice(6).map((entry, index) => renderRow(entry, groupIndex, index + 6)).join('');
+      return '<section class="dash-contact-card">' +
+        '<div class="dash-contact-card-head">' +
+          '<div style="min-width:0;">' +
+            '<div class="dash-contact-name">' + dashEscapePreviewHtml(group.name) + '</div>' +
+            '<div class="dash-contact-meta">' + group.links.length + ' links · ' + copyCount + ' clean copyable · ' + noSize + ' missing sizes' +
+              (group.id ? ' · ID ' + dashEscapePreviewHtml(group.id) : '') + '</div>' +
+          '</div>' +
+          '<button type="button" class="dash-contact-copy" ' + (copyCount ? 'onclick="dashCopyContactGroup(' + account + ',' + groupIndex + ',this)"' : 'disabled title="No clean final download links"') + '>Copy All (' + copyCount + ')</button>' +
+        '</div>' +
+        '<div class="dash-contact-links">' + first + '</div>' +
+        (rest ? '<details class="dash-contact-more"><summary>Show ' + (group.links.length - 6) + ' more links</summary><div class="dash-contact-links">' + rest + '</div></details>' : '') +
+      '</section>';
+    }).join('');
+
+    panel.innerHTML =
+      '<div class="dash-contact-preview-summary">' + sourceLinks.length + ' links across ' + groups.length +
+      ' contacts · ' + cleanCount + ' clean links available to copy. ' + dashEscapePreviewHtml(lookupText) + '</div>' + cards;
   }
 
   // ── Per-account Source Selector ──────────────────────────────────────────────
@@ -1574,16 +1790,83 @@
     });
   }
 
+  async function dashEnrichMissingSizes(links) {
+    const candidates = (Array.isArray(links) ? links : [])
+      .filter(link => !String(link.size || '').trim() && _isCleanCopyLink(link));
+    if (!candidates.length) return { eligible: 0, checked: 0, enriched: 0, remaining: 0, failed: false };
+
+    const token = getToken();
+    if (!token) return { eligible: candidates.length, checked: 0, enriched: 0, remaining: candidates.length, failed: true };
+
+    try {
+      const submitted = candidates.slice(0, 100);
+      const response = await fetch('/api/scrape/resolve-missing-sizes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ links: submitted.map(link => ({ url: link.url })) })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'File-size lookup failed.');
+      const sizeByUrl = new Map((Array.isArray(data.results) ? data.results : [])
+        .filter(result => result && result.size)
+        .map(result => [normalizeImportUrl(result.url), String(result.size)]));
+      let enriched = 0;
+      for (const link of links) {
+        const found = sizeByUrl.get(normalizeImportUrl(link.url));
+        if (!String(link.size || '').trim() && found) { link.size = found; enriched++; }
+      }
+      return {
+        eligible: Number(data.eligible || 0),
+        checked: Number(data.checked || 0),
+        enriched,
+        remaining: Number(data.remaining || 0) + Math.max(0, candidates.length - submitted.length),
+        failed: false
+      };
+    } catch (_) {
+      return { eligible: candidates.length, checked: 0, enriched: 0, remaining: candidates.length, failed: true };
+    }
+  }
+
   async function parseAccountExport(file, account) {
-    const raw = await readFileAsText(file);
-    let parsed;
-    try { parsed = JSON.parse(raw); }
-    catch (_) { throw new Error(`Account ${account}: selected file is not valid JSON.`); }
-    const messages = Array.isArray(parsed) ? parsed : parsed?.messages;
-    if (!Array.isArray(messages)) throw new Error(`Account ${account}: JSON must contain a messages array.`);
-    const result = _parseMessages(messages, String(account));
-    if (!result.links.length) throw new Error(`Account ${account}: no supported download links were found.`);
-    return { messages, links: result.links, skipped: result.skipped };
+    const key = String(account);
+    const cached = _dashPreparedExports[key];
+    if (cached && cached.file === file) {
+      if (cached.data) return cached.data;
+      if (cached.promise) return cached.promise;
+    }
+
+    const promise = (async () => {
+      const raw = await readFileAsText(file);
+      let parsed;
+      try { parsed = JSON.parse(raw); }
+      catch (_) { throw new Error(`Account ${account}: selected file is not valid JSON.`); }
+      const messages = Array.isArray(parsed) ? parsed : parsed?.messages;
+      if (!Array.isArray(messages)) throw new Error(`Account ${account}: JSON must contain a messages array.`);
+      const result = _parseMessages(messages, key);
+      if (!result.links.length) throw new Error(`Account ${account}: no supported download links were found.`);
+
+      // Missing size is not a reason to discard a valid link. Inspect only a bounded
+      // number of recognized provider pages, then keep any unresolved links intact.
+      const sizeLookup = await dashEnrichMissingSizes(result.links);
+      const prepared = { messages, links: result.links, skipped: result.skipped, sizeLookup };
+      const currentFiles = key === '1' ? _dashRawFiles : _dashRawFiles2;
+      if (currentFiles[0] === file) dashRenderContactPreview(key, prepared.links, sizeLookup);
+      return prepared;
+    })();
+
+    _dashPreparedExports[key] = { file, promise };
+    try {
+      const data = await promise;
+      if (_dashPreparedExports[key] && _dashPreparedExports[key].promise === promise) {
+        _dashPreparedExports[key] = { file, data };
+      }
+      return data;
+    } catch (error) {
+      if (_dashPreparedExports[key] && _dashPreparedExports[key].promise === promise) {
+        _dashPreparedExports[key] = null;
+      }
+      throw error;
+    }
   }
 
   async function startPipeline2(resume = false) {
