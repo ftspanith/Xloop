@@ -985,61 +985,182 @@
     return '';
   }
 
-  // ── Lightweight client-side message parser ────────────────────────────────
+  // ── Import parser: prefer canonical scraper metadata, retain legacy fallback ──
+  // The previous lightweight parser treated the first non-URL line as the title.
+  // That promoted release headers (for example "2160p JIO WEB-DL") to movie titles
+  // and ignored the scraper's classification/link-purpose metadata.
   function _parseMessages(messages, sourceAccount = '') {
     const extracted = [], shortlinks = [];
     const seenUrls = new Set();
     let skipped = 0;
-    const URL_RE = /https?:\/\/\S+/gi;
+
+    const URL_RE = /https?:\\/\\/\\S+/gi;
     const HOST_PRIORITY = ['GDFlix','HubCloud','FilePress','DTFlix','TMBCloud','Direct','Download','Shortlink'];
-    for (const msg of messages) {
-      let rawText = '';
-      if (typeof msg.text === 'string') rawText = msg.text;
-      else if (Array.isArray(msg.text)) rawText = msg.text.map(p => {
-        if (typeof p === 'string') return p;
-        if (p.type === 'text_link' && p.href) return `${p.text}\n${p.href}\n`;
-        return p.text || '';
-      }).join('');
+    const normalizeImportUrl = value => {
+      const raw = String(value || '').trim().replace(/[)>\\],;'"]+$/, '');
+      try {
+        const parsed = new URL(raw);
+        parsed.protocol = 'https:';
+        parsed.hostname = parsed.hostname.toLowerCase();
+        parsed.hash = '';
+        return parsed.toString().replace(/\\/$/, '');
+      } catch (_) {
+        return raw.replace(/^http:\\/\\//i, 'https:').replace(/\\/$/, '');
+      }
+    };
+    const addEntry = (entry, url) => {
+      const clean = normalizeImportUrl(url);
+      if (!clean || seenUrls.has(clean) || _isJunkUrl(clean)) return;
+      const host = _classifyUrl(clean);
+      if (host === 'Ignore' || host === 'Paste') return;
+      const complete = { ...entry, url: clean, host: host === 'Shortlink' ? 'Shortlink' : host,
+        sourceAccount: ['1','2'].includes(String(sourceAccount)) ? String(sourceAccount) : '',
+        bypassedUrl: null, isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(clean) };
+      seenUrls.add(clean);
+      if (host === 'Shortlink') shortlinks.push(complete);
+      else extracted.push(complete);
+    };
+
+    for (const msg of (Array.isArray(messages) ? messages : [])) {
+      if (!msg || typeof msg !== 'object') { skipped++; continue; }
+
+      const classification = msg.classification;
+      if (classification && classification.is_download !== true) { skipped++; continue; }
+
+      const metadata = msg.content_metadata || {};
+      const purposeMap = new Map();
+      for (const link of (Array.isArray(msg.links) ? msg.links : [])) {
+        if (!link || !link.url) continue;
+        purposeMap.set(normalizeImportUrl(link.url), String(link.purpose || 'unknown').toLowerCase());
+      }
+      const hasLinkPurposes = purposeMap.size > 0;
+      const purposeAllows = url => {
+        if (!hasLinkPurposes) return true; // legacy Telegram exports have no purpose annotations
+        return purposeMap.get(normalizeImportUrl(url)) === 'download';
+      };
+
+      // Canonical scraper exports already contain parsed title, year, season packs,
+      // per-file names and technical metadata. Use these instead of reparsing headers.
+      const parsedDownloads = Array.isArray(metadata.downloads) ? metadata.downloads : [];
+      let usedCanonicalMetadata = false;
+      if (parsedDownloads.length) {
+        for (const dl of parsedDownloads) {
+          const dlLinks = Array.isArray(dl.links) ? dl.links : [];
+          for (const link of dlLinks) {
+            const url = typeof link === 'string' ? link : link && link.url;
+            if (!url || !purposeAllows(url)) continue;
+            const entry = {
+              messageId: msg.id,
+              title: metadata.title || metadata.raw_title || '',
+              year: metadata.year == null ? null : Number(metadata.year),
+              contentType: metadata.content_type || 'movie',
+              isSeries: !!metadata.is_series,
+              season: dl.season == null ? (metadata.season == null ? null : metadata.season) : dl.season,
+              episode: dl.episode == null ? (metadata.episode == null ? null : metadata.episode) : dl.episode,
+              isSeasonPack: dl.isSeasonPack == null ? !!metadata.is_season_pack : !!dl.isSeasonPack,
+              seasonStart: dl.seasonStart == null ? (metadata.season_start ?? null) : dl.seasonStart,
+              seasonEnd: dl.seasonEnd == null ? (metadata.season_end ?? null) : dl.seasonEnd,
+              language: dl.language || metadata.language || '',
+              quality: dl.quality || metadata.quality || 'HD',
+              size: dl.size || (metadata.file && metadata.file.size) || '',
+              filename: dl.filename || (metadata.file && metadata.file.filename) || metadata.raw_title || '',
+              container: dl.container || (metadata.file && metadata.file.container) || '',
+              codec: dl.codec || (metadata.file && metadata.file.codec) || '',
+              hdr: dl.hdr || (metadata.file && metadata.file.hdr) || '',
+              audio: dl.audio || (metadata.file && metadata.file.audio) || '',
+              bitDepth: dl.bitDepth || (metadata.file && metadata.file.bit_depth) || '',
+              audioChannels: dl.audioChannels || (metadata.file && metadata.file.audio_channels) || '',
+              source: dl.source || '',
+              imdbId: metadata.imdb_id || null,
+              tmdbIdHint: metadata.tmdb_id_hint || null,
+            };
+            addEntry(entry, url);
+            usedCanonicalMetadata = true;
+          }
+        }
+      }
+      if (usedCanonicalMetadata) continue;
+
+      // Legacy fallback: reconstruct the message text and append annotated links
+      // so hidden text-entity URLs are not lost when the export omitted raw URLs.
+      let rawText = typeof msg.raw_text === 'string' && msg.raw_text
+        ? msg.raw_text
+        : (typeof msg.text === 'string' ? msg.text : '');
+      if (Array.isArray(msg.text)) {
+        rawText = msg.text.map(part => {
+          if (typeof part === 'string') return part;
+          if (part && part.type === 'text_link' && part.href) return `${part.text || ''}\\n${part.href}\\n`;
+          return part && part.text || '';
+        }).join('');
+      }
       if (msg.reply_markup?.inline_keyboard) {
-        for (const row of msg.reply_markup.inline_keyboard)
-          for (const btn of (row||[])) if (btn.url) rawText += `\n${btn.url}`;
+        for (const row of msg.reply_markup.inline_keyboard) {
+          for (const btn of (row || [])) if (btn && btn.url) rawText += `\\n${btn.url}`;
+        }
+      }
+      for (const link of (Array.isArray(msg.links) ? msg.links : [])) {
+        if (link && link.url && purposeAllows(link.url) && !rawText.includes(link.url)) rawText += `\\n${link.url}`;
       }
       if (!rawText.trim()) { skipped++; continue; }
+
       const urls = rawText.match(URL_RE) || [];
-      const validUrls = urls.map(u=>u.replace(/[)>\],;'"]+$/,'')).filter(u=>{
-        const c=_classifyUrl(u);
-        return c!=='Ignore'&&c!=='Paste'&&!seenUrls.has(u)&&!_isJunkUrl(u);
-      });
+      const validUrls = urls.map(url => url.replace(/[)>\\],;'"]+$/, ''))
+        .filter(url => purposeAllows(url) && !seenUrls.has(normalizeImportUrl(url))
+          && _classifyUrl(url) !== 'Ignore' && _classifyUrl(url) !== 'Paste' && !_isJunkUrl(url));
       if (!validUrls.length) { skipped++; continue; }
-      const lines = rawText.split('\n').map(l=>l.trim()).filter(Boolean);
-      const title = lines.find(l=>l&&!l.startsWith('http')&&l.length>3&&!/^[#@]/.test(l)) || '';
+
+      const lines = rawText.split('\\n').map(line => line.trim()).filter(Boolean);
+      const filenameLine = lines.find(line => !/^https?:\\/\\//i.test(line) && /\\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)\\b/i.test(line)) || '';
+      const releaseHeader = line => {
+        const clean = line.replace(/[\\u{1F000}-\\u{1FFFF}\\u{2600}-\\u{27BF}]/gu, '').trim();
+        return /^(?:\\d{3,4}p|4k|8k|uhd|hdr|sdr|web[- .]?dl|webrip|bluray|brrip|hdrip|remux|hevc|avc|x26[45]|av1)(?:[ ._\\-]|$)/i.test(clean)
+          && !/\\.(mkv|mp4|avi|zip|rar)\\b/i.test(clean);
+      };
+      const titleLine = lines.find(line => !/^https?:\\/\\//i.test(line)
+        && line.length > 3 && !/^[#@]/.test(line)
+        && !/^(?:quality|size|audio|subtitles?)\\s*:/i.test(line)
+        && !releaseHeader(line)) || filenameLine;
+      const title = metadata.title || (titleLine || '').replace(/\\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)$/i, '')
+        .replace(/[._]+/g, ' ').replace(/\\s+/g, ' ').trim();
       if (!title) { skipped++; continue; }
-      const year = _extractYear(rawText);
-      const {season, episode} = _extractSeasonEpisode(rawText);
-      const contentType = _detectContentType(rawText);
-      const language = _detectLanguage(rawText);
-      const quality = _normalizeQuality(rawText);
-      const size = _extractSize(rawText);
-      // Find filename — line with .mkv/.mp4 etc.
-      const fnLine = lines.find(l=>/\.(mkv|mp4|avi|zip|rar)\b/i.test(l)&&!l.startsWith('http'))||'';
+
+      const year = metadata.year == null ? _extractYear(filenameLine || rawText) : Number(metadata.year);
+      const episodeInfo = _extractSeasonEpisode(filenameLine || rawText);
+      const seasonRange = (filenameLine || rawText).match(/\\bS(\\d{1,2})\\s*(?:-|TO)\\s*S?(\\d{1,2})\\b/i)
+        || (filenameLine || rawText).match(/\\bSeason\\s*(\\d{1,2})\\s*(?:-|TO)\\s*(?:Season\\s*)?(\\d{1,2})\\b/i);
+      const contentType = metadata.content_type || _detectContentType(filenameLine || rawText);
+      const language = metadata.language || _detectLanguage(filenameLine || rawText);
+      const quality = metadata.quality || _normalizeQuality(filenameLine || rawText);
+      const size = (metadata.file && metadata.file.size) || _extractSize(filenameLine || rawText);
+      const isSeasonPack = metadata.is_season_pack == null ? !!seasonRange : !!metadata.is_season_pack;
+
       for (const url of validUrls) {
-        const urlType = _classifyUrl(url);
-        const clean = url.replace(/^http:\/\//i,'https://').replace(/\/$/,'');
-        const entry = {
-          messageId: msg.id, sourceAccount: ['1', '2'].includes(String(sourceAccount)) ? String(sourceAccount) : '', title, year, contentType,
-          isSeries: contentType==='series'||contentType==='anime'||season!==null,
-          season, episode, language, quality, size,
-          filename: fnLine||'',
-          host: urlType==='Shortlink'?'Shortlink':urlType,
-          url: clean, bypassedUrl: null,
-          isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(clean),
-        };
-        seenUrls.add(clean);
-        if (urlType === 'Shortlink') shortlinks.push(entry);
-        else extracted.push(entry);
+        addEntry({
+          messageId: msg.id, title, year: year || null, contentType,
+          isSeries: !!metadata.is_series || contentType === 'series' || contentType === 'anime' || episodeInfo.season !== null,
+          season: metadata.season == null ? (episodeInfo.season ?? (seasonRange ? Number(seasonRange[1]) : null)) : metadata.season,
+          episode: metadata.episode == null ? episodeInfo.episode : metadata.episode,
+          isSeasonPack,
+          seasonStart: metadata.season_start == null ? (seasonRange ? Number(seasonRange[1]) : null) : metadata.season_start,
+          seasonEnd: metadata.season_end == null ? (seasonRange ? Number(seasonRange[2]) : null) : metadata.season_end,
+          language, quality, size,
+          filename: (metadata.file && metadata.file.filename) || filenameLine || '',
+          container: (metadata.file && metadata.file.container) || '',
+          codec: (metadata.file && metadata.file.codec) || '',
+          hdr: (metadata.file && metadata.file.hdr) || '',
+          audio: (metadata.file && metadata.file.audio) || '',
+          bitDepth: (metadata.file && metadata.file.bit_depth) || '',
+          audioChannels: (metadata.file && metadata.file.audio_channels) || '',
+          source: '',
+          imdbId: metadata.imdb_id || null,
+          tmdbIdHint: metadata.tmdb_id_hint || null,
+        }, url);
       }
     }
-    return { links: [...extracted,...shortlinks], skipped };
+
+    const priority = host => { const index = HOST_PRIORITY.indexOf(host); return index < 0 ? 99 : index; };
+    extracted.sort((a, b) => priority(a.host) - priority(b.host));
+    return { links: [...extracted, ...shortlinks], skipped };
   }
 
   // ── Per-account Source Selector ──────────────────────────────────────────────
