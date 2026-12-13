@@ -11,7 +11,7 @@ const {
   detectHDR,
   extractAudio,
 } = require('../utils/parser');
-const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl } = require('../utils/link-normalization');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
 const { mergeDownloadVariants, selectExistingMovie, sameFileVariant } = require('../utils/import-matching');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB } = require('../utils/tmdbSearch');
 
@@ -516,7 +516,20 @@ router.post('/bulk', auth, async (req, res) => {
     }
 
     const { msgObj, parsed, meta } = item;
-    const { title, year, language, quality, downloads, isSeries, imdbId } = parsed;
+    const { title, year, language, quality, downloads: parsedDownloads, isSeries, imdbId } = parsed;
+    const downloads = (Array.isArray(parsedDownloads) ? parsedDownloads : [])
+      .map(download => ({
+        ...download,
+        links: (Array.isArray(download.links) ? download.links : [])
+          .map(link => ({ ...link, url: normalizeGdflixUrl(link && link.url) }))
+          .filter(link => link.url && !isBareDomainUrl(link.url) && !isJunkDownloadUrl(link.url)),
+      }))
+      .filter(download => download.links.length);
+    parsed.downloads = downloads;
+    if (!downloads.length) {
+      skippedCount++;
+      continue;
+    }
 
     // Skip very low confidence results (wrong movie entirely)
     if (meta.confidence !== undefined && meta.confidence < 35) {
@@ -816,7 +829,10 @@ router.post('/manual-add', auth, async (req, res) => {
   const meta     = await fetchMeta(parsed, tmdbKey, omdbKey);
   const finalTitle = meta.title || title;
 
-  const downloads = links.filter(link => link && link.url && !isBareDomainUrl(link.url)).map(link => {
+  const downloads = links.map(link => {
+    if (!link || !link.url) return null;
+    const normalizedUrl = normalizeGdflixUrl(link.url);
+    if (isBareDomainUrl(normalizedUrl) || isJunkDownloadUrl(normalizedUrl)) return null;
     const fn = link.filename || '';
     return {
       quality:  link.quality  || 'HD',
@@ -837,14 +853,14 @@ router.post('/manual-add', auth, async (req, res) => {
       source: link.source || '',
       links: [{ host: detectHost(link.url), url: normalizeGdflixUrl(link.url), isFast: /gdflix\.dev|hubcloud|gdlink/i.test(link.url) }],
     };
-  });
+  }).filter(Boolean);
 
   if (!downloads.length) return res.status(422).json({ message: 'No valid full download URL provided.' });
   const tmdbId = meta.tmdbId || requestedTmdbId || '';
   const imdbId = meta.imdbId || requestedImdbId || '';
   const finalType = ['series', 'anime'].includes(parsed.contentType) ? parsed.contentType : (meta.type || 'movie');
   let existing = await findExistingContent({
-    tmdbId, imdbId: meta.imdbId, title: finalTitle, year: year || meta.year, type: finalType,
+    tmdbId, imdbId, title: finalTitle, year: year || meta.year, type: finalType,
   });
 
   if (existing && !overwrite) {
@@ -863,7 +879,7 @@ router.post('/manual-add', auth, async (req, res) => {
   if (existing && overwrite) {
     Object.assign(existing, {
       title: title || meta.title || existing.title,
-      tmdbId: meta.tmdbId || existing.tmdbId,
+      tmdbId: tmdbId || existing.tmdbId,
       type: finalType,
       totalSeasons: meta.totalSeasons || existing.totalSeasons,
       description: meta.description || existing.description,
@@ -889,7 +905,7 @@ router.post('/manual-add', auth, async (req, res) => {
 
   const movie = await Movie.create({
     title: title || finalTitle,
-    tmdbId: meta.tmdbId || '',
+    tmdbId: tmdbId || '',
     imdbId: imdbId || '',
     type: finalType,
     totalSeasons: meta.totalSeasons || 0,
@@ -1054,8 +1070,10 @@ router.post('/manual-batch', auth, async (req, res) => {
       const hdr   = item.hdr   || detectHDR(fn)   || null;
       const audio = item.audio || extractAudio(fn) || null;
       for (const link of (item.links || [])) {
-        if (!link || !link.url || isBareDomainUrl(link.url)) continue;
-        const host = detectHost(link.url);
+        if (!link || !link.url) continue;
+        const normalizedUrl = normalizeGdflixUrl(link.url);
+        if (!normalizedUrl || isBareDomainUrl(normalizedUrl) || isJunkDownloadUrl(normalizedUrl)) continue;
+        const host = detectHost(normalizedUrl);
         downloads.push({
           quality: item.quality || 'HD',
           size:    parsedSize,
