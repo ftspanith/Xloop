@@ -64,6 +64,8 @@ const parseImportMessages = sandbox.parseImportMessages;
 test('manual import prefers scraper metadata and imports only links marked download', () => {
   const result = parseImportMessages([{
     id: 41,
+    channel_id: '-1001234567890',
+    channel_name: 'Dune Prophecy Updates',
     classification: { is_download: true },
     links: [
       { url: 'https://gdflix.dev/file/good', purpose: 'download' },
@@ -93,6 +95,9 @@ test('manual import prefers scraper metadata and imports only links marked downl
   assert.equal(result.links[0].seasonStart, 1);
   assert.equal(result.links[0].filename, 'Dune.Prophecy.S01.2160p.WEB-DL.mkv');
   assert.equal(result.links[0].sourceAccount, '2');
+  assert.equal(result.links[0].contactName, 'Dune Prophecy Updates');
+  assert.equal(result.links[0].contactId, '-1001234567890');
+  assert.equal(result.links[0].size, '', 'missing file size must not cause the valid link to be discarded');
 });
 
 test('promotion-only and review-only scraper messages are not imported', () => {
@@ -176,4 +181,12 @@ test('dashboard URL normalization preserves signed tokens and canonicalizes prov
 
   assert.equal(result.links.length, 1);
   assert.equal(result.links[0].url, urlB);
-});;
+});
+
+test('dashboard renders per-contact copy controls for clean links', () => {
+  assert.match(html, /dashRenderContactPreview/);
+  assert.match(html, /dashCopyContactGroup/);
+  assert.match(html, /Copy All\\s*\\(/);
+  assert.match(html, /dashContactPreview1/);
+  assert.match(html, /dashContactPreview2/);
+});
