@@ -32,7 +32,7 @@ const { spawn }     = require('child_process');
 const Movie         = require('./models/Movie');
 const { cleanTitleForApi, detectHost } = require('./utils/parser');
 const { selectExistingMovie } = require('./utils/import-matching');
-const { normalizeDownloadUrl, comparableUrl } = require('./utils/link-normalization');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl } = require('./utils/link-normalization');
 
 // ─── CLI args (only used when run directly, not when require()'d) ─────────────
 const IS_MAIN = require.main === module;
@@ -453,7 +453,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   const seenFinalUrls = new Set();
   const deduped = valid.filter(e => {
     const resolved = normalizeUrl(
-      (e.bypassedUrl || e.url || '').replace(/^http:\/\//i,'https://').replace(/\/$/, '')
+      (e.bypassedUrl || e.url || '').replace(/^http:\/\//i,'https://')
     );
     if (!resolved || seenFinalUrls.has(resolved)) return false;
     seenFinalUrls.add(resolved);
@@ -605,8 +605,8 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       // DEDUP FIX: if bypass produced a *different* URL, only store the bypassed URL —
       // never store both the shortlink AND the direct URL as separate entries.
       let finalUrl = item.bypassedUrl || item.url;
-      finalUrl = finalUrl.replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
-      finalUrl = normalizeUrl(finalUrl);  // Canonicalize GDFlix → gdflix.dev, HubCloud → hubcloud.one
+      finalUrl = normalizeUrl(finalUrl);
+      if (isBareDomainUrl(finalUrl)) { skipped++; continue; }  // Canonicalize GDFlix → gdflix.dev, HubCloud → hubcloud.one
       const host = detectHost(finalUrl);
 
       // If we skipped the bypasser, do NOT insert unresolved shortlinks!
