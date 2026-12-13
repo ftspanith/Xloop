@@ -88,7 +88,7 @@ router.post('/resolve', async (req, res) => {
     const code = error && error.code ? error.code : 'RESOLUTION_FAILED';
     const status = code === 'INVALID_URL' || code === 'UNSUPPORTED_SOURCE_HOST' ? 400
       : code === 'BLOCKED_HOST' || code === 'UNSUPPORTED_REDIRECT_HOST' ? 403
-      : code === 'NO_DOWNLOAD_LINK' ? 422
+      : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' ? 422
       : code === 'RATE_LIMITED' ? 429
       : 502;
     const messages = {
@@ -97,6 +97,7 @@ router.post('/resolve', async (req, res) => {
       BLOCKED_HOST: 'The provider destination could not be safely verified.',
       UNSUPPORTED_REDIRECT_HOST: 'The provider redirected to an unsupported destination.',
       NO_DOWNLOAD_LINK: 'No supported download destination was found. The original link can still be opened.',
+      NO_WORKING_DOWNLOAD_LINK: 'The GDFlix Instant DL, Fast DL and Cloud options were checked, but none passed download verification. Opening the original GDFlix page is still available.',
       REDIRECT_LOOP: 'The provider returned a redirect loop.',
       TOO_MANY_REDIRECTS: 'The provider redirect chain exceeded the safety limit.',
       REQUEST_TIMEOUT: 'The provider took too long to respond.',
