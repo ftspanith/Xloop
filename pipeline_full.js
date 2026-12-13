@@ -537,6 +537,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
     let existing = null;
     const typeFilter = isSer ? { $in: ['series', 'anime'] } : 'movie';
     if (rep.tmdbIdHint) existing = await Movie.findOne({ tmdbId: String(rep.tmdbIdHint), type: typeFilter });
+    if (!existing && rep.imdbId) existing = await Movie.findOne({ imdbId: String(rep.imdbId), type: typeFilter });
     if (!existing && cleanTitle) {
       const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
       if (rep.year != null && Number.isFinite(Number(rep.year))) {
@@ -630,6 +631,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
       let dbRec = existing;
       // Re-check by tmdbId in case meta search found a different record than initial lookup
       if (!dbRec && meta.tmdbId) dbRec = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: typeFilter });
+      if (!dbRec && meta.imdbId) dbRec = await Movie.findOne({ imdbId: String(meta.imdbId), type: typeFilter });
       if (!dbRec && cleanTitle) {
         const titleFilter = { title: { $regex: '^' + esc + String.fromCharCode(36), $options: 'i' }, type: typeFilter };
         const identityYear = rep.year != null && Number.isFinite(Number(rep.year)) ? Number(rep.year) : null;
@@ -676,15 +678,20 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           const qualOk  = ex.quality === quality;
           const exMB    = toMB(ex.size);
           const bothKnown = newMB > 0 && exMB > 0;
-          const pct       = bothKnown ? Math.abs(newMB - exMB) / Math.max(newMB, exMB) : 1;
-          // Within 5%: definitely the same encode (was 3%, loosened further)
-          const sizeClose = bothKnown && pct < 0.05;
-          const exCodec   = (ex.codec || '').toLowerCase().trim();
-          const newCodec  = (codec    || '').toLowerCase().trim();
-          const codecOk   = !exCodec || !newCodec || exCodec === newCodec;
+          // A 5% tolerance can mean hundreds of MB for large files. Use a tight
+          // 2 MB tolerance and require at least one matching technical signal.
+          const sizeClose = bothKnown && Math.abs(newMB - exMB) <= 2;
+          const signalPairs = [
+            [ex.codec, codec], [ex.language, language], [ex.hdr, hdr],
+            [ex.audio, audio], [ex.container, container], [ex.bitDepth, bitDepth],
+            [ex.audioChannels, audioChannels],
+          ].filter(([a, b]) => a || b);
+          const technicalMatch = signalPairs.length > 0 && signalPairs.every(([a, b]) =>
+            String(a || '').toLowerCase().trim() === String(b || '').toLowerCase().trim()
+          );
 
-          // TIER 2 — Quality + size + codec: same quality, size within 5%, same codec
-          if (qualOk && sizeClose && codecOk) {
+          // TIER 2 — same quality, effectively same size, and matching known metadata.
+          if (qualOk && sizeClose && technicalMatch) {
             matchedIdx = j;
             if (language && language !== 'Multi' && (!ex.language || ex.language === 'Multi')) {
               ex.language = language;
