@@ -151,3 +151,18 @@ test('manual import keeps valid Drive, DTFlix, GoFile and file URLs under generi
     ['DTFlix', 'Direct', 'Direct', 'Download', 'Download'].sort().join(',')
   );
 });
+
+test('dashboard URL normalization preserves signed tokens and canonicalizes provider aliases', () => {
+  const result = parseImportMessages([{
+    id: 46,
+    text: [
+      'Example Film 2024 1080p WEB-DL',
+      'Example.Film.2024.1080p.WEB-DL.mkv',
+      'https://gdflix.to/file/AbC?token=Secret#fragment',
+      'https://gdflix.dev/file/AbC?token=Secret#fragment',
+    ].join('\\n'),
+  }], '1');
+
+  assert.equal(result.links.length, 1);
+  assert.equal(result.links[0].url, 'https://gdflix.dev/file/AbC?token=Secret#fragment');
+});
