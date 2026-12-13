@@ -43,6 +43,17 @@ test('parser-confirmed review links survive uncertain classifier labels but prom
   assert.equal(isImportableLink('https://t.me/joinchat/promo', purposes, { parserConfirmed: true }), false);
 });
 
+test('parser-confirmed review links require a file-like URL', () => {
+  const purposes = getLinkPurposeMap({ links: [
+    { url: 'https://unknown.example/uploads/film?id=abc', purpose: 'review' },
+    { url: 'https://unknown.example/redirect?id=abc', purpose: 'review' },
+    { url: 'https://unknown.example/article', purpose: 'review' },
+  ] });
+  assert.equal(isImportableLink('https://unknown.example/uploads/film?id=abc', purposes, { parserConfirmed: true }), true);
+  assert.equal(isImportableLink('https://unknown.example/redirect?id=abc', purposes, { parserConfirmed: true }), false);
+  assert.equal(isImportableLink('https://unknown.example/article', purposes, { parserConfirmed: true }), false);
+});
+
 test('review-only messages reach the parser instead of being discarded before parsing', () => {
   assert.equal(shouldSkipMessageForImport({
     classification: { is_download: false, is_promotion: false, needs_review: true },
