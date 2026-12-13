@@ -994,18 +994,18 @@
     const seenUrls = new Set();
     let skipped = 0;
 
-    const URL_RE = /https?:\\/\\/\\S+/gi;
+    const URL_RE = /https?:\/\/\S+/gi;
     const HOST_PRIORITY = ['GDFlix','HubCloud','FilePress','DTFlix','TMBCloud','Direct','Download','Shortlink'];
     const normalizeImportUrl = value => {
-      const raw = String(value || '').trim().replace(/[)>\\],;'"]+$/, '');
+      const raw = String(value || '').trim().replace(/[)>\],;'"]+$/, '');
       try {
         const parsed = new URL(raw);
         parsed.protocol = 'https:';
         parsed.hostname = parsed.hostname.toLowerCase();
         parsed.hash = '';
-        return parsed.toString().replace(/\\/$/, '');
+        return parsed.toString().replace(/\/$/, '');
       } catch (_) {
-        return raw.replace(/^http:\\/\\//i, 'https:').replace(/\\/$/, '');
+        return raw.replace(/^http:\/\//i, 'https:').replace(/\/$/, '');
       }
     };
     const addEntry = (entry, url) => {
@@ -1089,45 +1089,45 @@
       if (Array.isArray(msg.text)) {
         rawText = msg.text.map(part => {
           if (typeof part === 'string') return part;
-          if (part && part.type === 'text_link' && part.href) return `${part.text || ''}\\n${part.href}\\n`;
+          if (part && part.type === 'text_link' && part.href) return `${part.text || ''}\n${part.href}\n`;
           return part && part.text || '';
         }).join('');
       }
       if (msg.reply_markup?.inline_keyboard) {
         for (const row of msg.reply_markup.inline_keyboard) {
-          for (const btn of (row || [])) if (btn && btn.url) rawText += `\\n${btn.url}`;
+          for (const btn of (row || [])) if (btn && btn.url) rawText += `\n${btn.url}`;
         }
       }
       for (const link of (Array.isArray(msg.links) ? msg.links : [])) {
-        if (link && link.url && purposeAllows(link.url) && !rawText.includes(link.url)) rawText += `\\n${link.url}`;
+        if (link && link.url && purposeAllows(link.url) && !rawText.includes(link.url)) rawText += `\n${link.url}`;
       }
       if (!rawText.trim()) { skipped++; continue; }
 
       const urls = rawText.match(URL_RE) || [];
-      const validUrls = urls.map(url => url.replace(/[)>\\],;'"]+$/, ''))
+      const validUrls = urls.map(url => url.replace(/[)>\],;'"]+$/, ''))
         .filter(url => purposeAllows(url) && !seenUrls.has(normalizeImportUrl(url))
           && _classifyUrl(url) !== 'Ignore' && _classifyUrl(url) !== 'Paste' && !_isJunkUrl(url));
       if (!validUrls.length) { skipped++; continue; }
 
-      const lines = rawText.split('\\n').map(line => line.trim()).filter(Boolean);
-      const filenameLine = lines.find(line => !/^https?:\\/\\//i.test(line) && /\\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)\\b/i.test(line)) || '';
+      const lines = rawText.split('\n').map(line => line.trim()).filter(Boolean);
+      const filenameLine = lines.find(line => !/^https?:\/\//i.test(line) && /\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)\b/i.test(line)) || '';
       const releaseHeader = line => {
-        const clean = line.replace(/[\\u{1F000}-\\u{1FFFF}\\u{2600}-\\u{27BF}]/gu, '').trim();
-        return /^(?:\\d{3,4}p|4k|8k|uhd|hdr|sdr|web[- .]?dl|webrip|bluray|brrip|hdrip|remux|hevc|avc|x26[45]|av1)(?:[ ._\\-]|$)/i.test(clean)
-          && !/\\.(mkv|mp4|avi|zip|rar)\\b/i.test(clean);
+        const clean = line.replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/gu, '').trim();
+        return /^(?:\d{3,4}p|4k|8k|uhd|hdr|sdr|web[- .]?dl|webrip|bluray|brrip|hdrip|remux|hevc|avc|x26[45]|av1)(?:[ ._\-]|$)/i.test(clean)
+          && !/\.(mkv|mp4|avi|zip|rar)\b/i.test(clean);
       };
-      const titleLine = lines.find(line => !/^https?:\\/\\//i.test(line)
+      const titleLine = lines.find(line => !/^https?:\/\//i.test(line)
         && line.length > 3 && !/^[#@]/.test(line)
-        && !/^(?:quality|size|audio|subtitles?)\\s*:/i.test(line)
+        && !/^(?:quality|size|audio|subtitles?)\s*:/i.test(line)
         && !releaseHeader(line)) || filenameLine;
-      const title = metadata.title || (titleLine || '').replace(/\\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)$/i, '')
-        .replace(/[._]+/g, ' ').replace(/\\s+/g, ' ').trim();
+      const title = metadata.title || (titleLine || '').replace(/\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)$/i, '')
+        .replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
       if (!title) { skipped++; continue; }
 
       const year = metadata.year == null ? _extractYear(filenameLine || rawText) : Number(metadata.year);
       const episodeInfo = _extractSeasonEpisode(filenameLine || rawText);
-      const seasonRange = (filenameLine || rawText).match(/\\bS(\\d{1,2})\\s*(?:-|TO)\\s*S?(\\d{1,2})\\b/i)
-        || (filenameLine || rawText).match(/\\bSeason\\s*(\\d{1,2})\\s*(?:-|TO)\\s*(?:Season\\s*)?(\\d{1,2})\\b/i);
+      const seasonRange = (filenameLine || rawText).match(/\bS(\d{1,2})\s*(?:-|TO)\s*S?(\d{1,2})\b/i)
+        || (filenameLine || rawText).match(/\bSeason\s*(\d{1,2})\s*(?:-|TO)\s*(?:Season\s*)?(\d{1,2})\b/i);
       const contentType = metadata.content_type || _detectContentType(filenameLine || rawText);
       const language = metadata.language || _detectLanguage(filenameLine || rawText);
       const quality = metadata.quality || _normalizeQuality(filenameLine || rawText);
