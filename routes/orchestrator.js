@@ -894,12 +894,6 @@ router.get('/start-local', async (req, res) => {
     }
   });
 });
-, $options: 'i' }, type: typeFilter };
-          if (rep.year != null && Number.isFinite(Number(rep.year))) identityFilter.year = Number(rep.year);
-          const candidates = await Movie.find(identityFilter).limit(3);
-          existing = selectExistingMovie(candidates, { type: isSer ? 'series' : 'movie', year: rep.year });
-        }
-
         // Full TMDB + OMDB enrichment
         let meta = {};
         const tmdbSeason = rep.season || null;
