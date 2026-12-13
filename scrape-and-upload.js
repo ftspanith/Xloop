@@ -39,7 +39,7 @@
 require('dotenv').config();
 const { spawn }   = require('child_process');
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
-const { normalizeDownloadUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
 const { resolveTelegramImportData } = require('./utils/telegram-import');
 const fs          = require('fs');
 const path        = require('path');
@@ -272,7 +272,7 @@ async function uploadExport(token, mergeMode = false) {
           isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
           imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
         const sk = `${dl.quality||''}|${(dl.size||'').replace(/\s/g,'')}|${(dl.filename||'').slice(0,80)}|${lang}|${dl.isSeasonPack || parsed.isSeasonPack ? 'pack' : 'episode'}|${dl.seasonStart ?? parsed.seasonStart ?? ''}|${dl.seasonEnd ?? parsed.seasonEnd ?? ''}`;
-        if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(url); continue; }
+        if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(comparableUrl(url)); continue; }
         if (msgSlots.has(sk)) msgSlots.get(sk).push(entry);
         else msgSlots.set(sk, [entry]);
       }
