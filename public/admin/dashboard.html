@@ -1052,7 +1052,7 @@
             const entry = {
               messageId: msg.id,
               title: metadata.title || metadata.raw_title || '',
-              year: metadata.year == null ? null : Number(metadata.year),
+              year: metadata.year == null || metadata.year === '' ? null : Number(metadata.year),
               contentType: metadata.content_type || 'movie',
               isSeries: !!metadata.is_series,
               season: dl.season == null ? (metadata.season == null ? null : metadata.season) : dl.season,
@@ -1120,7 +1120,7 @@
         && line.length > 3 && !/^[#@]/.test(line)
         && !/^(?:quality|size|audio|subtitles?)\s*:/i.test(line)
         && !releaseHeader(line)) || filenameLine;
-      const year = metadata.year == null ? _extractYear(filenameLine || rawText) : Number(metadata.year);
+      const year = metadata.year == null || metadata.year === '' ? _extractYear(filenameLine || rawText) : Number(metadata.year);
       let fallbackTitle = (titleLine || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/gu, '')
         .replace(/\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)$/i, '');
       if (!metadata.title && fallbackTitle) {
@@ -1159,7 +1159,7 @@
           seasonStart: metadata.season_start == null ? (seasonRange ? Number(seasonRange[1]) : null) : metadata.season_start,
           seasonEnd: metadata.season_end == null ? (seasonRange ? Number(seasonRange[2]) : null) : metadata.season_end,
           language, quality, size,
-          filename: (metadata.file && metadata.file.filename) || filenameLine || '',
+          filename: ((metadata.file && metadata.file.filename) || filenameLine || '').replace(/\s*\[\s*\d+(?:\.\d+)?\s*(?:GB|MB)\s*\]\s*$/i, '').trim(),
           container: (metadata.file && metadata.file.container) || '',
           codec: (metadata.file && metadata.file.codec) || '',
           hdr: (metadata.file && metadata.file.hdr) || '',
