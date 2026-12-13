@@ -186,7 +186,7 @@ test('dashboard URL normalization preserves signed tokens and canonicalizes prov
 test('dashboard renders per-contact copy controls for clean links', () => {
   assert.match(html, /dashRenderContactPreview/);
   assert.match(html, /dashCopyContactGroup/);
-  assert.match(html, /Copy All\\s*\\(/);
+  assert.match(html, /Copy All\s*\(/);
   assert.match(html, /dashContactPreview1/);
   assert.match(html, /dashContactPreview2/);
 });
