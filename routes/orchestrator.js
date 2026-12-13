@@ -405,7 +405,7 @@ router.post('/import-batch', auth, async (req, res) => {
   const ExtractedLinkM = require('../models/ExtractedLink');
   const Movie = require('../models/Movie');
   const { cleanTitleForApi, detectHost } = require('../utils/parser');
-  const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl } = require('../utils/link-normalization');
+  const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
   const { selectExistingMovie } = require('../utils/import-matching');
   const { searchTMDB, searchOMDB, toMB, detectCodecLocal, seasonFromFilename, recomputeAggregates, searchGoogleImage } = require('../pipeline_full');
 
@@ -537,7 +537,7 @@ router.post('/import-batch', auth, async (req, res) => {
         for (const item of group.items) {
           let finalUrl = item.bypassedUrl || item.url;
           finalUrl = normalizeDownloadUrl(finalUrl);
-          if (isBareDomainUrl(finalUrl)) { skipped++; continue; }
+          if (isBareDomainUrl(finalUrl) || isJunkDownloadUrl(finalUrl)) { skipped++; continue; }
           const host = detectHost(finalUrl);
 
           if (host === 'Shortlink' && !item.bypassedUrl) { skipped++; continue; }
