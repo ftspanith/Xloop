@@ -820,10 +820,11 @@ router.post('/manual-add', auth, async (req, res) => {
   if (!title)           return res.status(400).json({ message: 'Title required' });
   if (!links?.length)   return res.status(400).json({ message: 'At least one link required' });
 
-  const requestedType = String(contentType || type || (isSeries ? 'series' : 'movie')).toLowerCase();
+  const rawRequestedType = String(contentType || type || (isSeries ? 'series' : 'movie')).toLowerCase();
+  const requestedType = ['tv', 'tvshow'].includes(rawRequestedType) ? 'series' : rawRequestedType;
   const parsed = { title, year: year ? parseInt(year) : null,
-    isSeries: !!isSeries || ['series', 'anime', 'tv'].includes(requestedType),
-    contentType: requestedType === 'tv' ? 'series' : requestedType,
+    isSeries: !!isSeries || ['series', 'anime'].includes(requestedType),
+    contentType: ['movie', 'series', 'anime'].includes(requestedType) ? requestedType : 'movie',
     season: season ?? null, episode: episode ?? null,
     isSeasonPack: !!isSeasonPack, seasonStart: seasonStart ?? null, seasonEnd: seasonEnd ?? null };
   const meta     = await fetchMeta(parsed, tmdbKey, omdbKey);
@@ -858,7 +859,9 @@ router.post('/manual-add', auth, async (req, res) => {
   if (!downloads.length) return res.status(422).json({ message: 'No valid full download URL provided.' });
   const tmdbId = meta.tmdbId || requestedTmdbId || '';
   const imdbId = meta.imdbId || requestedImdbId || '';
-  const finalType = ['series', 'anime'].includes(parsed.contentType) ? parsed.contentType : (meta.type || 'movie');
+  const finalType = ['movie', 'series', 'anime'].includes(requestedType)
+    ? requestedType
+    : (['series', 'anime'].includes(meta.type) ? meta.type : 'movie');
   let existing = await findExistingContent({
     tmdbId, imdbId, title: finalTitle, year: year || meta.year, type: finalType,
   });
