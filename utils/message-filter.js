@@ -3,9 +3,43 @@
 const { comparableUrl } = require('./link-normalization');
 
 function getLinkPurposeMap(message) {
+  const msg = message || {};
   const purposes = new Map();
-  for (const link of (message && Array.isArray(message.links) ? message.links : [])) {
-    if (link && link.url) purposes.set(comparableUrl(link.url), link.purpose || 'unknown');
+  const add = (value, purpose) => {
+    if (!value) return;
+    const key = comparableUrl(value);
+    if (key) purposes.set(key, String(purpose || 'unknown').toLowerCase());
+  };
+
+  for (const link of (Array.isArray(msg.links) ? msg.links : [])) {
+    if (link) add(link.url || link.href, link.purpose);
+  }
+  for (const entity of (Array.isArray(msg.entities) ? msg.entities : [])) {
+    if (entity) add(entity.url || entity.href, entity.purpose);
+  }
+  for (const button of (Array.isArray(msg.buttons) ? msg.buttons : [])) {
+    if (button) add(button.url || button.href, button.purpose);
+  }
+
+  const markup = msg.reply_markup || {};
+  const rows = markup.inline_keyboard || markup.rows || [];
+  for (const row of (Array.isArray(rows) ? rows : [])) {
+    for (const button of (Array.isArray(row) ? row : [])) {
+      if (button) add(button.url || button.href, button.purpose);
+    }
+  }
+
+  const metadata = msg.content_metadata || {};
+  for (const download of (Array.isArray(metadata.downloads) ? metadata.downloads : [])) {
+    if (!download) continue;
+    add(download.url, download.purpose);
+    for (const link of (Array.isArray(download.links) ? download.links : [])) {
+      add(typeof link === 'string' ? link : link && (link.url || link.href),
+        typeof link === 'object' && link ? link.purpose || download.purpose : download.purpose);
+    }
+  }
+  for (const part of (Array.isArray(msg.text) ? msg.text : [])) {
+    if (part && typeof part === 'object') add(part.href || part.url, part.purpose);
   }
   return purposes;
 }
