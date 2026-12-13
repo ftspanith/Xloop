@@ -944,7 +944,6 @@
   }
   function _isJunkUrl(u) {
     if (!u) return true;
-    if (/workers\.dev/i.test(u)) return !/\.(mkv|mp4|avi|zip|rar)([?#]|$)/i.test(u);
     return _CDN_RE.some(r=>r.test(u));
   }
   function _detectContentType(t) {
