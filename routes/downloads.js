@@ -14,15 +14,15 @@ function consumeRateLimit(key) {
   const now = Date.now();
   let bucket = rateBuckets.get(key);
   if (!bucket || now - bucket.startedAt >= RATE_WINDOW_MS) {
+    if (!bucket && rateBuckets.size >= 5000) {
+      const oldestKey = rateBuckets.keys().next().value;
+      if (oldestKey) rateBuckets.delete(oldestKey);
+    }
     bucket = { startedAt: now, count: 0 };
     rateBuckets.set(key, bucket);
   }
   bucket.count += 1;
 
-  if (!rateBuckets.has(key) && rateBuckets.size >= 5000) {
-    const oldestKey = rateBuckets.keys().next().value;
-    if (oldestKey) rateBuckets.delete(oldestKey);
-  }
   if (rateBuckets.size > 4500) {
     for (const [entryKey, entry] of rateBuckets) {
       if (now - entry.startedAt >= RATE_WINDOW_MS) rateBuckets.delete(entryKey);
