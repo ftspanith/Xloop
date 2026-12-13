@@ -894,6 +894,7 @@ router.post('/manual-add', auth, async (req, res) => {
   const movie = await Movie.create({
     title: title || finalTitle,
     tmdbId: meta.tmdbId || '',
+    imdbId: meta.imdbId || '',
     type: finalType,
     totalSeasons: meta.totalSeasons || 0,
     description: meta.description || '',
