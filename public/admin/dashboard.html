@@ -1120,11 +1120,26 @@
         && line.length > 3 && !/^[#@]/.test(line)
         && !/^(?:quality|size|audio|subtitles?)\s*:/i.test(line)
         && !releaseHeader(line)) || filenameLine;
-      const title = metadata.title || (titleLine || '').replace(/\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)$/i, '')
-        .replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!title) { skipped++; continue; }
-
       const year = metadata.year == null ? _extractYear(filenameLine || rawText) : Number(metadata.year);
+      let fallbackTitle = (titleLine || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/gu, '')
+        .replace(/\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)$/i, '');
+      if (!metadata.title && fallbackTitle) {
+        const boundaries = [
+          /\bS\d{1,2}E\d{1,3}\b/i,
+          /\bSeason\s*\d{1,2}\b/i,
+          /\bEpisode\s*\d{1,3}\b/i,
+          /\b(?:19|20)\d{2}\b/,
+          /\b(?:4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4K|8K|UHD|WEB[- .]?DL|WEBRip|BluRay|BDRip|HDRip|REMUX|HEVC|AVC|x265|x264|AV1|VP9|HDR10\+?|DOVI|AAC|EAC3|DTS|ATMOS)\b/i,
+        ];
+        let cutAt = fallbackTitle.length;
+        for (const pattern of boundaries) {
+          const match = pattern.exec(fallbackTitle);
+          if (match && match.index > 2) cutAt = Math.min(cutAt, match.index);
+        }
+        fallbackTitle = fallbackTitle.slice(0, cutAt).replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+      }
+      const title = metadata.title || fallbackTitle;
+      if (!title) { skipped++; continue; }
       const episodeInfo = _extractSeasonEpisode(filenameLine || rawText);
       const seasonRange = (filenameLine || rawText).match(/\bS(\d{1,2})\s*(?:-|TO)\s*S?(\d{1,2})\b/i)
         || (filenameLine || rawText).match(/\bSeason\s*(\d{1,2})\s*(?:-|TO)\s*(?:Season\s*)?(\d{1,2})\b/i);
