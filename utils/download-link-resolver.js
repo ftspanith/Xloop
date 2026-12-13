@@ -6,6 +6,7 @@ const net = require('node:net');
 const cheerio = require('cheerio');
 
 const DEFAULT_BASE_DOMAIN = 'gdflix.io';
+const DEFAULT_INTERMEDIATE_DOMAINS = ['hubcloud.foo'];
 const DEFAULT_FINAL_DOMAINS = [
   'drive.google.com',
   'drive.usercontent.google.com',
@@ -125,12 +126,21 @@ function normalizeHttpsUrl(rawValue, baseUrl) {
   return parsed;
 }
 
-function isAllowedHost(hostname, baseDomain, finalDomains) {
-  return isHostWithinDomain(hostname, baseDomain)
-    || finalDomains.some(domain => isHostWithinDomain(hostname, domain));
+function isFinalHost(hostname, finalDomains) {
+  return finalDomains.some(domain => isHostWithinDomain(hostname, domain));
 }
 
-function extractPageCandidate(html, currentUrl, baseDomain, finalDomains) {
+function isIntermediateHost(hostname, intermediateDomains) {
+  return intermediateDomains.some(domain => isHostWithinDomain(hostname, domain));
+}
+
+function isAllowedHost(hostname, baseDomain, intermediateDomains, finalDomains) {
+  return isHostWithinDomain(hostname, baseDomain)
+    || isIntermediateHost(hostname, intermediateDomains)
+    || isFinalHost(hostname, finalDomains);
+}
+
+function extractPageCandidate(html, currentUrl, baseDomain, intermediateDomains, finalDomains) {
   const $ = cheerio.load(String(html || ''));
   const refresh = $('meta[http-equiv]').filter((_, element) =>
     String($(element).attr('http-equiv') || '').toLowerCase() === 'refresh'
@@ -150,7 +160,7 @@ function extractPageCandidate(html, currentUrl, baseDomain, finalDomains) {
     } catch (_) {
       return;
     }
-    if (!isAllowedHost(target.hostname, baseDomain, finalDomains)) return;
+    if (!isAllowedHost(target.hostname, baseDomain, intermediateDomains, finalDomains)) return;
     if (target.href === currentUrl.href) return;
 
     const label = [
@@ -161,8 +171,9 @@ function extractPageCandidate(html, currentUrl, baseDomain, finalDomains) {
     ].join(' ').toLowerCase();
     const downloadLabel = /download|drive|mirror|server|file|continue|proceed/.test(label);
     const pathHint = /download|file|drive|redirect|go\//i.test(target.pathname);
-    const finalHost = !isHostWithinDomain(target.hostname, baseDomain);
-    const score = (finalHost ? 20 : 0) + (downloadLabel ? 10 : 0) + (pathHint ? 5 : 0);
+    const finalHost = isFinalHost(target.hostname, finalDomains);
+    const intermediateHost = isIntermediateHost(target.hostname, intermediateDomains);
+    const score = (finalHost ? 30 : 0) + (intermediateHost ? 16 : 0) + (downloadLabel ? 10 : 0) + (pathHint ? 5 : 0);
     if (!score) return;
     candidates.push({ href: target.href, kind: 'anchor', score, finalHost });
   });
@@ -276,6 +287,10 @@ async function requestHtmlPage(url, options = {}) {
 function createDownloadLinkResolver(options = {}) {
   const baseDomain = normalizeDomain(options.baseDomain || process.env.GDFLIX_BASE_DOMAIN || DEFAULT_BASE_DOMAIN);
   if (!baseDomain) throw new Error('GDFLIX_BASE_DOMAIN must be a valid hostname');
+  const intermediateDomains = parseDomainList(
+    options.intermediateDomains ? options.intermediateDomains.join(',') : process.env.GDFLIX_INTERMEDIATE_DOMAINS,
+    DEFAULT_INTERMEDIATE_DOMAINS
+  );
   const finalDomains = parseDomainList(
     options.finalDomains ? options.finalDomains.join(',') : process.env.GDFLIX_REDIRECT_DOMAINS,
     DEFAULT_FINAL_DOMAINS
@@ -358,13 +373,13 @@ function createDownloadLinkResolver(options = {}) {
           throw error;
         }
         const next = normalizeHttpsUrl(location, current.href);
-        if (!isAllowedHost(next.hostname, baseDomain, finalDomains)) {
+        if (!isAllowedHost(next.hostname, baseDomain, intermediateDomains, finalDomains)) {
           const error = new Error('Provider redirected to an unapproved host');
           error.code = 'UNSUPPORTED_REDIRECT_HOST';
           throw error;
         }
         redirectCount += 1;
-        if (!isHostWithinDomain(next.hostname, baseDomain)) {
+        if (isFinalHost(next.hostname, finalDomains)) {
           await lookupWithDeadline(next.hostname);
           return {
             resolvedUrl: next.href,
@@ -386,7 +401,7 @@ function createDownloadLinkResolver(options = {}) {
 
       const contentType = String(headers['content-type'] || headers['Content-Type'] || '').toLowerCase();
       if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
-        if (!isHostWithinDomain(current.hostname, baseDomain)) {
+        if (isFinalHost(current.hostname, finalDomains)) {
           return { resolvedUrl: current.href, host: current.hostname, via: 'direct-response', redirects: redirectCount };
         }
         const error = new Error('Provider page is not HTML and did not expose a redirect');
@@ -394,7 +409,7 @@ function createDownloadLinkResolver(options = {}) {
         throw error;
       }
 
-      const candidate = extractPageCandidate(response.body, current, baseDomain, finalDomains);
+      const candidate = extractPageCandidate(response.body, current, baseDomain, intermediateDomains, finalDomains);
       if (!candidate) {
         const error = new Error('No supported download destination was found on the public page');
         error.code = 'NO_DOWNLOAD_LINK';
@@ -402,7 +417,7 @@ function createDownloadLinkResolver(options = {}) {
       }
 
       const next = normalizeHttpsUrl(candidate.href, current.href);
-      if (!isAllowedHost(next.hostname, baseDomain, finalDomains)) {
+      if (!isAllowedHost(next.hostname, baseDomain, intermediateDomains, finalDomains)) {
         const error = new Error('Page contains an unapproved destination');
         error.code = 'UNSUPPORTED_REDIRECT_HOST';
         throw error;
@@ -426,13 +441,16 @@ function createDownloadLinkResolver(options = {}) {
     throw error;
   }
 
-  return { resolve, baseDomain, finalDomains };
+  return { resolve, baseDomain, intermediateDomains, finalDomains };
 }
 
 const defaultResolver = createDownloadLinkResolver();
 
 module.exports = {
   createDownloadLinkResolver,
+  isAllowedHost,
+  isFinalHost,
+  isIntermediateHost,
   resolveDownloadLink: (url, options) => defaultResolver.resolve(url, options),
   isPublicIpAddress,
   isHostWithinDomain,
