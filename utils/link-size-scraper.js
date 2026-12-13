@@ -106,6 +106,7 @@ function parseTargetUrl(value) {
     const parsed = new URL(String(value || '').trim());
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
     if (parsed.port && parsed.port !== '443') return null;
+    if (parsed.pathname === '/' && !parsed.search && !parsed.hash) return null;
     if (!isAllowedSizeScrapeHost(parsed.hostname)) return null;
     return parsed;
   } catch (_) {
