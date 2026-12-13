@@ -469,6 +469,7 @@ router.post('/import-batch', auth, async (req, res) => {
         let existing = rep.tmdbIdHint
           ? await Movie.findOne({ tmdbId: String(rep.tmdbIdHint), type: typeFilter })
           : null;
+        if (!existing && rep.imdbId) existing = await Movie.findOne({ imdbId: String(rep.imdbId), type: typeFilter });
         if (!existing) {
           const identityFilter = {
             title: { $regex: '^' + escapedTitle + '$', $options: 'i' },
@@ -527,10 +528,9 @@ router.post('/import-batch', auth, async (req, res) => {
           finalType === 'movie' ? existing.type === 'movie' : ['series', 'anime'].includes(existing.type)
         );
         if (existing && !compatibleExisting) existing = null;
-        if (!existing && meta.tmdbId) {
-          const typeFilter = finalType === 'movie' ? 'movie' : { $in: ['series', 'anime'] };
-          existing = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: typeFilter });
-        }
+        const metadataTypeFilter = finalType === 'movie' ? 'movie' : { $in: ['series', 'anime'] };
+        if (!existing && meta.tmdbId) existing = await Movie.findOne({ tmdbId: String(meta.tmdbId), type: metadataTypeFilter });
+        if (!existing && meta.imdbId) existing = await Movie.findOne({ imdbId: String(meta.imdbId), type: metadataTypeFilter });
         const origLang2 = meta.originalLanguage || meta.language || '';
 
         // Insert / Merge items
@@ -586,11 +586,17 @@ router.post('/import-batch', auth, async (req, res) => {
                 continue;
               }
 
-              const exactSizeMatch = (newMB > 0 && toMB(ex.size) > 0 && Math.abs(newMB - toMB(ex.size)) < 2);
-              const langOk = (ex.language || '') === (language || '');
-              const metadataMatch = exactSizeMatch && langOk;
+              const exactSizeMatch = (newMB > 0 && toMB(ex.size) > 0 && Math.abs(newMB - toMB(ex.size)) <= 2);
+              const signalPairs = [
+                [ex.codec, codec], [ex.language, language], [ex.hdr, hdr],
+                [ex.audio, audio], [ex.container, item.container], [ex.bitDepth, item.bitDepth],
+                [ex.audioChannels, item.audioChannels],
+              ].filter(([a, b]) => a || b);
+              const metadataMatch = signalPairs.length > 0 && signalPairs.every(([a, b]) =>
+                String(a || '').toLowerCase().trim() === String(b || '').toLowerCase().trim()
+              );
 
-              if (seasOk && qualOk && metadataMatch) {
+              if (seasOk && qualOk && exactSizeMatch && metadataMatch) {
                 matchedIdx = j;
                 // If we merged based on exact size but language was missing in existing, let's capture the language
                 if (language && language !== 'Multi' && (!ex.language || ex.language === 'Multi')) {
