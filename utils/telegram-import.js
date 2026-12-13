@@ -8,14 +8,21 @@ function appendUniqueLine(text, value) {
 
 function collectTelegramImportText(message) {
   const msg = message || {};
-  let text = typeof msg.text === 'string' ? msg.text
-    : typeof msg.raw_text === 'string' ? msg.raw_text
-    : Array.isArray(msg.text) ? msg.text.map(part => {
+  let text = typeof msg.text === 'string' && msg.text.trim() ? msg.text
+    : typeof msg.raw_text === 'string' && msg.raw_text.trim() ? msg.raw_text
+    : Array.isArray(msg.text) && msg.text.length ? msg.text.map(part => {
       if (typeof part === 'string') return part;
       if (part && part.type === 'text_link' && part.href) return String(part.text || '') + '\n' + part.href;
       return part && part.text ? String(part.text) : '';
     }).join('') : '';
 
+  if (!text && typeof msg.raw_text === 'string') text = msg.raw_text;
+  if (!text && Array.isArray(msg.text)) text = msg.text.map(part => part && part.text ? String(part.text) : '').join('');
+
+  for (const entity of (Array.isArray(msg.entities) ? msg.entities : [])) {
+    const url = entity && (entity.url || entity.href || (entity.type === 'text_link' ? entity.url : ''));
+    if (url) text = appendUniqueLine(text, url);
+  }
   const mediaFilename = msg.media && msg.media.file_name;
   const metadataFilename = msg.content_metadata && msg.content_metadata.file && msg.content_metadata.file.filename;
   text = appendUniqueLine(text, mediaFilename || metadataFilename || '');
