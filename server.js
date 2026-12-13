@@ -14,6 +14,8 @@ if (missing.length) {
 }
 
 const app = express();
+// Vercel overwrites X-Forwarded-For at its ingress; trust the single proxy hop for client IPs.
+app.set('trust proxy', 1);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 // ── Minimal request logger (replaces morgan — avoids log spam) ───────────────
@@ -123,6 +125,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
 app.use(async (req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
   if (req.path === '/api/health')    return next();
+  // Download resolution is stateless and must not wait for MongoDB.
+  if (req.path === '/api/downloads/resolve') return next();
 
   if (mongoose.connection.readyState === 1) return next();
 
@@ -151,6 +155,7 @@ app.use(async (req, res, next) => {
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',         require('./routes/auth'));
+app.use('/api/downloads',     require('./routes/downloads'));
 app.use('/api/movies',       require('./routes/movies'));
 app.use('/api/series',       require('./routes/series'));
 app.use('/api/search',       require('./routes/search'));

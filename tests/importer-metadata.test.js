@@ -239,7 +239,7 @@ test('recovers per-file sizes placed between filenames and download URLs', () =>
   assert.equal(parsed.downloads.length, 2);
   assert.equal(parsed.downloads[0].size, '2.45GB');
   assert.equal(parsed.downloads[1].size, '1.1GB');
-  assert.equal(parsed.downloads[0].links[0].url, 'https://gdflix.dev/file/size-one');
+  assert.equal(parsed.downloads[0].links[0].url, 'https://new5.gdflix.xyz/file/size-one');
   assert.equal(parsed.downloads[1].links[0].url, 'https://hubcloud.one/file/size-two');
 });
 
@@ -315,7 +315,7 @@ test('recovers size values posted after a URL and supports spaced thousands', ()
   assert.equal(parsed.downloads.length, 2);
   assert.equal(parsed.downloads[0].size, '1234.5MB');
   assert.equal(parsed.downloads[1].size, '2.5GB');
-  assert.equal(parsed.downloads[0].links[0].url, 'https://gdflix.dev/file/size-after-url');
+  assert.equal(parsed.downloads[0].links[0].url, 'https://new5.gdflix.xyz/file/size-after-url');
   assert.equal(parsed.downloads[1].links[0].url, 'https://hubcloud.one/file/second-size-after-url');
 });
 

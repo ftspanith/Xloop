@@ -2346,7 +2346,12 @@ function parseMessageBlock(rawText, messageId, msgDate) {
       season:fs,episode:fe,fileYear,links:[]
     };
     if (!fileMap[key].links.find(l=>l.url===pair.url)) {
-      fileMap[key].links.push({host:detectHost(pair.url),url:normalizeGdflixUrl(pair.url),isFast:/gdflix|hubcloud|gdlink|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive/i.test(pair.url)});
+      const sourceHost = detectHost(pair.url);
+      // Keep the original GDFlix URL intact as the permanent manual fallback.
+      // Only generated download destinations are resolved per click; never rewrite
+      // the stored source to a rotating/canonical GDFlix domain here.
+      const storedUrl = sourceHost === 'GDFlix' ? pair.url : normalizeGdflixUrl(pair.url);
+      fileMap[key].links.push({host:sourceHost,url:storedUrl,isFast:/gdflix|hubcloud|gdlink|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive/i.test(pair.url)});
     }
   }
 

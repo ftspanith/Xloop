@@ -55,6 +55,9 @@ jobs:
       - name: Media UI (audio codecs, responsive viewport, download display)
         run: npm run test:media-ui
 
+      - name: Download link resolver safety + UI
+        run: node --test tests/download-link-resolver.test.js tests/download-resolver-ui.test.js tests/downloads-route.test.js tests/gdflix-source-url.test.js
+
       - name: Watch page download sort
         run: node --test test/watch-download-sort.test.js
 

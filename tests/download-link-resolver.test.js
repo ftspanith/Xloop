@@ -1,0 +1,259 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  createDownloadLinkResolver,
+  isPublicIpAddress,
+  isHostWithinDomain,
+  normalizeHttpsUrl,
+  extractDownloadOptions,
+  classifyDownloadOption,
+  responseLooksLikeDownload,
+  probeFinalDownloadUrl,
+} = require('../utils/download-link-resolver');
+
+const publicLookup = async () => [{ address: '8.8.8.8', family: 4 }];
+const exampleSource = 'https://gdflix.vip/file/JImtuXAGIbxLjY9';
+
+function htmlPage(body) {
+  return {
+    statusCode: 200,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+    body,
+  };
+}
+
+test('rotating GDFlix source domains and subdomains are accepted without lookalike suffixes', () => {
+  assert.equal(isHostWithinDomain('new11.gdflix.io', 'gdflix.io'), true);
+  assert.equal(isHostWithinDomain('new18.gdflix.vip', 'gdflix.vip'), true);
+  assert.equal(isHostWithinDomain('gdflix.vip', 'gdflix.vip'), true);
+  assert.equal(isHostWithinDomain('gdflix.vip.evil.example', 'gdflix.vip'), false);
+  assert.equal(isHostWithinDomain('notgdflix.vip', 'gdflix.vip'), false);
+});
+
+test('private, loopback, link-local, reserved and non-IP DNS results are blocked', () => {
+  for (const address of [
+    '0.1.2.3', '10.0.0.1', '127.0.0.1', '169.254.1.1',
+    '172.16.0.1', '192.168.1.1', '100.64.0.1', '224.0.0.1',
+    '198.51.100.2', '203.0.113.5', '::1', 'fc00::1',
+    'fe80::1', 'ff02::1', '2001:db8::1', '2001:0::1',
+    '2002:7f00:1::1', '64:ff9b::7f00:1',
+  ]) assert.equal(isPublicIpAddress(address), false, address);
+  assert.equal(isPublicIpAddress('8.8.8.8'), true);
+  assert.equal(isPublicIpAddress('1.1.1.1'), true);
+  assert.equal(isPublicIpAddress('2001:4860:4860::8888'), true);
+});
+
+test('HTTP source URLs are upgraded to HTTPS and credentials/non-standard ports are rejected', () => {
+  assert.equal(normalizeHttpsUrl('http://new11.gdflix.io/file/abc').href, 'https://new11.gdflix.io/file/abc');
+  assert.throws(() => normalizeHttpsUrl('https://user:pass@gdflix.vip/file'));
+  assert.throws(() => normalizeHttpsUrl('https://gdflix.vip:8443/file'));
+  assert.throws(() => normalizeHttpsUrl('javascript:alert(1)'));
+});
+
+test('only Instant DL, Fast DL and Cloud anchors are extracted; index links are ignored', () => {
+  const html = [
+    '<a href="https://index.example/file/1">Index</a>',
+    '<a class="btn" href="https://instant.example/file/1">Instant DL</a>',
+    '<a class="btn" href="https://fast.example/file/1">Fast DL</a>',
+    '<a class="btn" href="https://cloud.example/file/1">Quick Cloud Download</a>',
+    '<a class="btn" href="https://drive.google.com/file/1">Google Drive</a>',
+  ].join('');
+  const found = extractDownloadOptions(html, exampleSource);
+  assert.deepEqual(found.map(item => item.optionType), ['instant', 'fast', 'cloud']);
+  assert.equal(found.some(item => /index|drive\.google/.test(item.href)), false);
+  assert.equal(classifyDownloadOption('Instant Download'), 'instant');
+  assert.equal(classifyDownloadOption('Insta DL'), 'instant');
+  assert.equal(classifyDownloadOption('Fast Download'), 'fast');
+  assert.equal(classifyDownloadOption('Cloud Download'), 'cloud');
+  assert.equal(classifyDownloadOption('Index Link'), '');
+});
+
+test('the sample GDFlix .vip link resolves only a selected, verified page option', async () => {
+  const requestedPages = [];
+  const probed = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requestedPages.push(url);
+      return htmlPage([
+        '<a href="https://index.example/entry">Index</a>',
+        '<a href="https://instant.example/file/movie">Instant DL</a>',
+        '<a href="https://fast.example/file/movie">Fast DL</a>',
+        '<a href="https://cloud.example/file/movie">Cloud Download</a>',
+      ].join(''));
+    },
+    probeDownload: async url => {
+      probed.push(url);
+      if (url.includes('cloud.example')) return { ok: false, reason: 'not-a-file-response' };
+      if (url.includes('fast.example')) {
+        return { ok: true, resolvedUrl: url, host: 'fast.example', redirects: 1 };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(exampleSource);
+  assert.equal(result.resolvedUrl, 'https://fast.example/file/movie');
+  assert.equal(result.option, 'fast');
+  assert.equal(result.verified, true);
+  assert.equal(requestedPages.length, 1);
+  assert.deepEqual(probed, [
+    'https://cloud.example/file/movie',
+    'https://fast.example/file/movie',
+  ]);
+});
+
+test('a click performs a fresh scrape and probe; generated URLs are never cached', async () => {
+  let scrapeCount = 0;
+  let probeCount = 0;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async () => {
+      scrapeCount += 1;
+      return htmlPage('<a href="https://fast.example/file/' + scrapeCount + '">Fast DL</a>');
+    },
+    probeDownload: async url => {
+      probeCount += 1;
+      return { ok: true, resolvedUrl: url, host: 'fast.example', redirects: 0 };
+    },
+  });
+
+  const first = await resolver.resolve(exampleSource);
+  const second = await resolver.resolve(exampleSource);
+  assert.equal(first.resolvedUrl, 'https://fast.example/file/1');
+  assert.equal(second.resolvedUrl, 'https://fast.example/file/2');
+  assert.equal(scrapeCount, 2);
+  assert.equal(probeCount, 2);
+});
+
+test('when every option fails verification the resolver returns a manual-page fallback error', async () => {
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage([
+      '<a href="https://cloud.example/file/1">Cloud Download</a>',
+      '<a href="https://fast.example/file/1">Fast DL</a>',
+      '<a href="https://instant.example/file/1">Instant DL</a>',
+    ].join('')),
+    probeDownload: async () => ({ ok: false, reason: 'not-a-file-response' }),
+  });
+
+  await assert.rejects(resolver.resolve(exampleSource), { code: 'NO_WORKING_DOWNLOAD_LINK' });
+});
+
+test('resolver follows rotating GDFlix source redirects before scraping that one page', async () => {
+  const requested = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requested.push(url);
+      if (url === exampleSource) {
+        return { statusCode: 302, headers: { location: 'https://new11.gdflix.io/file/JImtuXAGIbxLjY9' }, body: '' };
+      }
+      return htmlPage('<a href="https://cloud.example/file/1">Cloud Download</a>');
+    },
+    probeDownload: async url => ({ ok: true, resolvedUrl: url, host: 'cloud.example', redirects: 0 }),
+  });
+
+  const result = await resolver.resolve(exampleSource);
+  assert.equal(result.option, 'cloud');
+  assert.deepEqual(requested, [
+    exampleSource,
+    'https://new11.gdflix.io/file/JImtuXAGIbxLjY9',
+  ]);
+});
+
+test('resolver refuses a source URL outside the configured GDFlix domains before fetching', async () => {
+  let requestCount = 0;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async () => { requestCount += 1; return htmlPage(''); },
+  });
+  await assert.rejects(
+    resolver.resolve('https://gdflix.vip.evil.example/file/abc'),
+    { code: 'UNSUPPORTED_SOURCE_HOST' }
+  );
+  assert.equal(requestCount, 0);
+});
+
+test('an already-aborted request does not start an upstream fetch', async () => {
+  let requestCount = 0;
+  const controller = new AbortController();
+  controller.abort();
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async () => { requestCount += 1; return htmlPage(''); },
+  });
+
+  await assert.rejects(
+    resolver.resolve(exampleSource, { signal: controller.signal }),
+    { code: 'REQUEST_ABORTED' }
+  );
+  assert.equal(requestCount, 0);
+});
+
+test('download verification accepts binary/ranged file responses and rejects HTML or JSON error pages', () => {
+  assert.equal(responseLooksLikeDownload(206, {
+    'content-type': 'video/x-matroska',
+    'content-range': 'bytes 0-1023/500000',
+    'content-length': '1024',
+  }, Buffer.from([0x1a, 0x45, 0xdf, 0xa3])), true);
+
+  assert.equal(responseLooksLikeDownload(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': '300',
+  }, Buffer.from('<!doctype html><html><body>Not found</body></html>')), false);
+
+  assert.equal(responseLooksLikeDownload(200, {
+    'content-type': 'application/json',
+    'content-length': '40',
+  }, Buffer.from('{"error":"file unavailable"}')), false);
+});
+
+test('download verification blocks private destination DNS before making a request', async () => {
+  await assert.rejects(
+    probeFinalDownloadUrl('https://fast.example/file/1', {
+      lookupAddresses: async () => [{ address: '127.0.0.1', family: 4 }],
+    }),
+    { code: 'BLOCKED_HOST' }
+  );
+});
+
+test('Google Drive, Gofile and PixelDrain are rejected as final destinations', async () => {
+  const forbidden = [
+    'https://drive.google.com/file/d/123/view',
+    'https://drive.usercontent.google.com/download?id=123',
+    'https://docs.google.com/uc?id=123',
+    'https://gofile.io/d/abc123',
+    'https://pixeldrain.com/u/abc123',
+  ];
+  let dnsCalls = 0;
+  for (const url of forbidden) {
+    const result = await probeFinalDownloadUrl(url, {
+      lookupAddresses: async () => {
+        dnsCalls += 1;
+        throw new Error('blocked destination must not be resolved');
+      },
+    });
+    assert.equal(result.ok, false, url);
+    assert.equal(result.reason, 'unsupported-final-provider', url);
+  }
+  assert.equal(dnsCalls, 0, 'forbidden destinations must be rejected before DNS lookup');
+});
+
+test('configured final domains can narrow destinations without old Drive/Gofile/PixelDrain defaults', () => {
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    finalDomains: ['fast.example', 'instant.example', 'cloud.example'],
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(''),
+  });
+  assert.deepEqual(resolver.finalDomains.sort(), ['cloud.example', 'fast.example', 'instant.example']);
+});

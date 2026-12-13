@@ -300,6 +300,35 @@ function buildTechnicalMetadataTags(info, download) {
   return parts.join(' · ');
 }
 
+function escapeDownloadAttribute(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+}
+
+function normalizeDownloadHttpUrl(value) {
+  const raw = String(value || '').trim();
+  if (!/^https?:\/\//i.test(raw)) return '';
+  try {
+    const parsed = new URL(raw);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return '';
+    return parsed.href;
+  } catch (_) {
+    return '';
+  }
+}
+
+function isGdflixResolverUrl(value, hostLabel) {
+  const labelMatches = /^gdflix$/i.test(String(hostLabel || '').trim());
+  try {
+    const hostname = new URL(value).hostname.toLowerCase().replace(/\.$/, '');
+    const knownGdflixHost = /(?:^|\.)gdflix\.(?:vip|io|dev|to|one|link|net|dad|cfd|life|rest|me)$/.test(hostname)
+      || /(?:^|\.)gdlink\.dev$/.test(hostname);
+    return labelMatches || knownGdflixHost;
+  } catch (_) {
+    return false;
+  }
+}
 // ── Flat-list download section ─────────────────────────────────────────────────
 function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   if (!rawDownloads || rawDownloads.length === 0) return '';
@@ -494,7 +523,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     if (dl.size) displayName = displayName.replace(/\s*\[[\d.,]+ ?(GB|MB)\]\s*/gi, '').trim();
 
     dl.links.forEach(link => {
-      const url = (link.url || '').replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
+      const url = normalizeDownloadHttpUrl(link.url);
       if (!url || seenUrls.has(url)) return;
       seenUrls.add(url);
       // Resolve host from stored field or classify from URL
@@ -628,7 +657,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   const pillsHtml = quals.length > 1
     ? `<div class="dl-filter-pills">
         <button class="dl-pill active" data-filter="all" onclick="dlFilter(this,'all')">All</button>
-        ${quals.map(q=>`<button class="dl-pill" data-filter="${q}" onclick="dlFilter(this,'${q}')">${q}</button>`).join('')}
+        ${quals.map(q=>`<button class="dl-pill" data-filter="${escapeDownloadAttribute(q)}" onclick="dlFilter(this,this.dataset.filter)">${escapeDownloadAttribute(q)}</button>`).join('')}
        </div>`
     : '';
 
@@ -648,49 +677,57 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
 
   // ─ Build rows HTML ────────────────────────────────────────────────────────
   const rowsHtml = rows.map(row => {
-    const copyText    = `${row.displayName}${row.size ? ` - [${row.size}]` : ''}\n${row.url}\n\n~janiXloop`;
-    const escapedCopy = copyText.replace(/\\/g, '\\\\').replace(/`/g, '\\`');
+    const copyText = `${row.displayName}${row.size ? ` - [${row.size}]` : ''}\n${row.url}\n\n~janiXloop`;
+    const escapedCopy = escapeDownloadAttribute(copyText);
+    const escapedUrl = escapeDownloadAttribute(row.url);
+    const resolverAttrs = isGdflixResolverUrl(row.url, row.host) ? ' data-resolve-download="true"' : '';
+    const safeQuality = escapeDownloadAttribute(row.quality);
+    const safeHost = escapeDownloadAttribute(row.host);
+    const safeSize = escapeDownloadAttribute(row.size);
+    const safeHdr = escapeDownloadAttribute(row.hdr);
+    const safeTechTags = escapeDownloadAttribute(row.techTags);
 
     const hdrC   = row.hdr && HDR_COLORS[row.hdr] ? HDR_COLORS[row.hdr] : null;
     const hdrBadge = hdrC
-      ? `<span class="dl-row-hdr" style="background:${hdrC.bg};border:1px solid ${hdrC.border};color:${hdrC.text}">${row.hdr}</span>`
+      ? `<span class="dl-row-hdr" style="background:${hdrC.bg};border:1px solid ${hdrC.border};color:${hdrC.text}">${safeHdr}</span>`
       : '';
 
     const seBadge = (row.season || row.episode)
-      ? `<span class="dl-row-se">${row.season?'S'+String(row.season).padStart(2,'0'):''}${row.episode?'E'+String(row.episode).padStart(2,'0'):''}</span>`
+      ? `<span class="dl-row-se">${escapeDownloadAttribute(row.season ? 'S' + String(row.season).padStart(2,'0') : '')}${escapeDownloadAttribute(row.episode ? 'E' + String(row.episode).padStart(2,'0') : '')}</span>`
       : '';
 
     const langText = formatDownloadLanguageLabel(row.languageType, row.lang);
     const langBadge = langText
-      ? `<span class="dl-row-lang">${langText}</span>`
+      ? `<span class="dl-row-lang">${escapeDownloadAttribute(langText)}</span>`
       : '';
     const repackBadge = row.isRepack
       ? '<span class="dl-row-lang" title="Repack release">REPACK</span>'
       : '';
 
     return `
-      <div class="dl-row" data-quality="${row.quality}">
+      <div class="dl-row" data-quality="${safeQuality}">
         <div class="dl-row-info">
           <div class="dl-row-headline">
             ${seBadge}
-            <span class="dl-row-host">${row.host}</span>
+            <span class="dl-row-host">${safeHost}</span>
             <span class="dl-dot">·</span>
-            <span class="dl-row-quality">${row.quality}</span>
-            ${row.size ? `<span class="dl-dot">·</span><span class="dl-row-size">${row.size}</span>` : ''}
+            <span class="dl-row-quality">${safeQuality}</span>
+            ${row.size ? `<span class="dl-dot">·</span><span class="dl-row-size">${safeSize}</span>` : ''}
             ${hdrBadge}
             ${repackBadge}
             ${langBadge}
           </div>
-          ${row.techTags ? `<div class="dl-row-tags">${row.techTags}</div>` : ''}
+          ${row.techTags ? `<div class="dl-row-tags">${safeTechTags}</div>` : ''}
         </div>
         <div class="dl-row-actions">
-          <button class="dl-copy-btn" title="Copy link" onclick="copyLink(this,\`${escapedCopy}\`)">
+          <button class="dl-copy-btn" title="Copy link" data-copy-text="${escapedCopy}" onclick="copyLink(this,this.dataset.copyText)">
             <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
             <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" style="display:none"><polyline points="20 6 9 17 4 12"/></svg>
           </button>
-          <a href="${row.url}" target="_blank" rel="noopener noreferrer" class="dl-download-btn">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-            Download
+          <a href="${escapedUrl}" target="_blank" rel="noopener noreferrer" class="dl-download-btn"${resolverAttrs} aria-label="Download ${escapeDownloadAttribute(row.displayName || row.quality || 'file')}">
+            <svg class="dl-download-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            <span class="dl-download-label">Download</span>
+            <span class="dl-button-spinner" aria-hidden="true"></span>
           </a>
         </div>
       </div>`;
@@ -771,6 +808,115 @@ window.copyLink = (btn, text) => {
   });
 };
 
+
+
+// ── GDFlix resolution: keep the original anchor as a safe fallback ────────────
+let activeDownloadResolutions = 0;
+let downloadOverlayToken = 0;
+
+function updateDownloadResolveOverlay(message, visible) {
+  const overlay = document.getElementById('dlResolveOverlay');
+  const messageEl = document.getElementById('dlResolveMessage');
+  if (messageEl && message) messageEl.textContent = message;
+  if (!overlay) return;
+  overlay.classList.toggle('active', Boolean(visible));
+  overlay.setAttribute('aria-hidden', visible ? 'false' : 'true');
+}
+
+document.addEventListener('click', async event => {
+  const link = event.target && event.target.closest
+    ? event.target.closest('a.dl-download-btn[data-resolve-download]')
+    : null;
+  if (!link || event.defaultPrevented || event.button !== 0
+      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+  if (link.dataset.resolving === 'true') {
+    event.preventDefault();
+    return;
+  }
+
+  const originalUrl = normalizeDownloadHttpUrl(link.href);
+  if (!originalUrl) return;
+
+  // Open synchronously during the user gesture. If blocked, leave the original
+  // anchor untouched so the browser performs its normal target=_blank action.
+  let popup = null;
+  try {
+    popup = window.open('about:blank', '_blank');
+  } catch (_) {}
+  if (!popup) return;
+
+  event.preventDefault();
+  link.dataset.resolving = 'true';
+  link.classList.add('dl-resolving');
+  link.setAttribute('aria-busy', 'true');
+  const label = link.querySelector('.dl-download-label');
+  if (label) label.textContent = 'Generating…';
+
+  activeDownloadResolutions += 1;
+  downloadOverlayToken += 1;
+  const thisToken = downloadOverlayToken;
+  updateDownloadResolveOverlay('Checking this file’s Cloud, Fast DL and Instant DL options…', true);
+
+  try {
+    try {
+      popup.opener = null;
+      popup.document.title = 'Preparing download — XLOOP';
+      popup.document.body.innerHTML = '<main style="margin:0;padding:32px;background:#101014;color:#fff;font:16px system-ui;min-height:100vh;display:grid;place-content:center;text-align:center"><strong>Generating download link…</strong><p style="color:#aaa">XLOOP is checking the destination.</p></main>';
+    } catch (_) {}
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_500);
+    let response;
+    try {
+      response = await fetch('/api/downloads/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: originalUrl }),
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.resolvedUrl) {
+      const failure = new Error(payload.message || 'The download destination could not be resolved.');
+      failure.code = payload.code || 'RESOLUTION_FAILED';
+      throw failure;
+    }
+
+    const resolvedUrl = normalizeDownloadHttpUrl(payload.resolvedUrl);
+    if (!resolvedUrl || new URL(resolvedUrl).protocol !== 'https:') {
+      throw new Error('The resolver returned an invalid destination.');
+    }
+
+    if (!popup.closed) popup.location.replace(resolvedUrl);
+    updateDownloadResolveOverlay('Verified ' + (payload.optionLabel || 'download') + ' link. Opening…', true);
+  } catch (error) {
+    if (!popup.closed) {
+      try { popup.location.replace(originalUrl); } catch (_) {}
+    }
+    const message = error && error.name === 'AbortError'
+      ? 'Resolution timed out. The original link was opened instead.'
+      : 'No working generated link was verified. Opening the original GDFlix page instead.';
+    updateDownloadResolveOverlay(message, true);
+  } finally {
+    activeDownloadResolutions = Math.max(0, activeDownloadResolutions - 1);
+    delete link.dataset.resolving;
+    link.classList.remove('dl-resolving');
+    link.removeAttribute('aria-busy');
+    if (label) label.textContent = 'Download';
+
+    const hideDelay = activeDownloadResolutions ? 0 : 700;
+    setTimeout(() => {
+      if (activeDownloadResolutions === 0 && thisToken === downloadOverlayToken) {
+        updateDownloadResolveOverlay('', false);
+      }
+    }, hideDelay);
+  }
+});
 
 // ── Open video player modal ────────────────────────────────────────
 window.openPlayer = (src, title) => {
