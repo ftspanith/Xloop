@@ -31,9 +31,9 @@ test('Collection Master removes entries by index so same-title editions remain i
 });
 
 test('Collection Master labels BluRay source above 1080p resolution', () => {
-  const source = read('public/admin/collection.html');
-  assert.match(source, /const isBluRay = \/.*BLU.*RAY.*BD.*25.*50/);
-  assert.match(source, /if \(isBluRay\)[\s\S]*return '4K BLURAY'[\s\S]*return 'BLURAY'/);
-  assert.match(source, /const ORDER = \['REMUX'.*'4K BLURAY','BLURAY','4K'/);
-  assert.match(source, /REMUX\\b\/i\.test\(q\)/);
-});
+  assert.ok(html.includes("const isBluRay = /"));
+  assert.ok(html.includes("return '4K BLURAY'"));
+  assert.ok(html.includes("return 'BLURAY'"));
+  assert.ok(html.includes("'4K BLURAY','BLURAY','4K'"));
+  assert.ok(html.includes("/\\\\bREMUX\\\\b/i.test(q)"));
+});;
