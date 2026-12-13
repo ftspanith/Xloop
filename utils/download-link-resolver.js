@@ -193,8 +193,45 @@ async function requestHtmlPage(url, options = {}) {
   const timeoutMs = Number(options.timeoutMs) || REQUEST_TIMEOUT_MS;
   const maxBytes = Number(options.maxBytes) || MAX_HTML_BYTES;
   const lookupAddressesFn = options.lookupAddresses || lookupPublicAddresses;
-  const addresses = await lookupAddressesFn(parsed.hostname);
   const signal = options.signal;
+  const deadline = Number(options.deadline) || Date.now() + timeoutMs;
+  const remainingBeforeDns = Math.max(1, deadline - Date.now());
+  let dnsTimer;
+  let abortDns;
+  const dnsPromises = [
+    lookupAddressesFn(parsed.hostname),
+    new Promise((_, reject) => {
+      dnsTimer = setTimeout(() => {
+        const error = new Error('Provider DNS lookup exceeded its time limit');
+        error.code = 'REQUEST_TIMEOUT';
+        reject(error);
+      }, Math.min(DNS_LOOKUP_TIMEOUT_MS, remainingBeforeDns));
+    }),
+  ];
+  if (signal) {
+    dnsPromises.push(new Promise((_, reject) => {
+      abortDns = () => {
+        const error = new Error('Resolution was cancelled');
+        error.code = 'REQUEST_ABORTED';
+        reject(error);
+      };
+      if (signal.aborted) abortDns();
+      else signal.addEventListener('abort', abortDns, { once: true });
+    }));
+  }
+  let addresses;
+  try {
+    addresses = await Promise.race(dnsPromises);
+  } finally {
+    clearTimeout(dnsTimer);
+    if (signal && abortDns) signal.removeEventListener('abort', abortDns);
+  }
+  const remainingAfterDns = deadline - Date.now();
+  if (remainingAfterDns <= 0) {
+    const error = new Error('Provider DNS lookup exhausted the resolution time limit');
+    error.code = 'REQUEST_TIMEOUT';
+    throw error;
+  }
   if (signal && signal.aborted) {
     const error = new Error('Resolution was cancelled');
     error.code = 'REQUEST_ABORTED';
@@ -374,6 +411,7 @@ function createDownloadLinkResolver(options = {}) {
       const remaining = Math.max(1, deadline - Date.now());
       const response = await requestPage(current.href, {
         timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remaining),
+        deadline,
         maxBytes: MAX_HTML_BYTES,
         signal,
       });
