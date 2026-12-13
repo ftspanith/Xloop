@@ -267,6 +267,8 @@ async function requestHtmlPage(url, options = {}) {
       response.on('error', error => finish(error));
     });
 
+    request.on('error', error => finish(error));
+
     abortListener = () => {
       const error = new Error('Resolution was cancelled');
       error.code = 'REQUEST_ABORTED';
@@ -294,7 +296,6 @@ async function requestHtmlPage(url, options = {}) {
       request.destroy(error);
       finish(error);
     });
-    request.on('error', error => finish(error));
     request.end();
   });
 }
