@@ -32,7 +32,7 @@ const { spawn }     = require('child_process');
 const Movie         = require('./models/Movie');
 const { cleanTitleForApi, detectHost } = require('./utils/parser');
 const { selectExistingMovie } = require('./utils/import-matching');
-const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl } = require('./utils/link-normalization');
+const { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
 
 // ─── CLI args (only used when run directly, not when require()'d) ─────────────
 const IS_MAIN = require.main === module;
@@ -440,10 +440,18 @@ function recomputeAggregates(doc) {
 // PHASE 2: IMPORT TO MONGODB
 // ═══════════════════════════════════════════════════════════════════════════
 async function phaseImport(allEntries, RESUME = false, isStopRequested = () => false) {
-  // Accept: direct links OR shortlinks that were successfully bypassed
-  const valid = allEntries.filter(e => {
+  // Normalize and validate direct links and successfully bypassed shortlinks.
+  // Missing size remains valid; only host-only, image and stream-manifest URLs are rejected.
+  const normalizedEntries = (Array.isArray(allEntries) ? allEntries : []).map(entry => ({
+    ...entry,
+    url: normalizeDownloadUrl(entry && entry.url),
+    bypassedUrl: entry && entry.bypassedUrl ? normalizeDownloadUrl(entry.bypassedUrl) : '',
+  }));
+  const valid = normalizedEntries.filter(e => {
+    const finalUrl = e.bypassedUrl || e.url;
+    if (!finalUrl || isBareDomainUrl(finalUrl) || isJunkDownloadUrl(finalUrl)) return false;
     if (e.host !== 'Shortlink') return true;
-    return e.bypassedUrl && DIRECT_HOST_RE.test(e.bypassedUrl);
+    return !!(e.bypassedUrl && DIRECT_HOST_RE.test(e.bypassedUrl));
   });
   const stillShort = allEntries.length - valid.length;
 
@@ -452,9 +460,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   // entry both exist in the list — they'd produce identical finalUrls and cause duplicates.
   const seenFinalUrls = new Set();
   const deduped = valid.filter(e => {
-    const resolved = normalizeUrl(
-      (e.bypassedUrl || e.url || '').replace(/^http:\/\//i,'https://')
-    );
+    const resolved = normalizeDownloadUrl(e.bypassedUrl || e.url || '');
     if (!resolved || seenFinalUrls.has(resolved)) return false;
     seenFinalUrls.add(resolved);
     return true;
