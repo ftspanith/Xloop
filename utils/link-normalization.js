@@ -29,6 +29,17 @@ function comparableUrl(value) {
   return normalizeDownloadUrl(value);
 }
 
+function isBareDomainUrl(value) {
+  const normalized = normalizeDownloadUrl(value);
+  if (!normalized) return true;
+  try {
+    const parsed = new URL(normalized);
+    return parsed.pathname === '/' && !parsed.search && !parsed.hash;
+  } catch (_) {
+    return true;
+  }
+}
+
 function isJunkDownloadUrl(value) {
   const normalized = normalizeDownloadUrl(value);
   if (!normalized) return true;
@@ -41,4 +52,4 @@ function isJunkDownloadUrl(value) {
   }
 }
 
-module.exports = { normalizeDownloadUrl, comparableUrl, isJunkDownloadUrl };
+module.exports = { normalizeDownloadUrl, comparableUrl, isBareDomainUrl, isJunkDownloadUrl };
