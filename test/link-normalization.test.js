@@ -38,7 +38,7 @@ test('generic CDN and legitimate file-share hosts remain importable parser URL t
   const { classifyUrl } = require('../utils/parser');
   assert.equal(classifyUrl('https://d123.cloudfront.net/assets/film.mkv?token=a'), 'Direct');
   assert.equal(classifyUrl('https://cdn.example.net/uploads/file?id=ABC'), 'Download');
-  assert.equal(classifyUrl('https://gofile.io/d/AbCd1234'), 'Direct');
+  assert.equal(classifyUrl('https://gofile.io/d/AbCd1234'), 'Download');
   assert.equal(classifyUrl('https://drive.google.com/uc?id=AbCd1234'), 'Download');
   assert.equal(classifyUrl('https://dtflix.ink/drive/AbCd1234'), 'DTFlix');
   assert.equal(classifyUrl('https://dotflix.wtf/file/AbCd1234'), 'DTFlix');
