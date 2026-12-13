@@ -257,7 +257,8 @@ async function uploadExport(token, mergeMode = false) {
       const lang = dl.language || parsed.language || '';
       for (const link of dl.links) {
         const url = normalizeDownloadUrl(link.url);
-        if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isJunkUrl(url) || seenUrls.has(url)) continue;
+        const urlKey = comparableUrl(url);
+        if (!isImportableLink(url, linkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) }) || isBareDomainUrl(url) || isJunkUrl(url) || seenUrls.has(urlKey)) continue;
         const urlType = typeof classifyUrl === 'function' ? classifyUrl(url) : (/gdflix|hubcloud|gdlink|fpgo/i.test(url) ? 'GDFlix' : 'Direct');
         if (urlType === 'Ignore' || urlType === 'Paste') continue;
         const entry = { messageId: parsed.messageId, title: parsed.title, year: parsed.year,
@@ -272,14 +273,14 @@ async function uploadExport(token, mergeMode = false) {
           isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(url),
           imdbId: parsed.imdbId||null, tmdbIdHint: parsed.tmdbIdHint||null };
         const sk = `${dl.quality||''}|${(dl.size||'').replace(/\s/g,'')}|${(dl.filename||'').slice(0,80)}|${lang}|${dl.isSeasonPack || parsed.isSeasonPack ? 'pack' : 'episode'}|${dl.seasonStart ?? parsed.seasonStart ?? ''}|${dl.seasonEnd ?? parsed.seasonEnd ?? ''}`;
-        if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(comparableUrl(url)); continue; }
+        if (urlType === 'Shortlink') { shortlinks.push(entry); seenUrls.add(urlKey); continue; }
         if (msgSlots.has(sk)) msgSlots.get(sk).push(entry);
         else msgSlots.set(sk, [entry]);
       }
     }
     for (const sl of msgSlots.values()) {
       sl.sort((a,b)=>hostRank(a.host)-hostRank(b.host));
-      for (const e of sl) { seenUrls.add(e.url); extracted.push(e); }
+      for (const e of sl) { const urlKey = comparableUrl(e.url); if (seenUrls.has(urlKey)) continue; seenUrls.add(urlKey); extracted.push(e); }
     }
   }
   const allLinks = [...extracted, ...shortlinks];
