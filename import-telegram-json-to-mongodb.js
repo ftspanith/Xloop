@@ -11,6 +11,8 @@ const path = require('path');
 const mongoose = require('mongoose');
 const { parseMessageBlock, isJunkTitle, classifyUrl } = require('./utils/parser');
 const { getLinkPurposeMap, shouldSkipMessageForImport, isImportableLink } = require('./utils/message-filter');
+const { normalizeDownloadUrl, isJunkDownloadUrl } = require('./utils/link-normalization');
+const { resolveTelegramImportData } = require('./utils/telegram-import');
 
 const FILES = {
   '1': path.join(__dirname, 'telegram_export.json'),
@@ -22,18 +24,7 @@ const hostRank = host => {
   const index = HOST_PRIORITY.indexOf(host);
   return index === -1 ? 99 : index;
 };
-const CDN_RE = [
-  /\.(m3u8|ts|m4s)(\?|$)/i,
-  /\/(image|img|thumbnail|poster|banner|cover)\//i,
-  /cdn\.(hotstar|zee5|sonyliv)/i,
-  /vod\d*\./i, /img\d*\./i, /thumbs?\./i,
-  /akamaized\.net/i, /cloudfront\.net/i,
-];
-function isJunkUrl(url) {
-  if (!url) return true;
-  if (/workers\.dev/i.test(url)) return !/\.(mkv|mp4|avi|zip|rar)([?#]|$)/i.test(url);
-  return CDN_RE.some(re => re.test(url));
-}
+function isJunkUrl(url) { return isJunkDownloadUrl(url); }
 
 function readExport(file, account) {
   if (!fs.existsSync(file)) throw new Error('Missing export file: ' + path.basename(file));
@@ -89,34 +80,16 @@ function extractLinksFromMessages(messages, account) {
     if (shouldSkipMessageForImport(msg)) { skipped++; continue; }
     const classifiedLinkPurposes = getLinkPurposeMap(msg);
 
-    let rawText = '';
-    if (typeof msg.text === 'string') rawText = msg.text;
-    else if (Array.isArray(msg.text)) {
-      rawText = msg.text.map(part => {
-        if (typeof part === 'string') return part;
-        if (part && part.type === 'text_link' && part.href) return String(part.text || '') + '\n' + part.href + '\n';
-        return part && part.text ? part.text : '';
-      }).join('');
-    }
-    if (msg.reply_markup && msg.reply_markup.inline_keyboard) {
-      for (const row of msg.reply_markup.inline_keyboard) {
-        for (const button of (row || [])) if (button && button.url) rawText += '\n' + button.url;
-      }
-    }
-    if (!rawText.trim()) { skipped++; continue; }
-
-    let parsed;
-    try { parsed = parseMessageBlock(rawText, msg.id); } catch (_) { skipped++; continue; }
-    if (!parsed || !parsed.downloads || !parsed.downloads.length ||
-        !parsed.title || isJunkTitle(parsed.title)) { skipped++; continue; }
+    const { rawText, parsed, parserConfirmedUrls } = resolveTelegramImportData(msg, parseMessageBlock);
+    if (!rawText.trim() || !parsed) { skipped++; continue; }
 
     const messageSlots = new Map();
     for (const download of parsed.downloads) {
       const language = download.language || parsed.language || '';
       for (const link of (download.links || [])) {
         if (!link || !link.url) continue;
-        const url = String(link.url).replace(/^http:\/\//i, 'https://').replace(/\/$/, '');
-        if (!isImportableLink(url, classifiedLinkPurposes)) continue;
+        const url = normalizeDownloadUrl(link.url);
+        if (!isImportableLink(url, classifiedLinkPurposes, { parserConfirmed: parserConfirmedUrls.has(String(link.url).trim()) })) continue;
         if (isJunkUrl(url) || seenUrls.has(url)) continue;
         const host = typeof classifyUrl === 'function'
           ? classifyUrl(url)
