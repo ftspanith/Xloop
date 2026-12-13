@@ -17,6 +17,7 @@ function collectTelegramImportText(message) {
     }).join('') : '';
 
   if (!text && typeof msg.raw_text === 'string') text = msg.raw_text;
+  if (!text && Array.isArray(msg.entities)) text = String(msg.text || '');
   if (!text && Array.isArray(msg.text)) text = msg.text.map(part => part && part.text ? String(part.text) : '').join('');
 
   for (const entity of (Array.isArray(msg.entities) ? msg.entities : [])) {
