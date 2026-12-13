@@ -946,7 +946,7 @@ router.patch('/update-movie/:id', auth, async (req, res) => {
       if (!Array.isArray(update.downloads)) {
         return res.status(400).json({ message: 'Downloads must be an array.' });
       }
-      update.downloads = update.downloads.map(download => ({
+      update.downloads = update.downloads.filter(download => download && typeof download === 'object').map(download => ({
         ...download,
         links: (Array.isArray(download.links) ? download.links : [])
           .map(link => {
@@ -1122,7 +1122,7 @@ router.post('/manual-batch', auth, async (req, res) => {
           bitDepth: item.bitDepth || null,
           audioChannels: item.audioChannels || null,
           source: item.source || '',
-          links: [{ host, url: normalizeGdflixUrl(link.url), isFast: /gdflix\.dev|hubcloud|gdlink/i.test(link.url) }],
+          links: [{ host, url: normalizedUrl, isFast: /gdflix\.dev|hubcloud|gdlink/i.test(normalizedUrl) }],
         });
       }
     }
