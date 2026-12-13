@@ -518,22 +518,18 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
 
     // Normalize and validate every link before either merge or replace mode writes it.
     const incomingUrls = new Set();
-    for (let i = links.length - 1; i >= 0; i--) {
-      const entry = links[i];
-      if (!entry || typeof entry !== 'object') {
-        links.splice(i, 1);
-        continue;
-      }
+    const validLinks = [];
+    for (const entry of links) {
+      if (!entry || typeof entry !== 'object') continue;
       entry.url = normalizeDownloadUrl(entry.url);
       const urlKey = comparableUrl(entry.url);
-      if (!entry.url || isBareDomainUrl(entry.url) || isJunkDownloadUrl(entry.url) || incomingUrls.has(urlKey)) {
-        links.splice(i, 1);
-        continue;
-      }
+      if (!entry.url || isBareDomainUrl(entry.url) || isJunkDownloadUrl(entry.url) || incomingUrls.has(urlKey)) continue;
       incomingUrls.add(urlKey);
       entry.uploadBatch = batchId;
       if (sourceAccount) entry.sourceAccount = sourceAccount;
+      validLinks.push(entry);
     }
+    links.splice(0, links.length, ...validLinks);
     if (!links.length) return res.status(422).json({ message: 'No valid full download URLs remain after validation. Existing links were left untouched.' });
 
     const CHUNK = 500;
