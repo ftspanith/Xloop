@@ -692,7 +692,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
       : '';
 
     const seBadge = (row.season || row.episode)
-      ? `<span class="dl-row-se">${row.season?'S'+String(row.season).padStart(2,'0'):''}${row.episode?'E'+String(row.episode).padStart(2,'0'):''}</span>`
+      ? `<span class="dl-row-se">${escapeDownloadAttribute(row.season ? 'S' + String(row.season).padStart(2,'0') : '')}${escapeDownloadAttribute(row.episode ? 'E' + String(row.episode).padStart(2,'0') : '')}</span>`
       : '';
 
     const langText = formatDownloadLanguageLabel(row.languageType, row.lang);
