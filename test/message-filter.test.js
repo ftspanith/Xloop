@@ -96,3 +96,18 @@ test('review-only messages reach the parser instead of being discarded before pa
     links: [{ url: 'https://t.me/joinchat/promo', host: 't.me', purpose: 'promotion' }],
   }), true);
 });
+
+test('promotion labels on hidden entities, inline buttons and canonical metadata links are enforced', () => {
+  const purposes = getLinkPurposeMap({
+    entities: [{ url: 'https://files.example/uploads/entity', purpose: 'promotion' }],
+    reply_markup: { inline_keyboard: [[{ url: 'https://files.example/download/button', purpose: 'promotion' }]] },
+    content_metadata: { downloads: [{ links: [
+      { url: 'https://gdflix.to/file/HiddenPromo', purpose: 'promotion' },
+      { url: 'https://gdflix.dev/file/RealDownload', purpose: 'download' },
+    ] }] },
+  });
+  assert.equal(isImportableLink('https://files.example/uploads/entity', purposes, { parserConfirmed: true }), false);
+  assert.equal(isImportableLink('https://files.example/download/button', purposes, { parserConfirmed: true }), false);
+  assert.equal(isImportableLink('https://gdflix.dev/file/HiddenPromo', purposes, { parserConfirmed: true }), false);
+  assert.equal(isImportableLink('https://gdflix.to/file/RealDownload', purposes, { parserConfirmed: true }), true);
+});
