@@ -14,6 +14,8 @@ if (missing.length) {
 }
 
 const app = express();
+// Vercel overwrites X-Forwarded-For at its ingress; trust the single proxy hop for client IPs.
+app.set('trust proxy', 1);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 // ── Minimal request logger (replaces morgan — avoids log spam) ───────────────
