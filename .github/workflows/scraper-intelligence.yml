@@ -39,6 +39,11 @@ on:
   pull_request:
     paths:
       - 'utils/parser.js'
+      - 'utils/link-normalization.js'
+      - 'utils/telegram-import.js'
+      - 'test/link-normalization.test.js'
+      - 'test/telegram-import.test.js'
+      - 'routes/import.js'
       - 'utils/import-matching.js'
       - 'test/import-matching.test.js'
       - 'test/season-pack-parser.test.js'
