@@ -10,22 +10,93 @@ function getLinkPurposeMap(message) {
   return purposes;
 }
 
-function shouldSkipMessageForImport(message) {
-  const classification = message && message.classification;
-  if (!classification) return false;
-  if (classification.is_download) return false;
+function collectPotentialLinks(message) {
+  const msg = message || {};
+  const candidates = [];
+  const add = (value, purpose) => {
+    const url = String(value || '').trim().replace(/[)>\\],;'"`]+$/, '');
+    if (!url || String(purpose || '').toLowerCase() === 'promotion') return;
+    candidates.push(url);
+  };
 
-  const links = message && Array.isArray(message.links) ? message.links : [];
-  const hasFileMedia = !!(message && message.media && ['document', 'video', 'audio'].includes(message.media.media_type));
-  const hasPotentialDownloadLink = links.some(link => link && link.url &&
-    link.purpose !== 'promotion' &&
-    !/(^|\.)((t\.me)|(telegram\.me)|(telegram\.dog))$/i.test(String(link.host || '')));
+  for (const link of (Array.isArray(msg.links) ? msg.links : [])) {
+    if (link) add(link.url || link.href, link.purpose);
+  }
+  for (const entity of (Array.isArray(msg.entities) ? msg.entities : [])) {
+    if (entity) add(entity.url || entity.href, entity.purpose);
+  }
+  for (const button of (Array.isArray(msg.buttons) ? msg.buttons : [])) {
+    if (button) add(button.url || button.href, button.purpose);
+  }
+  const markup = msg.reply_markup || {};
+  const rows = markup.inline_keyboard || markup.rows || [];
+  for (const row of (Array.isArray(rows) ? rows : [])) {
+    for (const button of (Array.isArray(row) ? row : [])) {
+      if (button) add(button.url || button.href, button.purpose);
+    }
+  }
 
-  if (classification.is_promotion && !hasPotentialDownloadLink && !hasFileMedia) return true;
-  // Review/unknown messages are not discarded here; the parser gets to inspect them.
-  return false;
+  const metadata = msg.content_metadata || {};
+  for (const download of (Array.isArray(metadata.downloads) ? metadata.downloads : [])) {
+    if (!download) continue;
+    add(download.url, download.purpose);
+    for (const link of (Array.isArray(download.links) ? download.links : [])) {
+      add(typeof link === 'string' ? link : link && (link.url || link.href),
+        typeof link === 'object' && link ? link.purpose : download.purpose);
+    }
+  }
+
+  const textParts = [];
+  if (typeof msg.text === 'string') textParts.push(msg.text);
+  if (typeof msg.raw_text === 'string') textParts.push(msg.raw_text);
+  if (Array.isArray(msg.text)) {
+    for (const part of msg.text) {
+      if (typeof part === 'string') textParts.push(part);
+      else if (part) {
+        textParts.push(String(part.text || ''));
+        add(part.href || part.url, part.purpose);
+      }
+    }
+  }
+  for (const text of textParts) {
+    const matches = String(text).match(/https?:\\/\\/[^\\s<>"'()[\\]{}]+/gi) || [];
+    for (const url of matches) add(url);
+  }
+  return [...new Set(candidates)];
 }
 
+function isTelegramOnlyOrSocialUrl(value) {
+  try {
+    const host = new URL(value).hostname.toLowerCase().replace(/^www\\./, '');
+    return host === 't.me' || host.endsWith('.t.me')
+      || host === 'telegram.me' || host.endsWith('.telegram.me')
+      || host === 'telegram.dog' || host.endsWith('.telegram.dog')
+      || host === 'instagram.com' || host.endsWith('.instagram.com')
+      || host === 'facebook.com' || host.endsWith('.facebook.com')
+      || host === 'x.com' || host.endsWith('.x.com')
+      || host === 'twitter.com' || host.endsWith('.twitter.com');
+  } catch (_) {
+    return true;
+  }
+}
+
+function shouldSkipMessageForImport(message) {
+  const msg = message || {};
+  const classification = msg.classification;
+  if (!classification || classification.is_download) return false;
+
+  const media = msg.media || {};
+  const metadataFile = msg.content_metadata && msg.content_metadata.file;
+  const hasFileMedia = ['document', 'video', 'audio'].includes(String(media.media_type || '').toLowerCase())
+    || !!(media.file_name || media.filename || (metadataFile && metadataFile.filename));
+
+  const hasPotentialDownloadLink = collectPotentialLinks(msg)
+    .some(url => !isTelegramOnlyOrSocialUrl(url));
+
+  // Only discard posts confidently classified as promotion-only and lacking
+  // every known source of a possible file URL or attached file.
+  return !!(classification.is_promotion && !hasPotentialDownloadLink && !hasFileMedia);
+}
 function hasExplicitFileEvidence(value) {
   try {
     const parsed = new URL(String(value || ''));
