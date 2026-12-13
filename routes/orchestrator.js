@@ -577,15 +577,16 @@ router.post('/import-batch', auth, async (req, res) => {
                   && (ex.seasonStart ?? null) === (item.seasonStart ?? null)
                   && (ex.seasonEnd ?? null) === (item.seasonEnd ?? null))
                 : true;
-              if (exName && newName && exName !== newName) continue;
+              if (exName || newName) {
+                if (exName && newName && exName === newName && seasOk) { matchedIdx = j; break; }
+                continue;
+              }
 
               const exactSizeMatch = (newMB > 0 && toMB(ex.size) > 0 && Math.abs(newMB - toMB(ex.size)) < 2);
               const langOk = (ex.language || '') === (language || '');
-              const sizeOk = ex.size === size || exactSizeMatch || (!ex.size && !size);
-              const fileNameMatches = exName && newName && exName === newName;
-              const metadataMatch = !exName && !newName && exactSizeMatch && langOk;
+              const metadataMatch = exactSizeMatch && langOk;
 
-              if (seasOk && (fileNameMatches || (qualOk && metadataMatch))) {
+              if (seasOk && qualOk && metadataMatch) {
                 matchedIdx = j;
                 // If we merged based on exact size but language was missing in existing, let's capture the language
                 if (language && language !== 'Multi' && (!ex.language || ex.language === 'Multi')) {
