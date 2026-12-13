@@ -58,10 +58,14 @@ function isPublicIpAddress(address) {
     return true;
   }
   if (family === 6) {
-    // Accept only global-unicast IPv6. This excludes loopback, mapped IPv4,
-    // ULA, link-local, multicast, unspecified and documentation ranges.
+    // Accept only global-unicast IPv6. Also reject translation/tunnelling
+    // prefixes that can encapsulate private IPv4 destinations.
     const first = parseInt(value.split(':')[0] || '0', 16);
-    return (first & 0xe000) === 0x2000 && !value.startsWith('2001:db8:');
+    const specialUse = value.startsWith('2001:db8:')
+      || /^2001:0{1,4}:/i.test(value)
+      || /^2002:/i.test(value)
+      || /^64:ff9b:/i.test(value);
+    return (first & 0xe000) === 0x2000 && !specialUse;
   }
   return false;
 }
