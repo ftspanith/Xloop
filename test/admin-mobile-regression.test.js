@@ -88,7 +88,7 @@ test('Server tags extracted-link uploads with the selected source account', () =
   const model = read('models/ExtractedLink.js');
 
   assert.match(route, /const sourceAccount = \['1', '2'\]/);
-  assert.match(route, /if \(sourceAccount\) e\.sourceAccount = sourceAccount/);
+  assert.match(route, /if \(sourceAccount\) entry\.sourceAccount = sourceAccount/);
   assert.match(model, /sourceAccount:\s*\{\s*type:\s*String/);
 });
 
