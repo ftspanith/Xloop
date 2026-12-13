@@ -23,9 +23,19 @@ function stripEmojis(str) {
 function normalizeQuality(str) {
   if (!str) return 'HD';
   const s = String(str).toUpperCase();
+  // Keep source tiers distinct from resolution tiers. BluRay/BD25/BD50 are
+  // BluRay releases even when their filename also carries a 1080p token.
+  const isRemux = /\bREMUX\b/.test(s);
+  const isBluRay = /\b(?:BLU[.\s_-]?RAY|BD[.\s_-]?(?:25|50|RIP)|BRRIP)\b/.test(s) || isRemux;
+  const is8K = /(?:4320P|7680X4320|(?<![A-Z0-9])8K\b)/.test(s);
+  const is4K = /(?:2160P|3840X2160|(?<![A-Z0-9])4K\b|\bUHD\b)/.test(s);
+  if (isBluRay) {
+    const resolution = is8K ? '8K ' : is4K ? '4K ' : '';
+    return resolution + (isRemux ? 'BluRay REMUX' : 'BluRay');
+  }
   // Highest resolution first; avoid matching digits embedded in release-group names.
-  if (/(?:4320P|7680X4320|(?<![A-Z0-9])8K\b)/.test(s)) return '8K';
-  if (/(?:2160P|3840X2160|(?<![A-Z0-9])4K\b|\bUHD\b)/.test(s)) return '4K';
+  if (is8K) return '8K';
+  if (is4K) return '4K';
   if (/(?:1440P|2560X1440|(?<![A-Z0-9])2K\b|\bQHD\b)/.test(s)) return '1440p';
   if (/(?:1080P|1920X1080)/.test(s)) return '1080p';
   if (/(?:720P|1280X720)/.test(s)) return '720p';
