@@ -851,7 +851,7 @@ router.post('/manual-add', auth, async (req, res) => {
       bitDepth: link.bitDepth || null,
       audioChannels: link.audioChannels || null,
       source: link.source || '',
-      links: [{ host: detectHost(normalizedUrl), url: normalizedUrl, isFast: /gdflix\\.dev|hubcloud|gdlink/i.test(normalizedUrl) }],
+      links: [{ host: detectHost(normalizedUrl), url: normalizedUrl, isFast: /gdflix\.dev|hubcloud|gdlink/i.test(normalizedUrl) }],
     };
   }).filter(Boolean);
 
