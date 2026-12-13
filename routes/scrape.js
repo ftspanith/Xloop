@@ -525,17 +525,19 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
     if (!links.length) return res.status(422).json({ message: 'No full download URLs remain after validation. Existing links were left untouched.' });
 
     const CHUNK = 500;
+    // Load the existing URL set once; repeated full-collection scans per chunk
+    // become quadratic for large exports.
+    const existingUrls = mergeMode
+      ? new Set((await ExtractedLink.find({}, 'url').lean()).map(e => comparableUrl(e.url)))
+      : new Set();
+
     for (let i = 0; i < links.length; i += CHUNK) {
       if (await isAborted()) return await abortResponse();
 
       const slice = links.slice(i, i + CHUNK);
       if (mergeMode) {
-        // Merge mode: skip URLs that already exist in the database.
-        const existing = await ExtractedLink.find({}, 'url').lean();
-
+        // Merge mode: compare exact canonical URL identities against the loaded set.
         if (await isAborted()) return await abortResponse();
-
-        const existingUrls = new Set(existing.map(e => comparableUrl(e.url)));
         const seenIncoming = new Set();
         const uniqueLinks = slice.filter(l => {
           const key = comparableUrl(l.url);
@@ -545,6 +547,7 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
         });
         if (uniqueLinks.length > 0) {
           await ExtractedLink.insertMany(uniqueLinks, { ordered: false });
+          for (const link of uniqueLinks) existingUrls.add(comparableUrl(link.url));
         }
       } else {
         // Replace mode: insert everything.
