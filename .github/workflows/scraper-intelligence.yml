@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - 'utils/parser.js'
+      - 'utils/telegram-time.js'
+      - 'test/telegram-time.test.js'
+      - 'scrape_api.js'
+      - 'utils/parser.js'
       - 'utils/link-normalization.js'
       - 'utils/telegram-import.js'
       - 'test/link-normalization.test.js'
@@ -38,6 +42,10 @@ on:
       - '.github/workflows/scraper-intelligence.yml'
   pull_request:
     paths:
+      - 'utils/parser.js'
+      - 'utils/telegram-time.js'
+      - 'test/telegram-time.test.js'
+      - 'scrape_api.js'
       - 'utils/parser.js'
       - 'utils/link-normalization.js'
       - 'utils/telegram-import.js'
@@ -85,6 +93,8 @@ jobs:
       - run: node --check scrape_api.js
       - run: node --check routes/search.js
       - run: node --check utils/parser.js
+      - run: node --check scrape_api.js
+      - run: node --check utils/telegram-time.js
       - run: node --check routes/import.js
       - run: node --check routes/orchestrator.js
       - run: node --check utils/link-normalization.js
