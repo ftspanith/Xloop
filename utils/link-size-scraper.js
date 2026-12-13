@@ -163,7 +163,7 @@ async function requestPage(value, method, redirectDepth) {
   return response;
 }
 
-async async function readFileSizeFromLink(url) {
+async function readFileSizeFromLink(url) {
   try {
     const head = await requestPage(url, 'HEAD', 0);
     if (head) {
