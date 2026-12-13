@@ -213,9 +213,11 @@ async function requestHtmlPage(url, options = {}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let abortListener;
+    let absoluteTimeout;
     const finish = (error, value) => {
       if (settled) return;
       settled = true;
+      clearTimeout(absoluteTimeout);
       if (signal && abortListener) signal.removeEventListener('abort', abortListener);
       agent.destroy();
       if (error) reject(error);
@@ -272,6 +274,13 @@ async function requestHtmlPage(url, options = {}) {
       }
       signal.addEventListener('abort', abortListener, { once: true });
     }
+
+    absoluteTimeout = setTimeout(() => {
+      const error = new Error('Provider request exceeded its time limit');
+      error.code = 'REQUEST_TIMEOUT';
+      request.destroy(error);
+      finish(error);
+    }, timeoutMs);
 
     request.setTimeout(timeoutMs, () => {
       const error = new Error('Provider request timed out');
@@ -424,8 +433,8 @@ function createDownloadLinkResolver(options = {}) {
       }
       redirectCount += 1;
 
-      if (!isHostWithinDomain(next.hostname, baseDomain)) {
-        await lookupAddresses(next.hostname);
+      if (isFinalHost(next.hostname, finalDomains)) {
+        await lookupWithDeadline(next.hostname);
         return {
           resolvedUrl: next.href,
           host: next.hostname,
