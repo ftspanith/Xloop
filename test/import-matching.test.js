@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { compatibleType, selectExistingMovie } = require('../utils/import-matching');
+const { compatibleType, selectExistingMovie, mergeDownloadVariants } = require('../utils/import-matching');
 
 test('series and anime can share a parent record, movies cannot', () => {
   assert.equal(compatibleType('anime', 'series'), true);
