@@ -1,0 +1,132 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(path.join(__dirname, '../public/admin/dashboard.html'), 'utf8');
+const start = html.indexOf('  // ── Import parser: prefer canonical scraper metadata');
+const end = html.indexOf('  // ── Per-account Source Selector', start);
+assert.ok(start >= 0 && end > start, 'expected the dashboard import parser block');
+
+const parserSource = html.slice(start, end);
+const sandbox = {
+  URL,
+  Set,
+  Map,
+  String,
+  Number,
+  Array,
+  Object,
+  _classifyUrl(url) {
+    if (/t\\.me/i.test(url)) return 'Ignore';
+    if (/bit\\.ly/i.test(url)) return 'Shortlink';
+    if (/gdflix/i.test(url)) return 'GDFlix';
+    if (/hubcloud/i.test(url)) return 'HubCloud';
+    return 'Direct';
+  },
+  _isJunkUrl() { return false; },
+  _extractYear(value) {
+    const match = String(value || '').match(/\\b(19\\d{2}|20\\d{2})\\b/);
+    return match ? Number(match[1]) : null;
+  },
+  _extractSeasonEpisode(value) {
+    const match = String(value || '').match(/\\bS(\\d{1,2})E(\\d{1,3})\\b/i);
+    return match ? { season: Number(match[1]), episode: Number(match[2]) } : { season: null, episode: null };
+  },
+  _extractSize(value) {
+    const match = String(value || '').match(/\\d+(?:\\.\\d+)?\\s*(?:GB|MB)/i);
+    return match ? match[0].replace(/\\s+/g, '') : '';
+  },
+  _normalizeQuality(value) {
+    const text = String(value || '');
+    if (/2160p|4k|uhd/i.test(text)) return '4K';
+    if (/1080p/i.test(text)) return '1080p';
+    if (/720p/i.test(text)) return '720p';
+    return 'HD';
+  },
+  _detectLanguage(value) {
+    const text = String(value || '');
+    return /telugu/i.test(text) ? 'Telugu' : /multi/i.test(text) ? 'Multi' : '';
+  },
+  _detectContentType(value) {
+    return /S\\d{1,2}E\\d{1,3}|season\\s*\\d/i.test(String(value || '')) ? 'series' : 'movie';
+  },
+};
+vm.runInNewContext(parserSource + '\\nthis.parseImportMessages = _parseMessages;', sandbox);
+const parseImportMessages = sandbox.parseImportMessages;
+
+test('manual import prefers scraper metadata and imports only links marked download', () => {
+  const result = parseImportMessages([{
+    id: 41,
+    classification: { is_download: true },
+    links: [
+      { url: 'https://gdflix.dev/file/good', purpose: 'download' },
+      { url: 'https://unknown.example/promo', purpose: 'review' },
+    ],
+    content_metadata: {
+      title: 'Dune Prophecy',
+      year: 2024,
+      content_type: 'series',
+      is_series: true,
+      is_season_pack: true,
+      season_start: 1,
+      season_end: 1,
+      downloads: [{
+        quality: '2160p',
+        filename: 'Dune.Prophecy.S01.2160p.WEB-DL.mkv',
+        links: [{ url: 'https://gdflix.dev/file/good' }],
+      }],
+    },
+  }], '2');
+
+  assert.equal(result.links.length, 1);
+  assert.equal(result.links[0].title, 'Dune Prophecy');
+  assert.equal(result.links[0].year, 2024);
+  assert.equal(result.links[0].contentType, 'series');
+  assert.equal(result.links[0].isSeasonPack, true);
+  assert.equal(result.links[0].seasonStart, 1);
+  assert.equal(result.links[0].filename, 'Dune.Prophecy.S01.2160p.WEB-DL.mkv');
+  assert.equal(result.links[0].sourceAccount, '2');
+});
+
+test('promotion-only and review-only scraper messages are not imported', () => {
+  const result = parseImportMessages([
+    {
+      id: 42,
+      classification: { is_download: false, is_promotion: true },
+      links: [{ url: 'https://gdflix.dev/file/not-a-download', purpose: 'promotion' }],
+      text: 'Join our Telegram channel',
+    },
+    {
+      id: 43,
+      classification: { is_download: true },
+      links: [{ url: 'https://unknown.example/review', purpose: 'review' }],
+      content_metadata: { downloads: [] },
+      text: 'Example Film 1080p',
+    },
+  ], '1');
+
+  assert.equal(result.links.length, 0);
+  assert.equal(result.skipped, 2);
+});
+
+test('legacy export skips a release header and derives the series title from the filename', () => {
+  const result = parseImportMessages([{
+    id: 44,
+    text: [
+      '🌟2160p.JIO.WEB-DL.Multi.x264',
+      'Dune.Prophecy.S01E01.The.Hidden.Hand.2160p.JIO.WEB-DL.mkv [5.91 GB]',
+      'https://gdflix.dev/file/episode-1',
+    ].join('\\n'),
+  }], '1');
+
+  assert.equal(result.links.length, 1);
+  assert.equal(result.links[0].title, 'Dune Prophecy');
+  assert.equal(result.links[0].isSeries, true);
+  assert.equal(result.links[0].season, 1);
+  assert.equal(result.links[0].episode, 1);
+  assert.equal(result.links[0].filename.startsWith('Dune.Prophecy.S01E01'), true);
+});
