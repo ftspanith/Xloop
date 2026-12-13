@@ -142,7 +142,7 @@ test('manual import keeps valid Drive, DTFlix, GoFile and file URLs under generi
       'https://gofile.io/d/gofile-id',
       'https://cdn.example/uploads/Example.Film.2024.1080p.WEB-DL.mkv?token=abc',
       'https://cdn.example/assets/Example.Film.2024.1080p.WEB-DL.mp4',
-    ].join('\\n'),
+    ].join('\n'),
   }], '1');
 
   assert.equal(result.links.length, 5);
