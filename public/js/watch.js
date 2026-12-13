@@ -321,8 +321,10 @@ function normalizeDownloadHttpUrl(value) {
 function isGdflixResolverUrl(value, hostLabel) {
   const labelMatches = /^gdflix$/i.test(String(hostLabel || '').trim());
   try {
-    const hostname = new URL(value).hostname.toLowerCase();
-    return labelMatches || hostname === 'gdflix.io' || hostname.endsWith('.gdflix.io');
+    const hostname = new URL(value).hostname.toLowerCase().replace(/\\.$/, '');
+    const knownGdflixHost = /(?:^|\\.)gdflix\\.(?:vip|io|dev|to|one|link|net|dad|cfd|life|rest|me)$/.test(hostname)
+      || /(?:^|\\.)gdlink\\.dev$/.test(hostname);
+    return labelMatches || knownGdflixHost;
   } catch (_) {
     return false;
   }
@@ -855,7 +857,7 @@ document.addEventListener('click', async event => {
   activeDownloadResolutions += 1;
   downloadOverlayToken += 1;
   const thisToken = downloadOverlayToken;
-  updateDownloadResolveOverlay('Checking the latest provider redirect…', true);
+  updateDownloadResolveOverlay('Checking this file’s Cloud, Fast DL and Instant DL options…', true);
 
   try {
     try {
@@ -892,14 +894,14 @@ document.addEventListener('click', async event => {
     }
 
     if (!popup.closed) popup.location.replace(resolvedUrl);
-    updateDownloadResolveOverlay('Download link ready. Opening the destination…', true);
+    updateDownloadResolveOverlay('Verified ' + (payload.optionLabel || 'download') + ' link. Opening…', true);
   } catch (error) {
     if (!popup.closed) {
       try { popup.location.replace(originalUrl); } catch (_) {}
     }
     const message = error && error.name === 'AbortError'
       ? 'Resolution timed out. The original link was opened instead.'
-      : 'Could not generate a clean link. The original link was opened instead.';
+      : 'No working generated link was verified. Opening the original GDFlix page instead.';
     updateDownloadResolveOverlay(message, true);
   } finally {
     activeDownloadResolutions = Math.max(0, activeDownloadResolutions - 1);
