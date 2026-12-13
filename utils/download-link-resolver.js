@@ -22,6 +22,12 @@ const DEFAULT_INTERMEDIATE_DOMAINS = [
 // hosts. GDFLIX_REDIRECT_DOMAINS may narrow the hosts used by the three
 // supported GDFlix options (Instant DL, Fast DL and Cloud).
 const DEFAULT_FINAL_DOMAINS = [];
+// These broad legacy providers are intentionally not treated as valid final
+// destinations for the new GDFlix option flow.
+const BLOCKED_FINAL_DOMAINS = [
+  'drive.google.com', 'drive.usercontent.google.com', 'docs.google.com',
+  'gofile.io', 'pixeldrain.com',
+];
 const DEFAULT_OPTION_PREFERENCE = ['cloud', 'fast', 'instant'];
 const MAX_REDIRECTS = 8;
 const MAX_HTML_BYTES = 1_500_000;
@@ -443,6 +449,9 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
     }
     if (visited.has(current.href)) return { ok: false, reason: 'redirect-loop' };
     visited.add(current.href);
+    if (isHostWithinAnyDomain(current.hostname, BLOCKED_FINAL_DOMAINS)) {
+      return { ok: false, reason: 'unsupported-final-provider' };
+    }
     if (allowedDomains.length && !isHostWithinAnyDomain(current.hostname, allowedDomains)) {
       return { ok: false, reason: 'destination-not-allowlisted' };
     }
