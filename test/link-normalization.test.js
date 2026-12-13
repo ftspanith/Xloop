@@ -43,3 +43,22 @@ test('generic CDN and legitimate file-share hosts remain importable parser URL t
   assert.equal(classifyUrl('https://dtflix.ink/drive/AbCd1234'), 'DTFlix');
   assert.equal(classifyUrl('https://dotflix.wtf/file/AbCd1234'), 'DTFlix');
 });
+
+
+test('GDFlix .io subdomains canonicalize and bare Telegram links are parsed', () => {
+  const url = 'https://new11.gdflix.io/file/x7kboyeIj1uR3WE?token=CaseSensitive';
+  assert.equal(normalizeDownloadUrl(url),
+    'https://gdflix.dev/file/x7kboyeIj1uR3WE?token=CaseSensitive');
+
+  const { parseMessageBlock } = require('../utils/parser');
+  const parsed = parseMessageBlock([
+    'Example Film (2021)',
+    'Example.Film.2021.1080p.WEB-DL.mkv [2.19 GB]',
+    'new11.gdflix.io/file/x7kboyeIj1uR3WE'
+  ].join('\n'), 1);
+
+  assert.ok(parsed, 'bare GDFlix subdomain URL should be recognized');
+  assert.equal(parsed.downloads[0].links[0].host, 'GDFlix');
+  assert.equal(parsed.downloads[0].links[0].url, 'https://gdflix.dev/file/x7kboyeIj1uR3WE');
+  assert.equal(parsed.downloads[0].links[0].isFast, true);
+});

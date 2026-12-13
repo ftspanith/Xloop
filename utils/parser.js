@@ -91,7 +91,7 @@ function normalizeGdflixUrl(value) {
   try {
     const parsed = new URL(value);
     const host = parsed.hostname.toLowerCase();
-    if (host === 'gdflix.dev' || host.endsWith('.gdflix.dev')) {
+    if (/^(?:[a-z0-9-]+\.)*gdflix\.(?:dev|to|one|link|net|dad|cfd|io|xyz)$/i.test(host) || host === 'gdlink.dev') {
       parsed.hostname = 'gdflix.dev';
     } else if (host === 'hubcloud.one' || host.endsWith('.hubcloud.one')) {
       parsed.hostname = 'hubcloud.one';
@@ -787,8 +787,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   const normalized=emojiStripped
     .replace(/^[A-Z0-9 _\-]{1,15}:\s*(https?:\/\/)/gim,'$1')
     .replace(/(?<![:/])\b(hubcloud\.(?:foo|lol|work|in|to|club|me|best|one)[^\/]*\/\S+)/gi,'https://$1')
-    .replace(/(?<![:/])\b(gdflix\.(?:dev|to|one|link)\/\S+)/gi,'https://$1')
-    .replace(/(?<![:/])\b(new5\.gdflix\.io\/\S+)/gi,'https://$1')
+    .replace(/(?<![:/])\b((?:[a-z0-9-]+\.)*gdflix\.(?:dev|to|one|link|net|dad|cfd|io|xyz)\/\S+)/gi,'https://$1')
     .replace(/(?<![:/])\b(dtflix\.ink\/\S*)/gi,'https://$1')
     .replace(/(?<![:/])\b(filepress\.in\/\S+)/gi,'https://$1')
     .replace(/(?<![:/])\b(drivehub\.(?:dev|to|in)\/\S+)/gi,'https://$1');
@@ -1174,8 +1173,14 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     const container = detectContainer(rawFn) || null;
     const packInfo = detectSeasonPack(rawText);
     if (!fileMap[key]) fileMap[key]={quality,size,hdr,codec,container,audio,bitDepth,audioChannels,source,filename:stripEmojis(rawFn).trim()||cleanedTitle,language:fileLang,season:fs,episode:fe,isSeasonPack:packInfo.isSeasonPack,seasonStart:packInfo.seasonStart,seasonEnd:packInfo.seasonEnd,links:[]};
-    if (!fileMap[key].links.find(l=>l.url===pair.url)) {
-      fileMap[key].links.push({host:detectHost(pair.url),url:normalizeGdflixUrl(pair.url),isFast:/gdflix\.dev|hubcloud|gdlink/i.test(pair.url)});
+    const normalizedUrl = normalizeGdflixUrl(pair.url);
+    const linkHost = detectHost(pair.url);
+    if (!fileMap[key].links.find(l=>l.url===normalizedUrl)) {
+      fileMap[key].links.push({
+        host: linkHost,
+        url: normalizedUrl,
+        isFast: linkHost === 'GDFlix' || linkHost === 'HubCloud'
+      });
     }
   }
 

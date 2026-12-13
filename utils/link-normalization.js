@@ -10,7 +10,7 @@ function normalizeDownloadUrl(value) {
     if (!['http:', 'https:'].includes(parsed.protocol)) return raw;
     if (parsed.protocol === 'http:') parsed.protocol = 'https:';
     const host = parsed.hostname.toLowerCase();
-    if (/^(?:[a-z0-9-]+\.)*gdflix\.(?:dev|to|one|link|net|dad|cfd|xyz)$/i.test(host) || host === 'gdlink.dev') {
+    if (/^(?:[a-z0-9-]+\.)*gdflix\.(?:dev|to|one|link|net|dad|cfd|io|xyz)$/i.test(host) || host === 'gdlink.dev') {
       parsed.hostname = 'gdflix.dev';
     } else if (/^(?:[a-z0-9-]+\.)*hubcloud\.(?:foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best)$/i.test(host)
       || /^(?:[a-z0-9-]+\.)*drivehub\.(?:dev|to|in|online)$/i.test(host)) {
