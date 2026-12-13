@@ -7,7 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const html = fs.readFileSync(path.join(__dirname, '../public/admin/dashboard.html'), 'utf8');
-const start = html.indexOf('  // ── Import parser: prefer canonical scraper metadata');
+const start = html.indexOf('  // ── Client-side URL classifier');
 const end = html.indexOf('  // ── Per-account Source Selector', start);
 assert.ok(start >= 0 && end > start, 'expected the dashboard import parser block');
 
