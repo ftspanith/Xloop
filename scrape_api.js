@@ -25,6 +25,7 @@ const { Api }            = require('telegram');
 const fs                 = require('fs');
 const path               = require('path');
 const { buildTelegramMessageRecord, enrichRelatedMessageMetadata, createExportArtifacts } = require('./utils/telegram-intelligence');
+const { toUnixSeconds } = require('./utils/telegram-time');
 require('dotenv').config();
 
 // ── Config ───────────────────────────────────────────────────
@@ -103,17 +104,6 @@ let logFn = (msg) => process.stdout.write(msg + '\n');
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-function toUnixSeconds(value) {
-  if (value == null) return 0;
-  if (value instanceof Date) {
-    const ms = value.getTime();
-    return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
-  }
-  const numeric = Number(value);
-  if (Number.isFinite(numeric)) return Math.floor(numeric > 1e12 ? numeric / 1000 : numeric);
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
-}
 
 // ── Load / save crash-recovery progress ──────────────────────
 function loadProgress() {
@@ -208,9 +198,18 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
     try {
       inputPeer = await withRetry(() => client.getInputEntity(peer));
       logFn(`   Resolved input peer from session cache: ${channelId}`);
-    } catch(inputError) {
-      scanStats.channelErrors.push({ channel_id: channelId, reason: 'input_entity_unresolved', error: String(inputError && inputError.message || inputError).slice(0, 240) });
-      throw new Error(`Channel ${channelId} entity resolution failed: ${inputError.message || resolveError.message}`);
+    } catch(firstInputError) {
+      try {
+        // Refresh the local entity cache once before declaring the channel unavailable.
+        await withRetry(() => client.getDialogs({ limit: 1000 }));
+        const refreshedEntity = await withRetry(() => client.getEntity(peer));
+        inputPeer = await withRetry(() => client.getInputEntity(refreshedEntity));
+        channelName = refreshedEntity.title || refreshedEntity.username || channelName;
+        logFn(`   Refreshed Telegram entity cache for channel: ${channelId}`);
+      } catch(inputError) {
+        scanStats.channelErrors.push({ channel_id: channelId, reason: 'input_entity_unresolved', error: String(inputError && inputError.message || firstInputError.message || resolveError.message).slice(0, 240) });
+        throw new Error(`Channel ${channelId} entity resolution failed: ${inputError.message || firstInputError.message || resolveError.message}`);
+      }
     }
   }
 
