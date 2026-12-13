@@ -226,6 +226,28 @@ test('download verification blocks private destination DNS before making a reque
   );
 });
 
+test('Google Drive, Gofile and PixelDrain are rejected as final destinations', async () => {
+  const forbidden = [
+    'https://drive.google.com/file/d/123/view',
+    'https://drive.usercontent.google.com/download?id=123',
+    'https://docs.google.com/uc?id=123',
+    'https://gofile.io/d/abc123',
+    'https://pixeldrain.com/u/abc123',
+  ];
+  let dnsCalls = 0;
+  for (const url of forbidden) {
+    const result = await probeFinalDownloadUrl(url, {
+      lookupAddresses: async () => {
+        dnsCalls += 1;
+        throw new Error('blocked destination must not be resolved');
+      },
+    });
+    assert.equal(result.ok, false, url);
+    assert.equal(result.reason, 'unsupported-final-provider', url);
+  }
+  assert.equal(dnsCalls, 0, 'forbidden destinations must be rejected before DNS lookup');
+});
+
 test('configured final domains can narrow destinations without old Drive/Gofile/PixelDrain defaults', () => {
   const resolver = createDownloadLinkResolver({
     baseDomain: 'gdflix.vip',
