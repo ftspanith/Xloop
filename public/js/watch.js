@@ -821,6 +821,8 @@ function updateDownloadResolveOverlay(message, visible) {
   if (!overlay) return;
   overlay.classList.toggle('active', Boolean(visible));
   overlay.setAttribute('aria-hidden', visible ? 'false' : 'true');
+  if (visible) overlay.classList.add('is-visible');
+  else overlay.classList.remove('is-visible');
 }
 
 function setDownloadResolveAction(id, url, label) {
@@ -865,7 +867,13 @@ document.addEventListener('click', async event => {
   const label = link.querySelector('.dl-download-label');
   if (label) label.textContent = 'Generating…';
 
+  const resolveCard = document.querySelector('.dl-resolve-card');
+  if (resolveCard) resolveCard.classList.remove('is-success');
+  const resolveTitle = document.querySelector('.dl-resolve-title');
+  if (resolveTitle) resolveTitle.textContent = 'Generating download link';
   setDownloadResolveAction('dlResolveOpenLink', '', '');
+  const copyButton = document.getElementById('dlResolveCopyLink');
+  if (copyButton) copyButton.hidden = true;
   setDownloadResolveAction('dlResolveOriginalLink', '', '');
   activeDownloadResolutions += 1;
   downloadOverlayToken += 1;
@@ -911,6 +919,10 @@ document.addEventListener('click', async event => {
     setDownloadResolveAction('dlResolveOpenLink', resolvedUrl, 'Open verified direct download');
     const copyButton = document.getElementById('dlResolveCopyLink');
     if (copyButton) copyButton.hidden = false;
+    const resolveCard = document.querySelector('.dl-resolve-card');
+    if (resolveCard) resolveCard.classList.add('is-success');
+    const resolveTitle = document.querySelector('.dl-resolve-title');
+    if (resolveTitle) resolveTitle.textContent = 'Your download is ready!';
     updateDownloadResolveOverlay('Verified ' + (payload.optionLabel || 'download') + ' link is ready. You can open it or copy it to share.', true);
   } catch (error) {
     const message = error && error.name === 'AbortError'
