@@ -52,3 +52,16 @@ To reuse an already-installed browser without downloading another browser build,
 
 This helper is intentionally local and interactive. It is not called by the Vercel/API resolver: a hosted server cannot display a browser window to the user, and its HTTP session does not inherit cookies from the user's Chrome. On a Termux installation without a graphical display and installed Chromium, this helper will not run; do not install a large browser stack just for this feature.
 
+
+
+## Capturing the three additional provider controls
+
+The current hosted resolver has no verified contract for **Cloud Download R2**, **FSL V2 R2**, or **Direct Server MGT**. GitHub-hosted requests to the sample file page returned HTTP 403, so this repository does not treat guessed form names, endpoint paths, JavaScript actions, or hidden fields as provider facts.
+
+To inspect a page that is already accessible in a normal local browser session, run:
+
+`npm run gdflix:manual-browser -- https://gdflix.example/file/ID`
+
+After completing any normal verification manually, the helper prints structural diagnostics for those exact labels when present: element attributes, form action route, method, encoding type, field names/types, and referenced inline handler names. Input values and URL query values are redacted. The helper does not execute page JavaScript or submit the forms.
+
+The checked-in `provider-controls.synthetic.html` file is explicitly a parser test fixture, not a captured GDFlix page. Its tests prove only that the diagnostic parser reports form structure safely. Do not implement or enable an option handler from that synthetic fixture. The production handlers and provider-specific fixtures must be based on a real accessible page capture with the actual fields and action semantics confirmed.
