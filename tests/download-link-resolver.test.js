@@ -162,6 +162,43 @@ test('FAST CLOUD generator submits the fresh page key/token and verifies its new
   assert.match(postRequests[0].headers.cookie, /gd_root=root-cookie/);
 });
 
+test('Cloud page published Cloud Resume Download worker link is probed before interactive generation', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-cloud-resume';
+  const cloudUrl = 'https://new11.gdflix.io/cloud/1797237054/sample-cloud-resume';
+  const workerUrl = 'https://cloud-dl.example.workers.dev/opaque/file-token';
+  const requested = [];
+  const probed = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      requested.push({ url, method: options.method || 'GET' });
+      if (url === pageUrl) {
+        return htmlPage('<a href="' + cloudUrl + '">FAST CLOUD / ZIPDISK</a>');
+      }
+      if (url === cloudUrl) {
+        return htmlPage('<a class="btn btn-success" href="' + workerUrl + '">Cloud Resume Download</a>');
+      }
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => {
+      probed.push(url);
+      return url === workerUrl
+        ? { ok: true, resolvedUrl: url, host: 'cloud-dl.example.workers.dev', redirects: 0 }
+        : { ok: false, reason: 'not-a-file-response' };
+    }
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.option, 'cloud');
+  assert.equal(result.resolvedUrl, workerUrl);
+  assert.deepEqual(probed, [workerUrl]);
+  assert.deepEqual(requested, [
+    { url: pageUrl, method: 'GET' },
+    { url: cloudUrl, method: 'GET' }
+  ]);
+});
+
 test('Observed GDFlix generate() Cloud action accepts Quick_url response', async () => {
   const pageUrl = 'https://new11.gdflix.io/file/sample-generate-cloud';
   const cloudUrl = 'https://new11.gdflix.io/cloud/1797237054/sample-generate-cloud';
