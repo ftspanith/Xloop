@@ -80,6 +80,6 @@ test('safe action URL keeps route and parameter names while redacting values', (
   );
   assert.equal(
     safeActionUrl('javascript:runProvider()', 'https://new11.gdflix.io/file/sample'),
-    '[non-http-action:javascript:]'
+    '[non-http-action:javascript]'
   );
 });
