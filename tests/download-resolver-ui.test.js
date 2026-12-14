@@ -13,7 +13,9 @@ const watchCss = fs.readFileSync(path.join(root, 'public/css/watch.css'), 'utf8'
 test('GDFlix download anchors retain their original URL and opt into resolver only for GDFlix', () => {
   assert.match(watchJs, /normalizeDownloadHttpUrl\(link\.url\)/);
   assert.match(watchJs, /data-resolve-download="true"/);
-  assert.match(watchJs, /isGdflixResolverUrl\(row\.url, row\.host\)/);
+  assert.ok(watchJs.includes('function isGdflixResolverUrl(value)'));
+  assert.ok(watchJs.includes('return /(?:^|\\.)gdflix\\.(?:'));
+  assert.doesNotMatch(watchJs, /labelMatches \|\| knownGdflixHost/);
   assert.match(watchJs, /target="_blank" rel="noopener noreferrer" class="dl-download-btn"/);
 });
 
@@ -24,10 +26,11 @@ test('resolver prevents provider-page navigation first and runs even when no pop
   assert.match(watchJs, /fetch\('\/api\/downloads\/resolve'/);
   assert.match(watchJs, /window\.location\.assign\(resolvedUrl\)/);
   assert.match(watchJs, /setDownloadResolveAction\('dlResolveOriginalLink', originalUrl/);
-  assert.match(watchJs, /Bypass failed:/);
+  assert.match(watchJs, /Direct link could not be verified/);
+  assert.match(watchJs, /window\.location\.assign\(originalUrl\)/);
 });
 
-test('watch page offers a manual original-page action and dismiss control in the loading overlay', () => {
+test('watch page exposes automatic GDFlix fallback status and an emergency link in the loading overlay', () => {
   assert.match(watchHtml, /id="dlResolveOverlay"/);
   assert.match(watchHtml, /id="dlResolveOpenLink"/);
   assert.match(watchHtml, /id="dlResolveOriginalLink"/);
