@@ -36,7 +36,7 @@ test('watch page exposes automatic GDFlix fallback status and an emergency link 
   assert.match(watchHtml, /id="dlResolveOriginalLink"/);
   assert.match(watchHtml, /id="dlResolveDismiss"/);
   assert.match(watchHtml, /aria-live="polite"/);
-  assert.match(watchHtml, /watch\.js\?v=20261214-gdflix-queue1/);
+  assert.match(watchHtml, /watch\.js\?v=20261214-gdflix-auto-fallback2/);
   assert.match(watchHtml, /watch\.css\?v=20261214-download-fix1/);
 });
 
