@@ -33,7 +33,7 @@ test('watch page offers a manual original-page action and dismiss control in the
   assert.match(watchHtml, /id="dlResolveOriginalLink"/);
   assert.match(watchHtml, /id="dlResolveDismiss"/);
   assert.match(watchHtml, /aria-live="polite"/);
-  assert.match(watchHtml, /watch\.js\?v=20261214-download-fix1/);
+  assert.match(watchHtml, /watch\.js\?v=20261214-gdflix-queue1/);
   assert.match(watchHtml, /watch\.css\?v=20261214-download-fix1/);
 });
 
