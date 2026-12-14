@@ -319,11 +319,12 @@ test('GDFlix option buttons using literal onclick URLs are extracted without exe
     '<a href="https://index.example/file/1">Index</a>',
   ].join('');
   const found = extractDownloadOptions(html, exampleSource);
-  assert.deepEqual(found.map(item => item.optionType), ['cloud', 'fast', 'instant']);
+  assert.deepEqual(found.map(item => item.optionType), ['cloud', 'fast', 'instant', 'index']);
   assert.deepEqual(found.map(item => item.href), [
     'https://cloud.example/file/1',
     'https://fast.example/file/1',
     'https://instant.example/file/1',
+    'https://index.example/file/1',
   ]);
 });
 
