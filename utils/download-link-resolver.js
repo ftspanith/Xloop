@@ -292,7 +292,7 @@ function extractTaskAction(html, currentUrl, optionType) {
   if (!['cloud', 'instant'].includes(optionType)) return null;
   const $ = cheerio.load(String(html || ''));
   const scripts = $('script').map((_, node) => $(node).html() || '').get().join('\n');
-  if (!/taskaction\s*\(/i.test(scripts) || !/\.append\s*\(\s*['"]action_token['"]/i.test(scripts)) return null;
+  if (!/\b(?:taskaction|generate)\s*\(/i.test(scripts) || !/\.append\s*\(\s*['"]action_token['"]/i.test(scripts)) return null;
 
   const keyMatch = scripts.match(/\.append\s*\(\s*['"]key['"]\s*,\s*(['"])([^'"]{1,512})\1\s*\)/i);
   const tokenCall = scripts.match(/\.append\s*\(\s*['"]action_token['"]\s*,\s*(['"])([^'"]{1,4096})\1\s*\)/i)
@@ -950,7 +950,7 @@ function createDownloadLinkResolver(options = {}) {
           return '';
         }
         if (!payload || typeof payload !== 'object') return '';
-        const generated = payload.visit_url || payload.url || payload.download_url || payload.link || '';
+        const generated = payload.visit_url || payload.url || payload.Quick_url || payload.download_url || payload.link || '';
         if (!generated || typeof generated !== 'string') return '';
         try {
           return normalizeHttpsUrl(generated, action.url).href;
@@ -995,6 +995,19 @@ function createDownloadLinkResolver(options = {}) {
         if (isHostWithinAnyDomain(parsed.hostname, baseDomains) && /\/cloud\//i.test(parsed.pathname)) {
           try {
             const cloudPage = await fetchProviderPage(candidate.href);
+
+            // Some live Cloud pages publish a ready-to-probe Cloud Resume Download
+            // worker anchor instead of relying on the interactive generate() action.
+            // Inspect labelled provider links only; never execute page scripts.
+            const publishedLinks = extractDownloadOptions(cloudPage.response.body, cloudPage.url)
+              .filter(item => item.optionType === 'cloud' && item.href !== candidate.href);
+            for (const item of publishedLinks.slice(0, 4)) {
+              const result = await probeCandidate(item.href, 'cloud', item.label || candidate.label);
+              if (result) return result;
+            }
+
+            // Fall back to the provider POST only when a fresh non-empty action
+            // token is present. Interactive Turnstile tokens are never synthesized.
             const generated = await submitProviderAction(cloudPage, 'cloud');
             if (generated) {
               const result = await probeCandidate(generated, 'cloud', candidate.label);

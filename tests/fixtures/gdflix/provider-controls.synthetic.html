@@ -1,0 +1,13 @@
+<!-- SYNTHETIC TEST FIXTURE ONLY.
+     This is not captured GDFlix HTML and does not describe provider endpoints.
+     It exercises the local diagnostics parser and redaction contract only. -->
+<form id="synthetic-cloud-form" action="/fixture/cloud-route?signature=not-for-output" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="synthetic-secret-cloud">
+  <input type="hidden" name="provider_key" value="synthetic-key-cloud">
+  <button type="submit" name="choice" value="cloud">Cloud Download R2</button>
+</form>
+<form id="synthetic-fsl-form" action="/fixture/fsl-route" method="post">
+  <input type="hidden" name="action_token" value="synthetic-secret-fsl">
+  <button type="submit" name="server" value="fsl" onclick="startSyntheticFsl(event)">FSL V2 R2</button>
+</form>
+<a class="synthetic-direct" href="/fixture/direct-route?token=synthetic-secret-direct">Direct Server MGT</a>

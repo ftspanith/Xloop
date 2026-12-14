@@ -8,11 +8,11 @@ Xloop keeps the original GDFlix file page as the durable source URL. It does not
 2. Only when a user clicks that file's Download button, Xloop fetches that one GDFlix page with a fresh request.
 3. The resolver extracts Instant DL, Fast DL, FAST CLOUD / ZIPDISK and GD Index Links options from the page.
 4. A direct Fast/Instant URL is checked with a small HTTP Range request.
-5. A Cloud option that points to the provider's `/cloud/` page is opened once. When the page exposes its own `taskaction` request and fresh `key`/ `action_token` values, Xloop submits that page's Cloud action using the same page session cookies and host header. The resulting `visit_url`/`url` is then checked.
+5. A Cloud option that points to the provider's `/cloud/` page is opened once. Xloop first extracts and verifies a published `Cloud Resume Download` link from that page. If no published link verifies, it may submit the page's own `taskaction` or `generate` POST only when fresh, non-empty `key` and `action_token` values are present. The resulting `visit_url`, `url`, or `Quick_url` is then checked.
 6. An Index option that points to `/wfile/` is opened once. Xloop extracts file-like/download anchors from that listing and verifies each candidate in a bounded set.
 7. If the static Instant URL is unavailable or fails, Xloop may submit the page's own Instant action to the matching `/mfile/` path using the fresh `key` and `action_token` from that same page response.
 8. Each resulting candidate is checked using `Range: bytes=0-1023`. The resolver follows a limited HTTPS redirect chain, verifies public DNS addresses and rejects HTML/JSON error, login or challenge responses. It never downloads the full media file.
-9. A verified destination is returned to the browser for that click only. If nothing verifies, the API responds with `NO_WORKING_DOWNLOAD_LINK` and the watch page keeps its original-page fallback.
+9. A verified destination is returned to the browser for that click only. If nothing verifies, the API responds with `NO_WORKING_DOWNLOAD_LINK` and the watch page automatically navigates to the preserved original GDFlix file URL. The user can then use GDFlix's normal page controls and complete any provider verification there; an emergency manual link remains in the overlay if same-tab navigation is unavailable.
 
 All provider page data, cookies, action tokens and generated URLs remain in request memory only. They are not cached or written to MongoDB. A later click repeats the entire flow, so expired URLs and tokens are not reused.
 
@@ -44,7 +44,7 @@ Xloop does not run a stealth browser, solve CAPTCHAs, generate missing tokens or
 
 For a page that requires an interactive browser check, run this optional local command:
 
-`npm run gdflix:manual-browser -- https://gdflix.example/file/ID`
+`npm run gdflix:manual-browser -- https://gdflix.vip/file/ID`
 
 It reuses the repository's existing Puppeteer dependency and loads it only when the command is run. It opens an installed Chrome/Chromium window, pauses for the user to complete any normal verification, then inspects the accessible page using the existing Cloud/Fast/Instant/Index label parser. It does not solve challenges, modify browser fingerprints, rotate proxies, reuse saved browser profiles, or bypass access controls.
 
@@ -52,3 +52,16 @@ To reuse an already-installed browser without downloading another browser build,
 
 This helper is intentionally local and interactive. It is not called by the Vercel/API resolver: a hosted server cannot display a browser window to the user, and its HTTP session does not inherit cookies from the user's Chrome. On a Termux installation without a graphical display and installed Chromium, this helper will not run; do not install a large browser stack just for this feature.
 
+
+
+## Capturing the three additional provider controls
+
+The 14 December 2026 sample capture shows a `Cloud Resume Download` anchor on the `/cloud/` page, plus a `generate(action = "cloud")` script. Its `cf_token` variable is initially an empty literal and the page references Cloudflare Turnstile. A plain HTTP fetch therefore does not provide the runtime verification token; Xloop does not synthesize or bypass that token. The separately named controls **Cloud Download R2**, **FSL V2 R2**, and **Direct Server MGT** were not present in the inspected file, cloud, or index HTML, so their provider contracts remain unverified. GitHub-hosted requests to the sample file page returned HTTP 403, so this repository does not treat guessed form names, endpoint paths, JavaScript actions, or hidden fields as provider facts.
+
+To inspect a page that is already accessible in a normal local browser session, run:
+
+`npm run gdflix:manual-browser -- https://gdflix.vip/file/ID`
+
+After completing any normal verification manually, the helper prints structural diagnostics for those exact labels when present: element attributes, form action route, method, encoding type, field names/types, and referenced inline handler names. Within the diagnostic block, input values and URL query values are redacted. The helper does not execute page JavaScript or submit the forms.
+
+The checked-in `provider-controls.synthetic.html` file is explicitly a parser test fixture, not a captured GDFlix page. Its tests prove only that the diagnostic parser reports form structure safely. Do not implement or enable an option handler from that synthetic fixture. The production handlers and provider-specific fixtures must be based on a real accessible page capture with the actual fields and action semantics confirmed.

@@ -9,6 +9,10 @@ const {
   extractDownloadOptions,
   isHostWithinAnyDomain,
 } = require('../utils/download-link-resolver');
+const {
+  extractProviderControlDiagnostics,
+  safeActionUrl,
+} = require('../utils/gdflix-control-diagnostics');
 
 function parseHttpsUrl(rawValue, label) {
   let parsed;
@@ -134,6 +138,7 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
     );
     const html = await page.content();
     const options = extractDownloadOptions(html, pageUrl);
+    const providerControls = extractProviderControlDiagnostics(html, pageUrl);
 
     const result = {
       sourceUrl: normalizedSource,
@@ -144,17 +149,26 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
         label: option.label,
         url: option.href,
       })),
+      // Safe structural metadata only; field values and query values are redacted.
+      providerControls,
     };
 
     if (!result.options.length) {
       output.write('\nNo supported Cloud / Fast DL / Instant DL / Index options were found.\n');
       output.write('The page may still be showing a challenge, require sign-in, or use a changed layout.\n');
     } else {
-      output.write('\nDetected options (URLs are printed locally only):\n');
+      output.write('\nDetected options (query values are redacted):\n');
       for (const option of result.options) {
         output.write('- ' + option.type.toUpperCase() + ' — ' + option.label + '\n');
-        output.write('  ' + option.url + '\n');
+        output.write('  ' + safeActionUrl(option.url, pageUrl) + '\n');
       }
+    }
+
+    output.write('\nNamed provider control diagnostics (no values or signed query data):\n');
+    if (!providerControls.length) {
+      output.write('No exact Cloud Download R2 / FSL V2 R2 / Direct Server MGT controls were found in the accessible DOM.\n');
+    } else {
+      output.write(JSON.stringify(providerControls, null, 2) + '\n');
     }
 
     return result;
@@ -171,7 +185,7 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
 if (require.main === module) {
   const sourceUrl = process.argv[2];
   if (!sourceUrl) {
-    process.stderr.write('Usage: npm run gdflix:manual-browser -- https://gdflix.example/file/ID\n');
+    process.stderr.write('Usage: npm run gdflix:manual-browser -- https://gdflix.vip/file/ID\n');
     process.exitCode = 2;
   } else {
     runManualBrowser(sourceUrl).catch(error => {
