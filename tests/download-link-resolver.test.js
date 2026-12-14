@@ -291,3 +291,54 @@ test('configured final domains can narrow destinations without old Drive/Gofile/
   });
   assert.deepEqual(resolver.finalDomains.sort(), ['cloud.example', 'fast.example', 'instant.example']);
 });
+
+
+test('live GDFlix file-page markup classifies FAST CLOUD correctly and falls through to the static Instant DL URL', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/JImtuXAGIbxLjY9';
+  // Deliberately fake: never commit a live, expiring signed CDN URL.
+  const instantHref = 'https://busycdn.instadl.rest/fixture-signed-url?bytes=30890118117';
+  const cloudHref = 'https://gdflix.vip/cloud/1797229654/JImtuXAGIbxLjY9';
+  const html = [
+    '<a href="' + instantHref + '" class="btn btn-danger"><b>Instant DL [10GBPS]</b></a>',
+    '<a href="' + cloudHref + '" class="btn btn-secondary"><b>FAST CLOUD / ZIPDISK</b></a>',
+    '<a href="https://gdflix.vip/wfile/JImtuXAGIbxLjY9" class="btn btn-outline-success">GD Index Links</a>',
+    '<a href="https://gdflix.vip/login?ref=/file/JImtuXAGIbxLjY9" class="btn btn-primary">Login To DL [10GBPS]</a>',
+    '<a href="https://filesgram.xyz/?start=fixture" class="btn btn-info">Telegram File</a>',
+    '<a href="https://goflix.sbs/en/mirror/fixture" class="btn btn-outline-info">GoFile [Multiup]</a>',
+  ].join('');
+
+  const extracted = extractDownloadOptions(html, pageUrl);
+  assert.deepEqual(
+    extracted.map(item => ({ optionType: item.optionType, href: item.href })),
+    [
+      { optionType: 'instant', href: instantHref },
+      { optionType: 'cloud', href: cloudHref },
+    ]
+  );
+  assert.equal(classifyDownloadOption('FAST CLOUD / ZIPDISK'), 'cloud');
+
+  const probed = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(html),
+    probeDownload: async url => {
+      probed.push(url);
+      if (url === cloudHref) {
+        // The observed Cloud route is an HTML generator page, not a file response.
+        return { ok: false, reason: 'not-a-file-response' };
+      }
+      return {
+        ok: true,
+        resolvedUrl: instantHref,
+        host: 'busycdn.instadl.rest',
+        redirects: 0,
+      };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.option, 'instant');
+  assert.equal(result.resolvedUrl, instantHref);
+  assert.deepEqual(probed, [cloudHref, instantHref]);
+});
