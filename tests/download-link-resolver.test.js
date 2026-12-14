@@ -235,6 +235,7 @@ test('download verification accepts chunked binary file bodies without Content-L
 test('download verification accepts binary/ranged file responses and rejects HTML or JSON error pages', () => {
   assert.equal(responseLooksLikeDownload(206, {
     'content-type': 'video/x-matroska',
+    'content-disposition': 'attachment; filename="movie.mkv"',
     'content-range': 'bytes 0-1023/500000',
     'content-length': '1024',
   }, Buffer.from([0x1a, 0x45, 0xdf, 0xa3])), true);
