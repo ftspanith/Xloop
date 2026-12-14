@@ -733,11 +733,18 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
       </div>`;
   }).join('');
 
+  const isSeriesDownloadList = ['series', 'anime', 'tv'].includes(String(mediaType || '').toLowerCase());
+  const copyAllButtonHtml = isSeriesDownloadList ? '' :
+    '<button class="wp-copy-all-btn dl-copy-all-btn" type="button" onclick="copyAllDownloadLinks(this)">Copy All</button>';
+
   return `
     <div class="dl-list-wrap">
       <div class="dl-list-toolbar">
         <span class="dl-found-count">Found <strong>${rows.length}</strong> link${rows.length !== 1 ? 's' : ''}</span>
-        ${pillsHtml}
+        <div class="dl-list-toolbar-actions">
+          ${copyAllButtonHtml}
+          ${pillsHtml}
+        </div>
       </div>
       <div class="dl-rows-list">
         ${rowsHtml}
@@ -809,6 +816,57 @@ window.copyLink = (btn, text) => {
 };
 
 
+
+
+async function copyTextToClipboard(text) {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) {}
+
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  field.style.pointerEvents = 'none';
+  document.body.appendChild(field);
+  field.focus();
+  field.select();
+  let copied = false;
+  try { copied = document.execCommand('copy'); } catch (_) {}
+  field.remove();
+  return copied;
+}
+
+function showCopyAllFeedback(button, copied, count) {
+  if (!button) return;
+  const originalLabel = button.dataset.defaultLabel || button.textContent.trim() || 'Copy All';
+  button.dataset.defaultLabel = originalLabel;
+  button.disabled = true;
+  button.classList.toggle('is-copied', copied);
+  button.classList.toggle('copy-failed', !copied);
+  button.textContent = copied ? `Copied ${count}` : 'Copy failed';
+  window.setTimeout(() => {
+    button.textContent = originalLabel;
+    button.classList.remove('is-copied', 'copy-failed');
+    button.disabled = false;
+  }, 1800);
+}
+
+window.copyAllDownloadLinks = async button => {
+  const list = button && button.closest('.dl-list-wrap');
+  if (!list) return;
+  const entries = Array.from(list.querySelectorAll('.dl-rows-list .dl-row .dl-copy-btn'))
+    .map(copyButton => copyButton.dataset.copyText || '')
+    .filter(Boolean);
+  if (!entries.length) return;
+  const copied = await copyTextToClipboard(entries.join('\n\n'));
+  showCopyAllFeedback(button, copied, entries.length);
+};
 
 // ── GDFlix resolution: animate in place and only navigate to a verified file ─
 let activeDownloadResolutions = 0;
@@ -1140,6 +1198,50 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     dlSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   
+
+  // Copy every unique source link across all seasons, episodes, and season packs.
+  const copyAllSeriesButton = document.getElementById('copyAllSeriesLinks');
+  function collectAllSeriesCopyEntries() {
+    const entries = [];
+    const seen = new Set();
+    const appendDownloads = (records, seasonNumber, episodeNumber, isPack) => {
+      (records || []).forEach(dl => {
+        (dl.links || []).forEach(link => {
+          const url = normalizeDownloadHttpUrl(link.url);
+          if (!url || seen.has(url)) return;
+          seen.add(url);
+          const location = isPack
+            ? `Season ${seasonNumber} Pack`
+            : `S${String(seasonNumber).padStart(2, '0')}E${String(episodeNumber).padStart(2, '0')}`;
+          const filename = String(dl.filename || location).trim();
+          const label = `${location} · ${filename}${dl.size ? ` - [${dl.size}]` : ''}`;
+          entries.push(`${label}\n${url}\n\n~janiXloop`);
+        });
+      });
+    };
+
+    sortedSeasons.forEach(seasonNumber => {
+      const season = seasons[seasonNumber];
+      (season.packs || []).forEach(pack => appendDownloads([pack], seasonNumber, null, true));
+      Object.keys(season.eps || {}).map(Number).sort((a, b) => a - b).forEach(episodeNumber => {
+        appendDownloads(season.eps[episodeNumber].downloads, seasonNumber, episodeNumber, false);
+      });
+    });
+    return entries;
+  }
+
+  if (copyAllSeriesButton) {
+    const totalSeriesLinks = collectAllSeriesCopyEntries().length;
+    copyAllSeriesButton.hidden = totalSeriesLinks === 0;
+    copyAllSeriesButton.dataset.defaultLabel = 'Copy All Series';
+    copyAllSeriesButton.onclick = async () => {
+      const entries = collectAllSeriesCopyEntries();
+      if (!entries.length) return;
+      const copied = await copyTextToClipboard(entries.join('\n\n'));
+      showCopyAllFeedback(copyAllSeriesButton, copied, entries.length);
+    };
+  }
+
   window.selectEpisode = (s, e) => {
     activeEpKey = `${s}_${e}`;
     renderEpisodes();
