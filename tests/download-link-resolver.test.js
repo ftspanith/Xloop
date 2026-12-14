@@ -69,6 +69,9 @@ test('Instant DL, Fast DL, Cloud and Index options are extracted as separate typ
   assert.equal(classifyDownloadOption('Fast Download'), 'fast');
   assert.equal(classifyDownloadOption('Cloud Download'), 'cloud');
   assert.equal(classifyDownloadOption('Index Link'), 'index');
+  assert.equal(classifyDownloadOption('Cloud Download R2'), 'cloud-r2');
+  assert.equal(classifyDownloadOption('FSL V2 R2'), 'fsl-v2-r2');
+  assert.equal(classifyDownloadOption('Direct Server MGT'), 'direct-server-mgt');
 });
 
 test('the sample GDFlix .vip link resolves only a selected, verified page option', async () => {
@@ -101,10 +104,12 @@ test('the sample GDFlix .vip link resolves only a selected, verified page option
   assert.equal(result.option, 'fast');
   assert.equal(result.verified, true);
   assert.equal(requestedPages.length, 1);
-  assert.deepEqual(probed, [
+  assert.deepEqual([...probed].sort(), [
     'https://cloud.example/file/movie',
     'https://fast.example/file/movie',
-  ]);
+    'https://index.example/entry',
+    'https://instant.example/file/movie',
+  ].sort());
 });
 
 
@@ -510,10 +515,11 @@ test('live GDFlix file-page markup classifies FAST CLOUD correctly and falls thr
   // Deliberately fake: never commit a live, expiring signed CDN URL.
   const instantHref = 'https://busycdn.instadl.rest/fixture-signed-url?bytes=30890118117';
   const cloudHref = 'https://gdflix.vip/cloud/1797229654/JImtuXAGIbxLjY9';
+  const indexHref = 'https://gdflix.vip/wfile/JImtuXAGIbxLjY9';
   const html = [
     '<a href="' + instantHref + '" class="btn btn-danger"><b>Instant DL [10GBPS]</b></a>',
     '<a href="' + cloudHref + '" class="btn btn-secondary"><b>FAST CLOUD / ZIPDISK</b></a>',
-    '<a href="https://gdflix.vip/wfile/JImtuXAGIbxLjY9" class="btn btn-outline-success">GD Index Links</a>',
+    '<a href="' + indexHref + '" class="btn btn-outline-success">GD Index Links</a>',
     '<a href="https://gdflix.vip/login?ref=/file/JImtuXAGIbxLjY9" class="btn btn-primary">Login To DL [10GBPS]</a>',
     '<a href="https://filesgram.xyz/?start=fixture" class="btn btn-info">Telegram File</a>',
     '<a href="https://goflix.sbs/en/mirror/fixture" class="btn btn-outline-info">GoFile [Multiup]</a>',
@@ -534,24 +540,107 @@ test('live GDFlix file-page markup classifies FAST CLOUD correctly and falls thr
   const resolver = createDownloadLinkResolver({
     baseDomain: 'gdflix.io',
     lookupAddresses: publicLookup,
-    requestPage: async () => htmlPage(html),
+    requestPage: async url => {
+      if (url === cloudHref || url === indexHref) return htmlPage('<p>Provider page fixture</p>');
+      return htmlPage(html);
+    },
     probeDownload: async url => {
       probed.push(url);
-      if (url === cloudHref) {
-        // The observed Cloud route is an HTML generator page, not a file response.
-        return { ok: false, reason: 'not-a-file-response' };
+      if (url === instantHref) {
+        return {
+          ok: true,
+          resolvedUrl: instantHref,
+          host: 'busycdn.instadl.rest',
+          redirects: 0,
+        };
       }
-      return {
-        ok: true,
-        resolvedUrl: instantHref,
-        host: 'busycdn.instadl.rest',
-        redirects: 0,
-      };
+      return { ok: false, reason: 'not-a-file-response' };
     },
   });
 
   const result = await resolver.resolve(pageUrl);
   assert.equal(result.option, 'instant');
   assert.equal(result.resolvedUrl, instantHref);
-  assert.deepEqual(probed, [cloudHref, instantHref]);
+  assert.deepEqual([...probed].sort(), [cloudHref, instantHref, indexHref].sort());
+});
+
+
+test('resolver checks up to seven discovered options concurrently and redirects to the fastest verified file', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-fastest';
+  const options = [
+    { label: 'Cloud Download R2', href: 'https://cloud-r2.example/file/a', delay: 190 },
+    { label: 'FSL V2 R2', href: 'https://fsl-r2.example/file/b', delay: 145 },
+    { label: 'Direct Server MGT', href: 'https://direct-mgt.example/file/c', delay: 105 },
+    { label: 'Fast DL', href: 'https://fast.example/file/d', delay: 165 },
+    { label: 'Instant DL', href: 'https://instant.example/file/e', delay: 65 },
+    { label: 'GD Index Links', href: 'https://index.example/file/f', delay: 125 },
+    { label: 'Cloud Download', href: 'https://cloud.example/file/g', delay: 85 },
+  ];
+  const html = options.map(item =>
+    '<a href="' + item.href + '">' + item.label + '</a>'
+  ).join('');
+  const started = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(html),
+    probeDownload: async url => {
+      started.push(url);
+      const item = options.find(option => option.href === url);
+      await new Promise(resolve => setTimeout(resolve, item.delay));
+      return {
+        ok: true,
+        resolvedUrl: url,
+        host: new URL(url).hostname,
+        redirects: 0,
+      };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(started.length, 7, 'all seven extracted options should be checked');
+  assert.equal(new Set(started).size, 7, 'each option should be checked once');
+  assert.equal(result.resolvedUrl, 'https://instant.example/file/e');
+  assert.equal(result.option, 'instant');
+  assert.equal(result.verified, true);
+  assert.equal(result.probeDurationMs, undefined, 'internal timing must not leak into the public result');
+});
+
+
+
+test('fastest option ranking includes the time spent opening provider intermediate pages', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-end-to-end';
+  const cloudPageUrl = 'https://new11.gdflix.io/cloud/123/sample-end-to-end';
+  const cloudWorkerUrl = 'https://cloud-worker.example/download/sample';
+  const instantUrl = 'https://instant.example/download/sample';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) {
+        return htmlPage(
+          '<a href="' + cloudPageUrl + '">Cloud Download</a>' +
+          '<a href="' + instantUrl + '">Instant DL</a>'
+        );
+      }
+      if (url === cloudPageUrl) {
+        await new Promise(resolve => setTimeout(resolve, 110));
+        return htmlPage('<a href="' + cloudWorkerUrl + '">Cloud Resume Download</a>');
+      }
+      throw new Error('Unexpected provider page: ' + url);
+    },
+    probeDownload: async url => {
+      await new Promise(resolve => setTimeout(resolve, url === cloudWorkerUrl ? 5 : 45));
+      return {
+        ok: true,
+        resolvedUrl: url,
+        host: new URL(url).hostname,
+        redirects: 0,
+      };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, instantUrl,
+    'the direct Instant option should win because Cloud intermediate-page time is included');
 });

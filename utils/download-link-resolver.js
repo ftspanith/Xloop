@@ -29,13 +29,14 @@ const BLOCKED_FINAL_DOMAINS = [
   'drive.google.com', 'drive.usercontent.google.com', 'docs.google.com',
   'gofile.io', 'pixeldrain.com',
 ];
-const DEFAULT_OPTION_PREFERENCE = ['cloud', 'fast', 'instant', 'index'];
+const DEFAULT_OPTION_PREFERENCE = ['cloud-r2', 'fsl-v2-r2', 'direct-server-mgt', 'cloud', 'fast', 'instant', 'index'];
 const MAX_REDIRECTS = 8;
 const MAX_HTML_BYTES = 1_500_000;
 const REQUEST_TIMEOUT_MS = 8_000;
 const RESOLUTION_TIMEOUT_MS = 12_000;
 const DNS_LOOKUP_TIMEOUT_MS = 2_500;
-const DOWNLOAD_PROBE_BYTES = 1024;
+const DOWNLOAD_PROBE_BYTES = 64 * 1024;
+const MAX_PARALLEL_CANDIDATES = 7;
 
 function normalizeDomain(value) {
   const domain = String(value || '').trim().toLowerCase().replace(/\.$/, '');
@@ -178,6 +179,9 @@ function isAllowedHost(hostname, baseDomain, intermediateDomains, finalDomains) 
 function classifyDownloadOption(value) {
   const label = String(value || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!label) return '';
+  if (/\bcloud\s+download\s+r2\b/.test(label)) return 'cloud-r2';
+  if (/\bfsl\s+v2\s+r2\b/.test(label)) return 'fsl-v2-r2';
+  if (/\bdirect\s+server\s+mgt\b/.test(label)) return 'direct-server-mgt';
   if (/\bindex\b/.test(label)) return 'index';
   // FAST CLOUD / ZIPDISK is the Cloud generator route, not the Fast DL option.
   if (/\b(?:quick\s+)?cloud(?:\s*(?:dl|download|server|link))?\b|\bcloud\s+resume\b/.test(label)) return 'cloud';
@@ -747,9 +751,15 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
 }
 
 function normalizePreference(value) {
-  const allowed = new Set(['cloud', 'fast', 'instant', 'index']);
+  const allowed = new Set(['cloud', 'fast', 'instant', 'index', 'cloud-r2', 'fsl-v2-r2', 'direct-server-mgt']);
   const parsed = String(value || '').split(',').map(item => item.trim().toLowerCase()).filter(item => allowed.has(item));
-  return [...new Set(parsed.length ? parsed : DEFAULT_OPTION_PREFERENCE)];
+  return [...new Set([...parsed, ...DEFAULT_OPTION_PREFERENCE])];
+}
+
+function fastestVerified(results) {
+  return (results || [])
+    .filter(Boolean)
+    .sort((a, b) => (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0))[0] || null;
 }
 
 function createDownloadLinkResolver(options = {}) {
@@ -968,11 +978,13 @@ function createDownloadLinkResolver(options = {}) {
             && !isIntermediateHost(candidateUrl.hostname, intermediateDomains)) {
           return null;
         }
+        const probeStartedAt = Date.now();
         const probe = await probeDownload(candidateUrl.href, {
           signal,
           deadline,
           maxRedirects: 5,
         });
+        const probeDurationMs = Math.max(0, Date.now() - probeStartedAt);
         ensureActive();
         if (!probe || !probe.ok || !probe.resolvedUrl) return null;
         const resolved = normalizeHttpsUrl(probe.resolvedUrl);
@@ -984,6 +996,7 @@ function createDownloadLinkResolver(options = {}) {
           via: 'gdflix-' + optionType,
           redirects: pageRedirects + (Number(probe.redirects) || 0),
           verified: true,
+          probeDurationMs,
         };
       }
 
@@ -1001,10 +1014,16 @@ function createDownloadLinkResolver(options = {}) {
             // Inspect labelled provider links only; never execute page scripts.
             const publishedLinks = extractDownloadOptions(cloudPage.response.body, cloudPage.url)
               .filter(item => item.optionType === 'cloud' && item.href !== candidate.href);
-            for (const item of publishedLinks.slice(0, 4)) {
-              const result = await probeCandidate(item.href, 'cloud', item.label || candidate.label);
-              if (result) return result;
-            }
+            const publishedResults = await Promise.all(publishedLinks.slice(0, MAX_PARALLEL_CANDIDATES).map(async item => {
+              try {
+                return await probeCandidate(item.href, 'cloud', item.label || candidate.label);
+              } catch (error) {
+                if (error && error.code === 'REQUEST_ABORTED') throw error;
+                return null;
+              }
+            }));
+            const fastestPublished = fastestVerified(publishedResults);
+            if (fastestPublished) return fastestPublished;
 
             // Fall back to the provider POST only when a fresh non-empty action
             // token is present. Interactive Turnstile tokens are never synthesized.
@@ -1029,10 +1048,16 @@ function createDownloadLinkResolver(options = {}) {
           try {
             const indexPage = await fetchProviderPage(candidate.href);
             const indexCandidates = extractIndexCandidates(indexPage.response.body, indexPage.url);
-            for (const item of indexCandidates.slice(0, 12)) {
-              const result = await probeCandidate(item.href, 'index', item.label || candidate.label);
-              if (result) return result;
-            }
+            const indexResults = await Promise.all(indexCandidates.slice(0, MAX_PARALLEL_CANDIDATES).map(async item => {
+              try {
+                return await probeCandidate(item.href, 'index', item.label || candidate.label);
+              } catch (error) {
+                if (error && error.code === 'REQUEST_ABORTED') throw error;
+                return null;
+              }
+            }));
+            const fastestIndex = fastestVerified(indexResults);
+            if (fastestIndex) return fastestIndex;
           } catch (error) {
             if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
           }
@@ -1040,28 +1065,62 @@ function createDownloadLinkResolver(options = {}) {
         return probeCandidate(candidate.href, 'index', candidate.label);
       }
 
-      // Static links are preferred when they are already direct. The site's
-      // own Instant action is only requested as a fresh per-click fallback.
+      // Check all discovered direct options concurrently. Each check requests only
+      // a bounded 64 KiB range; the fastest successful file response wins.
+      // The configured preference is used only as a deterministic tie-breaker.
+      const optionJobs = [];
       for (const optionType of preference) {
         for (const candidate of (byType.get(optionType) || [])) {
-          ensureActive();
-          let result = null;
-          if (optionType === 'cloud') result = await tryCloudCandidate(candidate);
-          else if (optionType === 'index') result = await tryIndexCandidate(candidate);
-          else result = await probeCandidate(candidate.href, optionType, candidate.label);
-          if (result) return result;
+          if (optionJobs.length >= MAX_PARALLEL_CANDIDATES) break;
+          optionJobs.push(async () => {
+            ensureActive();
+            if (optionType === 'cloud') return tryCloudCandidate(candidate);
+            if (optionType === 'index') return tryIndexCandidate(candidate);
+            return probeCandidate(candidate.href, optionType, candidate.label);
+          });
         }
+      }
 
-        if (optionType === 'instant') {
+      // Use a fresh provider-generated Instant link only when a slot remains.
+      if (optionJobs.length < MAX_PARALLEL_CANDIDATES) {
+        optionJobs.push(async () => {
           const generated = await submitProviderAction({
             url: current.href,
             response,
           }, 'instant');
-          if (generated) {
-            const result = await probeCandidate(generated, 'instant', 'Instant DL (fresh action)');
-            if (result) return result;
-          }
+          if (!generated) return null;
+          return probeCandidate(generated, 'instant', 'Instant DL (fresh action)');
+        });
+      }
+
+      const attempts = await Promise.allSettled(optionJobs.map(async run => {
+        const optionStartedAt = Date.now();
+        try {
+          const result = await run();
+          return result ? {
+            ...result,
+            optionDurationMs: Math.max(0, Date.now() - optionStartedAt),
+          } : null;
+        } catch (error) {
+          if (error && error.code === 'REQUEST_ABORTED') throw error;
+          return null;
         }
+      }));
+      ensureActive();
+
+      const successful = attempts
+        .map((attempt, index) => attempt.status === 'fulfilled' && attempt.value
+          ? { result: attempt.value, index }
+          : null)
+        .filter(Boolean)
+        .sort((a, b) =>
+          (Number(a.result.optionDurationMs) || 0) - (Number(b.result.optionDurationMs) || 0)
+          || a.index - b.index
+        );
+
+      if (successful.length) {
+        const { probeDurationMs, optionDurationMs, ...winner } = successful[0].result;
+        return winner;
       }
 
       const error = new Error(candidateCount
