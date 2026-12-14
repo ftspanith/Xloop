@@ -1530,3 +1530,25 @@ body:not(.admin-body) .card.is-revealed:hover{
   .mobile-dock::after{transition:none!important}
   .mobile-dock .dock-link{transition:none!important}
 }
+
+
+/* Tiny backdrop-blur lips make the horizontal shelves melt into the page edge. */
+.xloop-home .slider-wrap::before,
+.xloop-home .slider-wrap::after{
+  content:"";
+  position:absolute;
+  z-index:12;
+  top:0;bottom:0;
+  width:30px;
+  pointer-events:none;
+  -webkit-backdrop-filter:blur(5px);
+  backdrop-filter:blur(5px);
+}
+.xloop-home .slider-wrap::before{
+  left:0;
+  background:linear-gradient(90deg,rgba(11,8,10,.7),rgba(11,8,10,0));
+}
+.xloop-home .slider-wrap::after{
+  right:0;
+  background:linear-gradient(270deg,rgba(11,8,10,.7),rgba(11,8,10,0));
+}
