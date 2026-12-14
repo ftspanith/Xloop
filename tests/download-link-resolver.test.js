@@ -199,9 +199,43 @@ test('an already-aborted request does not start an upstream fetch', async () => 
   assert.equal(requestCount, 0);
 });
 
+
+test('GDFlix option buttons using literal onclick URLs are extracted without executing JavaScript', () => {
+  const html = [
+    '<button class="btn cloud" onclick="window.open(\'https://cloud.example/file/1\')">Cloud</button>',
+    '<button class="btn fast" onclick="location.href=\'https://fast.example/file/1\'">Fast</button>',
+    '<a href="https://instant.example/file/1">Instant Download</a>',
+    '<a href="https://index.example/file/1">Index</a>',
+  ].join('');
+  const found = extractDownloadOptions(html, exampleSource);
+  assert.deepEqual(found.map(item => item.optionType), ['cloud', 'fast', 'instant']);
+  assert.deepEqual(found.map(item => item.href), [
+    'https://cloud.example/file/1',
+    'https://fast.example/file/1',
+    'https://instant.example/file/1',
+  ]);
+});
+
+test('download verification accepts chunked binary file bodies without Content-Length', () => {
+  assert.equal(responseLooksLikeDownload(200, {
+    'content-type': 'application/octet-stream',
+    'transfer-encoding': 'chunked',
+  }, Buffer.alloc(1024, 1)), true);
+  assert.equal(responseLooksLikeDownload(200, {
+    'content-type': 'video/mp4',
+    'transfer-encoding': 'chunked',
+  }, Buffer.alloc(1024, 1)), false, 'inline media should not be treated as a direct download');
+  assert.equal(responseLooksLikeDownload(200, {
+    'content-type': 'video/mp4',
+    'content-disposition': 'attachment; filename="movie.mkv"',
+    'transfer-encoding': 'chunked',
+  }, Buffer.alloc(1024, 1)), true);
+});
+
 test('download verification accepts binary/ranged file responses and rejects HTML or JSON error pages', () => {
   assert.equal(responseLooksLikeDownload(206, {
     'content-type': 'video/x-matroska',
+    'content-disposition': 'attachment; filename="movie.mkv"',
     'content-range': 'bytes 0-1023/500000',
     'content-length': '1024',
   }, Buffer.from([0x1a, 0x45, 0xdf, 0xa3])), true);

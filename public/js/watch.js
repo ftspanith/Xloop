@@ -810,7 +810,7 @@ window.copyLink = (btn, text) => {
 
 
 
-// ── GDFlix resolution: keep the original anchor as a safe fallback ────────────
+// ── GDFlix resolution: animate in place and only navigate to a verified file ─
 let activeDownloadResolutions = 0;
 let downloadOverlayToken = 0;
 
@@ -823,50 +823,59 @@ function updateDownloadResolveOverlay(message, visible) {
   overlay.setAttribute('aria-hidden', visible ? 'false' : 'true');
 }
 
+function setDownloadResolveAction(id, url, label) {
+  const action = document.getElementById(id);
+  if (!action) return;
+  if (!url) {
+    action.hidden = true;
+    action.removeAttribute('href');
+    return;
+  }
+  action.href = url;
+  action.textContent = label;
+  action.hidden = false;
+}
+
+const resolveDismissButton = document.getElementById('dlResolveDismiss');
+if (resolveDismissButton) {
+  resolveDismissButton.addEventListener('click', () => updateDownloadResolveOverlay('', false));
+}
+
 document.addEventListener('click', async event => {
   const link = event.target && event.target.closest
     ? event.target.closest('a.dl-download-btn[data-resolve-download]')
     : null;
-  if (!link || event.defaultPrevented || event.button !== 0
+  if (!link || event.defaultPrevented || (event.button != null && event.button !== 0)
       || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
-  if (link.dataset.resolving === 'true') {
-    event.preventDefault();
+  // Always stop the original GDFlix navigation before doing anything async.
+  // This keeps the user on the watch page while the button/overlay animates.
+  event.preventDefault();
+  if (link.dataset.resolving === 'true') return;
+
+  const originalUrl = normalizeDownloadHttpUrl(link.href);
+  if (!originalUrl) {
+    updateDownloadResolveOverlay('This GDFlix link is not a valid HTTP(S) URL.', true);
     return;
   }
 
-  const originalUrl = normalizeDownloadHttpUrl(link.href);
-  if (!originalUrl) return;
-
-  // Open synchronously during the user gesture. If blocked, leave the original
-  // anchor untouched so the browser performs its normal target=_blank action.
-  let popup = null;
-  try {
-    popup = window.open('about:blank', '_blank');
-  } catch (_) {}
-  if (!popup) return;
-
-  event.preventDefault();
   link.dataset.resolving = 'true';
   link.classList.add('dl-resolving');
   link.setAttribute('aria-busy', 'true');
   const label = link.querySelector('.dl-download-label');
   if (label) label.textContent = 'Generating…';
 
+  setDownloadResolveAction('dlResolveOpenLink', '', '');
+  setDownloadResolveAction('dlResolveOriginalLink', '', '');
   activeDownloadResolutions += 1;
   downloadOverlayToken += 1;
   const thisToken = downloadOverlayToken;
   updateDownloadResolveOverlay('Checking this file’s Cloud, Fast DL and Instant DL options…', true);
 
+  let keepOverlayOpen = false;
   try {
-    try {
-      popup.opener = null;
-      popup.document.title = 'Preparing download — XLOOP';
-      popup.document.body.innerHTML = '<main style="margin:0;padding:32px;background:#101014;color:#fff;font:16px system-ui;min-height:100vh;display:grid;place-content:center;text-align:center"><strong>Generating download link…</strong><p style="color:#aaa">XLOOP is checking the destination.</p></main>';
-    } catch (_) {}
-
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_500);
+    const timeout = setTimeout(() => controller.abort(), 11_000);
     let response;
     try {
       response = await fetch('/api/downloads/resolve', {
@@ -882,7 +891,7 @@ document.addEventListener('click', async event => {
 
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.resolvedUrl) {
-      const failure = new Error(payload.message || 'The download destination could not be resolved.');
+      const failure = new Error(payload.message || ('The resolver returned HTTP ' + response.status + '.'));
       failure.code = payload.code || 'RESOLUTION_FAILED';
       throw failure;
     }
@@ -892,16 +901,22 @@ document.addEventListener('click', async event => {
       throw new Error('The resolver returned an invalid destination.');
     }
 
-    if (!popup.closed) popup.location.replace(resolvedUrl);
-    updateDownloadResolveOverlay('Verified ' + (payload.optionLabel || 'download') + ' link. Opening…', true);
+    updateDownloadResolveOverlay(
+      'Verified ' + (payload.optionLabel || 'download') + ' link. Starting direct download…',
+      true
+    );
+
+    // Navigate this tab only to the verified binary/attachment URL. If the
+    // provider fails verification, the catch path keeps the watch page intact.
+    window.location.assign(resolvedUrl);
   } catch (error) {
-    if (!popup.closed) {
-      try { popup.location.replace(originalUrl); } catch (_) {}
-    }
     const message = error && error.name === 'AbortError'
-      ? 'Resolution timed out. The original link was opened instead.'
-      : 'No working generated link was verified. Opening the original GDFlix page instead.';
-    updateDownloadResolveOverlay(message, true);
+      ? 'Resolution timed out. Please retry this file.'
+      : (error && error.message) || 'The download destination could not be verified.';
+
+    setDownloadResolveAction('dlResolveOriginalLink', originalUrl, 'Open original GDFlix page manually');
+    keepOverlayOpen = true;
+    updateDownloadResolveOverlay('Bypass failed: ' + message, true);
   } finally {
     activeDownloadResolutions = Math.max(0, activeDownloadResolutions - 1);
     delete link.dataset.resolving;
@@ -909,14 +924,15 @@ document.addEventListener('click', async event => {
     link.removeAttribute('aria-busy');
     if (label) label.textContent = 'Download';
 
-    const hideDelay = activeDownloadResolutions ? 0 : 700;
-    setTimeout(() => {
-      if (activeDownloadResolutions === 0 && thisToken === downloadOverlayToken) {
-        updateDownloadResolveOverlay('', false);
-      }
-    }, hideDelay);
+    if (!keepOverlayOpen) {
+      setTimeout(() => {
+        if (activeDownloadResolutions === 0 && thisToken === downloadOverlayToken) {
+          updateDownloadResolveOverlay('', false);
+        }
+      }, 1800);
+    }
   }
-});
+}, true);
 
 // ── Open video player modal ────────────────────────────────────────
 window.openPlayer = (src, title) => {

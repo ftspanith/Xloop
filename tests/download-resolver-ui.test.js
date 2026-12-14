@@ -10,31 +10,39 @@ const watchJs = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
 const watchHtml = fs.readFileSync(path.join(root, 'public/watch.html'), 'utf8');
 const watchCss = fs.readFileSync(path.join(root, 'public/css/watch.css'), 'utf8');
 
-test('GDFlix download anchors retain their original URL and opt into the resolver only for GDFlix', () => {
+test('GDFlix download anchors retain their original URL and opt into resolver only for GDFlix', () => {
   assert.match(watchJs, /normalizeDownloadHttpUrl\(link\.url\)/);
   assert.match(watchJs, /data-resolve-download="true"/);
   assert.match(watchJs, /isGdflixResolverUrl\(row\.url, row\.host\)/);
   assert.match(watchJs, /target="_blank" rel="noopener noreferrer" class="dl-download-btn"/);
 });
 
-test('resolver opens a user-gesture popup and preserves the original-link fallback', () => {
-  assert.match(watchJs, /window\.open\('about:blank', '_blank'\)/);
-  assert.match(watchJs, /if \(!popup\) return/);
-  assert.match(watchJs, /popup\.location\.replace\(originalUrl\)/);
+test('resolver prevents provider-page navigation first and runs even when no popup is available', () => {
+  assert.match(watchJs, /event\.preventDefault\(\);[\s\S]*?if \(link\.dataset\.resolving === 'true'\)/);
+  assert.doesNotMatch(watchJs, /if \(!popup\) return/);
+  assert.doesNotMatch(watchJs, /popup\.location\.replace\(originalUrl\)/);
   assert.match(watchJs, /fetch\('\/api\/downloads\/resolve'/);
+  assert.match(watchJs, /window\.location\.assign\(resolvedUrl\)/);
+  assert.match(watchJs, /setDownloadResolveAction\('dlResolveOriginalLink', originalUrl/);
+  assert.match(watchJs, /Bypass failed:/);
 });
 
-test('watch page includes an accessible loading overlay and cache-busted resolver assets', () => {
+test('watch page offers a manual original-page action and dismiss control in the loading overlay', () => {
   assert.match(watchHtml, /id="dlResolveOverlay"/);
+  assert.match(watchHtml, /id="dlResolveOpenLink"/);
+  assert.match(watchHtml, /id="dlResolveOriginalLink"/);
+  assert.match(watchHtml, /id="dlResolveDismiss"/);
   assert.match(watchHtml, /aria-live="polite"/);
-  assert.match(watchHtml, /watch\.js\?v=20261214-download-resolver/);
-  assert.match(watchHtml, /watch\.css\?v=20261214-download-resolver/);
+  assert.match(watchHtml, /watch\.js\?v=20261214-download-fix1/);
+  assert.match(watchHtml, /watch\.css\?v=20261214-download-fix1/);
 });
 
-test('resolver animation respects reduced-motion preference and keeps non-resolver anchors unchanged', () => {
+test('resolver animation respects reduced motion and action links are styled', () => {
   assert.match(watchCss, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(watchCss, /\.dl-resolve-overlay\.active/);
   assert.match(watchCss, /\.dl-download-btn\.dl-resolving/);
+  assert.match(watchCss, /\.dl-resolve-action/);
+  assert.match(watchCss, /\.dl-resolve-actions \[hidden\]/);
 });
 
 test('untrusted provider metadata is escaped before being emitted in download rows', () => {
