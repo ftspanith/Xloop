@@ -600,3 +600,42 @@ test('resolver checks up to seven discovered options concurrently and redirects 
   assert.equal(result.verified, true);
   assert.equal(result.probeDurationMs, undefined, 'internal timing must not leak into the public result');
 });
+
+
+
+test('fastest option ranking includes the time spent opening provider intermediate pages', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-end-to-end';
+  const cloudPageUrl = 'https://new11.gdflix.io/cloud/123/sample-end-to-end';
+  const cloudWorkerUrl = 'https://cloud-worker.example/download/sample';
+  const instantUrl = 'https://instant.example/download/sample';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) {
+        return htmlPage(
+          '<a href="' + cloudPageUrl + '">Cloud Download</a>' +
+          '<a href="' + instantUrl + '">Instant DL</a>'
+        );
+      }
+      if (url === cloudPageUrl) {
+        await new Promise(resolve => setTimeout(resolve, 110));
+        return htmlPage('<a href="' + cloudWorkerUrl + '">Cloud Resume Download</a>');
+      }
+      throw new Error('Unexpected provider page: ' + url);
+    },
+    probeDownload: async url => {
+      await new Promise(resolve => setTimeout(resolve, url === cloudWorkerUrl ? 5 : 45));
+      return {
+        ok: true,
+        resolvedUrl: url,
+        host: new URL(url).hostname,
+        redirects: 0,
+      };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, instantUrl,
+    'the direct Instant option should win because Cloud intermediate-page time is included');
+});
