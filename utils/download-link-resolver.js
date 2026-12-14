@@ -608,6 +608,27 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
     if (isHostWithinAnyDomain(current.hostname, BLOCKED_FINAL_DOMAINS)) {
       return { ok: false, reason: 'unsupported-final-provider' };
     }
+
+    // FastDL's public landing page carries the next URL in its "url" query
+    // parameter. Unwrap only this exact host; the destination is still subject
+    // to the normal allowlist, public-DNS, redirect and file-response checks.
+    if (current.hostname === 'fastdl-one.pages.dev') {
+      const landingTarget = current.searchParams.get('url');
+      if (!landingTarget) {
+        return { ok: false, reason: 'missing-landing-target' };
+      }
+      try {
+        const nextTarget = normalizeHttpsUrl(landingTarget);
+        if (nextTarget.hostname === current.hostname) {
+          return { ok: false, reason: 'invalid-landing-target' };
+        }
+        current = nextTarget;
+        continue;
+      } catch (_) {
+        return { ok: false, reason: 'invalid-landing-target' };
+      }
+    }
+
     if (allowedDomains.length && !isHostWithinAnyDomain(current.hostname, allowedDomains)) {
       return { ok: false, reason: 'destination-not-allowlisted' };
     }
