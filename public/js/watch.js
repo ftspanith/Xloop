@@ -862,9 +862,10 @@ window.copyAllDownloadLinks = async button => {
   if (!list) return;
   const entries = Array.from(list.querySelectorAll('.dl-rows-list .dl-row .dl-copy-btn'))
     .map(copyButton => copyButton.dataset.copyText || '')
-    .filter(Boolean);
+    .filter(Boolean)
+    .map(entry => entry.replace(/\n\n~janiXloop\s*$/i, ''));
   if (!entries.length) return;
-  const copied = await copyTextToClipboard(entries.join('\n\n'));
+  const copied = await copyTextToClipboard(entries.join('\n\n') + '\n\n~janiXloop');
   showCopyAllFeedback(button, copied, entries.length);
 };
 
@@ -1215,7 +1216,7 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
             : `S${String(seasonNumber).padStart(2, '0')}E${String(episodeNumber).padStart(2, '0')}`;
           const filename = String(dl.filename || location).trim();
           const label = `${location} · ${filename}${dl.size ? ` - [${dl.size}]` : ''}`;
-          entries.push(`${label}\n${url}\n\n~janiXloop`);
+          entries.push(`${label}\n${url}`);
         });
       });
     };
@@ -1237,7 +1238,7 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     copyAllSeriesButton.onclick = async () => {
       const entries = collectAllSeriesCopyEntries();
       if (!entries.length) return;
-      const copied = await copyTextToClipboard(entries.join('\n\n'));
+      const copied = await copyTextToClipboard(entries.join('\n\n') + '\n\n~janiXloop');
       showCopyAllFeedback(copyAllSeriesButton, copied, entries.length);
     };
   }
