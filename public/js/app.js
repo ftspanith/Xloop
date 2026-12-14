@@ -589,3 +589,22 @@ document.addEventListener('click', function (event) {
   const menu = document.getElementById('mobileNavOverlay');
   if (menu && event.target === menu) closeMobileNav();
 });
+
+
+// XLOOP mobile-nav scroll-lock recovery
+(function () {
+  function recoverMobileNavScrollLock() {
+    const menu = document.getElementById('mobileNavOverlay');
+    // A page restored from the back/forward cache can retain an old inline
+    // overflow lock even though the menu itself is closed.
+    if (!menu || !menu.classList.contains('open')) {
+      document.body.style.removeProperty('overflow');
+    }
+  }
+
+  window.addEventListener('pageshow', recoverMobileNavScrollLock);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') recoverMobileNavScrollLock();
+  });
+  recoverMobileNavScrollLock();
+})();
