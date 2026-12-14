@@ -113,22 +113,35 @@
     const link = document.getElementById("dlResolveOpenLink");
     const button = document.getElementById("dlResolveCopyLink");
     const url = link?.href;
-    if (!url) return;
+    if (!url || button.dataset.copying === "true") return;
+    button.dataset.copying = "true";
+    let copied = false;
     try {
       await navigator.clipboard.writeText(url);
-      button.textContent = "Copied!";
+      copied = true;
     } catch (_) {
       const field = document.createElement("textarea");
       field.value = url;
+      field.setAttribute("readonly", "");
       field.style.position = "fixed";
       field.style.opacity = "0";
       document.body.appendChild(field);
       field.select();
-      const copied = document.execCommand("copy");
+      copied = document.execCommand("copy");
       field.remove();
-      button.textContent = copied ? "Copied!" : "Copy failed";
     }
-    setTimeout(() => { button.textContent = "Copy download link"; }, 1800);
+    button.classList.toggle("is-copied", copied);
+    button.classList.toggle("copy-failed", !copied);
+    button.innerHTML = copied
+      ? '<svg class="copy-check-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 9.5 17 19 7.5"/></svg><span>Copied</span>'
+      : '<span>Copy failed — try again</span>';
+    button.dataset.copying = "false";
+    if (copied) {
+      window.setTimeout(() => {
+        button.classList.remove("is-copied");
+        button.innerHTML = '<span class="copy-icon" aria-hidden="true">▢</span><span>Copy download link</span>';
+      }, 2200);
+    }
   });
 </script>
 <script>
