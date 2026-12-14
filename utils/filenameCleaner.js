@@ -102,9 +102,22 @@ function buildCleanerAudioDetails(raw) {
 
 // Check if raw filename explicitly contains a quality token (avoid inventing "HD" when missing)
 function detectExplicitQuality(raw) {
-  const q = normalizeQuality(raw);
-  if (q && q !== 'HD') return q;
-  if (/\bHD\b/i.test(raw)) return 'HD';
+  const value = String(raw || '');
+  // The cleaner stores resolution in `quality` and source in `source`; parser
+  // metadata may have a combined BluRay/REMUX tier for catalogue aggregation.
+  if (/(?:4320P|7680X4320|(?<![A-Z0-9])8K\b)/i.test(value)) return '8K';
+  if (/(?:2160P|3840X2160|(?<![A-Z0-9])4K\b|\bUHD\b)/i.test(value)) return '4K';
+  if (/(?:1440P|2560X1440|(?<![A-Z0-9])2K\b|\bQHD\b)/i.test(value)) return '1440p';
+  if (/(?:1080P|1920X1080)/i.test(value)) return '1080p';
+  if (/(?:720P|1280X720)/i.test(value)) return '720p';
+  if (/(?:576P|720X576)/i.test(value)) return '576p';
+  if (/(?:540P|960X540)/i.test(value)) return '540p';
+  if (/(?:480P|854X480|720X480)/i.test(value)) return '480p';
+  if (/(?:360P|640X360)/i.test(value)) return '360p';
+  if (/(?:240P|426X240)/i.test(value)) return '240p';
+  const q = normalizeQuality(value);
+  if (q && q !== 'HD' && !/BluRay/i.test(q)) return q;
+  if (/\bHD\b/i.test(value)) return 'HD';
   return '';
 }
 

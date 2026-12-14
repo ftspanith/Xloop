@@ -15,7 +15,7 @@ const DEFAULT_INTERMEDIATE_DOMAINS = [
   'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
   'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
   'hubcloud.me', 'hubcloud.best', 'drivehub.dev', 'drivehub.to',
-  'drivehub.in', 'drivehub.online', 'tmbcloud.dev', 'tmbcloud.online',
+  'drivehub.in', 'drivehub.online', 'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.cloud',
   'tmbcloud.lol',
 ];
 // Final destinations are intentionally not pre-populated with generic file

@@ -2,6 +2,7 @@ const router = require('express').Router();
 const auth = require('../middleware/auth');
 const axios = require('axios');
 const Movie = require('../models/Movie');
+const { normalizeDownloadUrl, isBareDomainUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
 const {
   stripEmojis,
   cleanTitleForApi,
@@ -19,6 +20,8 @@ const {
 } = require('../utils/parser');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, stringSimilarity: sharedStringSimilarity, extractAlternateTitlesFromRaw: _sharedExtractAlternateTitles } = require('../utils/tmdbSearch');
 const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
+const { mergeDownloadVariants } = require('../utils/import-matching');
+const { resolveMissingSizes } = require('../utils/link-size-scraper');
 
 
 // ── Server-side API keys (fallback when client doesn't pass them) ──
@@ -427,7 +430,20 @@ router.post('/bulk', auth, async (req, res) => {
     }
 
     const { msgObj, parsed, meta } = item;
-    const { title, year, language, quality, downloads, isSeries } = parsed;
+    const { title, year, language, quality, downloads: parsedDownloads, isSeries, imdbId } = parsed;
+    const downloads = (Array.isArray(parsedDownloads) ? parsedDownloads : [])
+      .map(download => ({
+        ...download,
+        links: (Array.isArray(download.links) ? download.links : [])
+          .map(link => ({ ...link, url: normalizeGdflixUrl(link && link.url) }))
+          .filter(link => link.url && !isBareDomainUrl(link.url) && !isJunkDownloadUrl(link.url)),
+      }))
+      .filter(download => download.links.length);
+    parsed.downloads = downloads;
+    if (!downloads.length) {
+      skippedCount++;
+      continue;
+    }
 
     // Skip very low confidence results (wrong movie entirely)
     if (meta.confidence !== undefined && meta.confidence < 35) {
@@ -887,7 +903,9 @@ router.post('/search-imdb', auth, async (req, res) => {
 router.post('/manual-add', auth, async (req, res) => {
   try {
     const {
-      title, year, messageYear, type, isSeries, season, episode,
+      title, year, messageYear, type, contentType, isSeries, season, episode,
+      isSeasonPack, seasonStart, seasonEnd,
+      tmdbId: requestedTmdbId, imdbId: requestedImdbId,
       duration, genre, rating, poster, backdrop, streamEmbed,
       isFeatured, isTrending, links, overwrite,
     } = req.body || {};
@@ -897,8 +915,11 @@ router.post('/manual-add', auth, async (req, res) => {
       return res.status(400).json({ message: 'At least one link required' });
     }
 
-    const isTv = isSeries === true || type === 'series' || type === 'anime';
-    const finalInputType = type === 'anime' ? 'anime' : (isTv ? 'series' : 'movie');
+    const rawRequestedType = String(contentType || type || (isSeries ? 'series' : 'movie')).toLowerCase();
+    const requestedType = ['tv', 'tvshow'].includes(rawRequestedType) ? 'series' : rawRequestedType;
+    const isTv = ['series', 'anime'].includes(requestedType);
+    const finalInputType = ['movie', 'series', 'anime'].includes(requestedType)
+      ? requestedType : 'movie';
     const {
       extractYear: getYear, extractSeasonEpisode,
       detectCodec, detectHDR, extractAudio, extractSize, sanitizeExtractedSize, detectAllLanguages,
@@ -928,9 +949,27 @@ router.post('/manual-add', auth, async (req, res) => {
     };
     const meta = await fetchMeta(parsed, tmdbKey, omdbKey);
     const finalTitle = meta.title || title;
-    const finalType = finalInputType === 'anime' || meta.isAnime
-      ? 'anime' : (isTv || meta.type === 'series' ? 'series' : 'movie');
+    const finalType = ['movie', 'series', 'anime'].includes(requestedType)
+      ? requestedType : (['series', 'anime'].includes(meta.type) ? meta.type : 'movie');
     const expectedTypes = finalType === 'movie' ? 'movie' : { $in: ['series', 'anime'] };
+    const tmdbId = meta.tmdbId || requestedTmdbId || '';
+    const imdbId = meta.imdbId || requestedImdbId || '';
+
+    // Optional size recovery for missing-size links. Keep it opt-in and bounded
+    // so manual imports never trigger unrequested third-party requests.
+    if (req.body?.resolveMissingSizes === true) {
+      const missingSizeLinks = links.filter(link => link && link.url && !link.size);
+      if (missingSizeLinks.length) {
+        const recovered = await resolveMissingSizes(missingSizeLinks, { limit: 20, concurrency: 3 });
+        const sizesByUrl = new Map(recovered.results.filter(row => row.size).map(row => [row.url, row.size]));
+        for (const link of links) {
+          if (!link || link.size || !link.url) continue;
+          const normalized = normalizeDownloadUrl(link.url);
+          const recoveredSize = sizesByUrl.get(normalized) || sizesByUrl.get(link.url);
+          if (recoveredSize) link.size = recoveredSize;
+        }
+      }
+    }
 
     const downloads = links.map((link, index) => {
       const fn = String(link.filename || '').trim();
@@ -938,7 +977,8 @@ router.post('/manual-add', auth, async (req, res) => {
       const parsedLanguages = fn ? detectAllLanguages(fn) : [];
       const language = link.language || parsedLanguages.filter(value => value !== 'Multi').join(', ') ||
         (parsedLanguages.includes('Multi') ? 'Multi' : '');
-      const url = normalizeGdflixUrl(link.url || '');
+      const url = normalizeDownloadUrl(link && link.url);
+      if (!url || isBareDomainUrl(url) || isJunkDownloadUrl(url)) return null;
       return {
         quality: link.quality || 'HD',
         size: sanitizeExtractedSize(link.size, fn, title) || (fn ? extractSize(fn) : '') || '',
@@ -949,8 +989,11 @@ router.post('/manual-add', auth, async (req, res) => {
         hdr: link.hdr || (fn ? detectHDR(fn) : '') || null,
         audio: link.audio || (fn ? extractAudio(fn) : '') || null,
         audioTracks: Array.isArray(link.audioTracks) && link.audioTracks.length >= 2 ? link.audioTracks.slice(0, 8) : [],
-        season: file.season,
-        episode: file.episode,
+        season: file.season ?? season ?? null,
+        episode: file.episode ?? episode ?? null,
+        isSeasonPack: !!(link.isSeasonPack || isSeasonPack),
+        seasonStart: Number(link.seasonStart || seasonStart) || null,
+        seasonEnd: Number(link.seasonEnd || seasonEnd) || null,
         source: link.source || '',
         container: link.container || '',
         bitDepth: link.bitDepth || '',
@@ -959,11 +1002,10 @@ router.post('/manual-add', auth, async (req, res) => {
         releaseType: link.releaseType || (link.isRepack ? 'Repack' : 'Original'),
         links: url ? [{ host: detectHost(url), url, isFast: /gdflix\.dev|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(url) }] : [],
       };
-    }).filter(download => download.links.length);
+    }).filter(download => download && download.links.length);
 
     if (!downloads.length) return res.status(400).json({ message: 'No valid download URLs found' });
 
-    const tmdbId = meta.tmdbId || '';
     const manualUrls = downloads.flatMap(d => (d.links || []).map(l => l.url)).filter(Boolean);
     const dbMatch = await findBestDatabaseMatch(Movie, {
       title: finalTitle,
@@ -972,8 +1014,7 @@ router.post('/manual-add', auth, async (req, res) => {
       messageYear: parsed.messageYear,
       type: finalType,
       expectedTypes,
-      tmdbId: String(tmdbId),
-      imdbId: String(meta.imdbId || ''),
+      tmdbId, imdbId, title: finalTitle,
       urls: manualUrls,
     });
     let existing = dbMatch.best;
@@ -990,17 +1031,9 @@ router.post('/manual-add', auth, async (req, res) => {
     }
 
     if (existing && !overwrite) {
-      const knownUrls = new Set((existing.downloads || []).flatMap(download =>
-        (download.links || []).map(link => String(link.url || ''))
-      ));
-      let added = 0;
-      for (const download of downloads) {
-        const url = download.links[0]?.url;
-        if (!url || knownUrls.has(url)) continue;
-        existing.downloads.push(download);
-        knownUrls.add(url);
-        added++;
-      }
+      const mergeResult = mergeDownloadVariants(existing.downloads || [], downloads);
+      existing.downloads = mergeResult.downloads;
+      const added = mergeResult.addedLinks;
       existing.seasonYears = seasonYearsFromDownloads;
       if (finalType === 'anime') existing.type = 'anime';
       const { buildTrustedMetadataUpdate, recomputeAggregates } = require('../pipeline_full');
@@ -1068,8 +1101,8 @@ router.post('/manual-add', auth, async (req, res) => {
     ))];
     const movie = await Movie.create({
       title: title || finalTitle,
-      tmdbId: meta.tmdbId || '',
-      imdbId: meta.imdbId || '',
+      tmdbId: tmdbId || '',
+      imdbId: imdbId || '',
       type: finalType,
       totalSeasons: meta.totalSeasons || 0,
       originalLanguage: meta.originalLanguage || '',
@@ -1103,8 +1136,34 @@ router.post('/manual-add', auth, async (req, res) => {
 // ── PATCH /api/import/update-movie/:id ──────────────────────
 router.patch('/update-movie/:id', auth, async (req, res) => {
   try {
-    const movie = await Movie.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true, runValidators: true });
+    const movie = await Movie.findById(req.params.id);
     if (!movie) return res.status(404).json({ message: 'Movie not found' });
+    const update = { ...(req.body || {}) };
+    if (Object.prototype.hasOwnProperty.call(update, 'title')) {
+      update.title = String(update.title || '').trim();
+      if (!update.title) return res.status(400).json({ message: 'Title cannot be empty.' });
+    }
+    if (Object.prototype.hasOwnProperty.call(update, 'type')) {
+      update.type = String(update.type || '').toLowerCase();
+      if (!['movie', 'series', 'anime'].includes(update.type)) {
+        return res.status(400).json({ message: 'Content type must be movie, series or anime.' });
+      }
+    }
+    if (Array.isArray(update.downloads)) {
+      update.downloads = update.downloads.map(download => {
+        const cleanDownload = { ...download };
+        cleanDownload.links = (Array.isArray(download.links) ? download.links : []).map(link => {
+          const url = normalizeDownloadUrl(link && link.url);
+          if (!url || isBareDomainUrl(url) || isJunkDownloadUrl(url)) return null;
+          return { ...link, url };
+        }).filter(Boolean);
+        return cleanDownload;
+      }).filter(download => download.links.length);
+    }
+    Object.assign(movie, update);
+    const { recomputeAggregates } = require('../pipeline_full');
+    recomputeAggregates(movie);
+    await movie.save();
     res.json({ message: 'Updated', movie });
   } catch (e) { res.status(500).json({ message: e.message }); }
 });

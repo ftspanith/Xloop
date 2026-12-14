@@ -245,8 +245,9 @@ async function withRetry(fn, maxRetries = 4) {
 }
 
 // ── Core channel scraper ──────────────────────────────────────
-async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDate = 0 } = {}) {
+async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDate = 0, onBatch = null } = {}) {
   const peer = `-100${channelId}`;
+  let inputPeer = peer;
   let channelName = `channel_${channelId}`;
   let scanned = 0, collected = 0, skipped = 0, offsetId = 0;
   const msgs_out = [];
@@ -265,7 +266,7 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
     try {
       batch = await withRetry(() => client.invoke(
         new Api.messages.GetHistory({
-          peer, offsetId,
+          peer: inputPeer, offsetId,
           offsetDate: 0, addOffset: 0,
           limit: BATCH_SIZE, maxId: 0,
           minId, hash: BigInt(0),

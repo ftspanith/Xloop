@@ -480,7 +480,33 @@
     .scope-btn:hover { border-color:rgba(229,9,20,0.4); color:rgba(255,255,255,0.7); }
     .scope-btn.scope-active { border-color:#e50914; background:rgba(229,9,20,0.12); color:#e50914; }
     #scopeTitleInput:focus { border-color:rgba(229,9,20,0.5); }
-  </style>
+
+  /* Telegram export preview: per-contact clean links and animated copy actions */
+  .dash-contact-preview { display:none; grid-template-columns:1fr; gap:9px; margin-top:11px; }
+  .dash-contact-preview-summary { color:rgba(255,255,255,.52); font-size:.68rem; line-height:1.5; padding:7px 9px; border-radius:8px; background:rgba(255,255,255,.035); }
+  .dash-contact-card { min-width:0; border:1px solid rgba(255,255,255,.09); background:rgba(255,255,255,.035); border-radius:10px; padding:10px; }
+  .dash-contact-card-head { display:flex; align-items:center; justify-content:space-between; gap:9px; margin-bottom:8px; }
+  .dash-contact-name { color:#fff; font-size:.75rem; font-weight:800; overflow-wrap:anywhere; }
+  .dash-contact-meta { color:rgba(255,255,255,.42); font-size:.65rem; margin-top:3px; line-height:1.45; }
+  .dash-contact-links { display:grid; gap:6px; }
+  .dash-contact-link-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; padding:7px 8px; border-radius:7px; background:rgba(0,0,0,.22); }
+  .dash-contact-link-title { color:rgba(255,255,255,.82); font-size:.68rem; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dash-contact-link-url { display:block; color:rgba(255,255,255,.38); font-size:.61rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:3px; }
+  .dash-contact-link-size { display:inline-block; margin-top:4px; color:rgba(99,179,237,.9); font-size:.6rem; }
+  .dash-contact-copy { flex-shrink:0; border:1px solid rgba(99,179,237,.28); background:rgba(99,179,237,.09); color:#8ccfff; border-radius:7px; padding:5px 8px; font-size:.64rem; font-weight:800; cursor:pointer; transition:background .18s,border-color .18s,transform .18s; }
+  .dash-contact-copy:hover:not(:disabled) { background:rgba(99,179,237,.17); border-color:rgba(99,179,237,.5); transform:translateY(-1px); }
+  .dash-contact-copy:disabled { opacity:.32; cursor:not-allowed; }
+  .dash-contact-copy.copied { color:#4ade80; border-color:rgba(74,222,128,.45); background:rgba(74,222,128,.13); animation:dashCopyPulse .48s ease; }
+  .dash-contact-more { margin-top:7px; color:rgba(255,255,255,.48); font-size:.65rem; cursor:pointer; }
+  .dash-contact-more summary { padding:5px 2px; }
+  .dash-contact-more .dash-contact-links { margin-top:5px; }
+  @keyframes dashCopyPulse { 0%{transform:scale(1)} 35%{transform:scale(1.07)} 70%{transform:scale(.97)} 100%{transform:scale(1)} }
+  @media(max-width:540px) {
+    .dash-contact-link-row { grid-template-columns:minmax(0,1fr) auto; gap:5px; padding:6px; }
+    .dash-contact-copy { padding:5px 6px; font-size:.6rem; }
+  }
+
+</style>
 </head>
 <body>
 <div class="admin-layout">
@@ -672,6 +698,7 @@
             <span id="dashExportFileName" style="display:block; margin-top:5px; font-size:0.68rem; color:rgba(255,255,255,0.35);">No file selected</span>
           </div>
           <div id="acc1AutoInfo" style="font-size:0.68rem; color:rgba(255,255,255,0.35);">Uses existing auto-synced data</div>
+          <div id="dashContactPreview1" class="dash-contact-preview" aria-live="polite"></div>
         </div>
 
         <!-- Acc 2 -->
@@ -700,6 +727,7 @@
             <span id="dashExportFileName2" style="display:block; margin-top:5px; font-size:0.68rem; color:rgba(255,255,255,0.35);">No file selected</span>
           </div>
           <div id="acc2AutoInfo" style="font-size:0.68rem; color:rgba(255,255,255,0.35);">Merges with existing auto-synced data</div>
+          <div id="dashContactPreview2" class="dash-contact-preview" aria-live="polite"></div>
         </div>
       </div>
 
@@ -972,6 +1000,15 @@
     btn.disabled = true; btn.style.opacity = '0.7'; btn.textContent = 'Starting...';
     document.getElementById('dashUploadMsg').style.display = 'none';
     const token = localStorage.getItem('xloop_admin_token');
+    let uploadGeneration = null;
+    if (_acc1Source === 'file' || _acc2Source === 'file') {
+      const generationResponse = await fetch('/api/scrape/upload-generation', { headers: { 'Authorization': `Bearer ${token}` } });
+      const generationData = await generationResponse.json().catch(() => ({}));
+      if (!generationResponse.ok || !Number.isSafeInteger(Number(generationData.uploadGeneration))) {
+        throw new Error(generationData.message || 'Could not start upload session.');
+      }
+      uploadGeneration = Number(generationData.uploadGeneration);
+    }
     const readFile = f => new Promise((res,rej) => { const r=new FileReader(); r.onload=e=>res(e.target.result); r.onerror=()=>rej(new Error('Read error')); r.readAsText(f,'utf-8'); });
 
     // ── Step 1: Account 1 ─────────────────────────────────────────────────────
@@ -982,6 +1019,8 @@
         let parsed; try { parsed = JSON.parse(text); } catch(e) { throw new Error('Invalid JSON'); }
         const msgs = Array.isArray(parsed) ? parsed : (parsed.messages||[]);
         const {links, skipped} = _parseMessages(msgs);
+        dashRenderContactPreview(2, links, new Map());
+        dashRenderContactPreview(1, links, new Map());
         if (!links.length) throw new Error('No links found in Acc1 file');
         const CHUNK=400, total=Math.ceil(links.length/CHUNK);
         let batchId=null;
@@ -989,7 +1028,7 @@
           _dashDStep(1,'running',`chunk ${ci+1}/${total}...`);
           const chunk=links.slice(ci*CHUNK,(ci+1)*CHUNK);
           const isFinal=ci===total-1;
-          const res = await fetch('/api/scrape/save-extracted',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,isFinal,sourceAccount:'1',messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
+          const res = await fetch('/api/scrape/save-extracted',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,uploadGeneration,isFinal,sourceAccount:'1',messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
           const d = await res.json().catch(()=>({}));
           if (!res.ok) throw new Error(d.message||'Save failed');
           if (!batchId) batchId=d.batchId;
@@ -1017,7 +1056,7 @@
           _dashDStep(2,'running',`chunk ${ci+1}/${total}...`);
           const chunk=links.slice(ci*CHUNK,(ci+1)*CHUNK);
           const isFinal=ci===total-1;
-          const res = await fetch('/api/scrape/save-extracted?merge=true',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,isFinal,sourceAccount:'2',messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
+          const res = await fetch('/api/scrape/save-extracted?merge=true',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,uploadGeneration,isFinal,sourceAccount:'2',messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
           const d = await res.json().catch(()=>({}));
           if (!res.ok) throw new Error(d.message||'Merge failed');
           if (!batchId) batchId=d.batchId;
@@ -1054,23 +1093,20 @@
 
 
   // ── Client-side URL classifier (mirrors utils/parser.js classifyUrl) ────────
-  const _IGNORE_RE = [/t\.me\//i,/telegram\.me\//i,/youtube\.com/i,/youtu\.be/i,/drive\.google\.com/i,/image\.tmdb\.org/i,/m\.media-amazon\.com/i,/hotstar/i,/jiohotstar\./i,/jiocinema\./i,/primevideo\./i,/netflix\./i,/play\.google\./i,/mxplayer\./i,/zee5\./i,/aha\.(video|in|com)/i,/sonyliv\./i,/x\.com/i,/twitter\.com/i,/instagram\.com/i,/facebook\.com/i,/vflix\./i,/vifix\./i,/dtflix\./i,/dotflix\./i,/gofile\.io/i,/\.(jpg|jpeg|png|webp|gif|svg)(\?.*)?$/i];
+  const _IGNORE_RE = [/t\.me\//i,/telegram\.me\//i,/youtube\.com/i,/youtu\.be/i,/image\.tmdb\.org/i,/m\.media-amazon\.com/i,/hotstar/i,/jiohotstar\./i,/jiocinema\./i,/primevideo\./i,/netflix\./i,/play\.google\./i,/mxplayer\./i,/zee5\./i,/aha\.(video|in|com)/i,/sonyliv\./i,/x\.com/i,/twitter\.com/i,/instagram\.com/i,/facebook\.com/i,/vflix\./i,/vifix\./i,/\.(jpg|jpeg|png|webp|gif|svg)(\?.*)?$/i];
 
   const _PASTE_RE  = [/paste\.rs/i,/pastebin\.com/i,/telegra\.ph/i,/graph\.org/i,/justpaste\.it/i,/rentry\.co/i];
-  const _SHORT_RE  = [/(?:^|[/.])(?:gdtot|extralink|neolinks|gtlinks)\./i,/oyy\./i,/ouo\./i,/gplinks\./i,/softurl\./i,/droplink\./i,/mdisk\./i,/terabox/i,/bit\.ly/i,/tinyurl\./i,/rb\.gy/i,/t\.ly/i,/cutt\.ly/i,/iir\.ai/i,/kglinks\./i,/dl\.fliprs\./i];
-  const _CDN_RE    = [/\.(m3u8|ts|m4s)(\?|$)/i,/\/(image|img|thumbnail|poster|banner|cover)\//i,/\/(uploads?|wp-content|static|assets?)\//i,/vod\d*\./i,/img\d*\./i,/thumbs?\./i];
+  const _SHORT_RE  = [/oyy\./i,/ouo\./i,/gplinks\./i,/softurl\./i,/droplink\./i,/mdisk\./i,/terabox/i,/bit\.ly/i,/tinyurl\./i,/rb\.gy/i,/t\.ly/i,/cutt\.ly/i,/iir\.ai/i,/kglinks\./i,/dl\.fliprs\./i];
+  const _CDN_RE    = [/\.(m3u8|ts|m4s)([?#]|$)/i,/\/(image|img|thumbnail|poster|banner|cover)\/[^?#]*\.(jpg|jpeg|png|webp|gif|svg)([?#]|$)/i,/\.(?:jpg|jpeg|png|webp|gif|svg)([?#]|$)/i]
   function _classifyUrl(url) {
     if (!url) return 'Ignore';
     if (_IGNORE_RE.some(r=>r.test(url))) return 'Ignore';
     if (_CDN_RE.some(r=>r.test(url)))    return 'Ignore';
     if (_PASTE_RE.some(r=>r.test(url)))  return 'Paste';
     if (_SHORT_RE.some(r=>r.test(url)))  return 'Shortlink';
-    if (/gdflix\.|gdlink\.dev/i.test(url))            return 'GDFlix';
+    if (/gdflix\.|gdlink\.dev|gdtot\./i.test(url))   return 'GDFlix';
     if (/hubcloud\.|drivehub\./i.test(url))           return 'HubCloud';
-    if (/filepress\.|fpgo\./i.test(url))              return 'FilePress';
-    if (/filebee\./i.test(url))                       return 'FileBee';
-    if (/drivenext\./i.test(url))                     return 'DriveNext';
-    if (/appdrive\./i.test(url))                      return 'AppDrive';
+    if (/filepress\.|fpgo\.xyz/i.test(url))           return 'FilePress';
     if (/dtflix\.ink|dotflix\.wtf/i.test(url))        return 'DTFlix';
     if (/tmbcloud\./i.test(url))                      return 'TMBCloud';
     if (/\/(file|download|d|dl|f)\/[a-zA-Z0-9_\-]{4,}/i.test(url)) return 'Direct';
@@ -1079,7 +1115,6 @@
   }
   function _isJunkUrl(u) {
     if (!u) return true;
-    if (/workers\.dev/i.test(u)) return !/\.(mkv|mp4|avi|zip|rar)([?#]|$)/i.test(u);
     return _CDN_RE.some(r=>r.test(u));
   }
   function _detectContentType(t) {
@@ -1108,17 +1143,16 @@
   }
   function _normalizeQuality(s) {
     if(!s) return 'HD'; s=s.toUpperCase();
-    if (/8K\b|8192/.test(s)) return '8K';
-    if (/2160P|4K\b|UHD/.test(s)) return '4K';
-    if (/1440P/.test(s)) return '1440p';
-    if (/1080P/.test(s)) return '1080p';
-    if (/720P/.test(s)) return '720p';
-    if (/576P/.test(s)) return '576p';
-    if (/540P/.test(s)) return '540p';
-    if (/480P/.test(s)) return '480p';
-    if (/360P/.test(s)) return '360p';
-    if (/240P/.test(s)) return '240p';
-    if (/BD50|BD25|BDREMUX/.test(s)) return '1080p';
+    if (/4320P|7680X4320|8K\b/.test(s)) return '8K';
+    if (/2160P|3840X2160|4K\b|UHD/.test(s)) return '4K';
+    if (/1440P|2560X1440|2K\b|QHD/.test(s)) return '1440p';
+    if (/1080P|1920X1080/.test(s)) return '1080p';
+    if (/720P|1280X720/.test(s)) return '720p';
+    if (/576P|720X576/.test(s)) return '576p';
+    if (/540P|960X540/.test(s)) return '540p';
+    if (/480P|854X480|720X480/.test(s)) return '480p';
+    if (/360P|640X360/.test(s)) return '360p';
+    if (/240P|426X240/.test(s)) return '240p';
     return 'HD';
   }
   function _detectLanguage(s) {
@@ -1127,62 +1161,214 @@
     return '';
   }
 
-  // ── Lightweight client-side message parser ────────────────────────────────
-  function _parseMessages(messages) {
+  // ── Import parser: prefer canonical scraper metadata, retain legacy fallback ──
+  // The previous lightweight parser treated the first non-URL line as the title.
+  // That promoted release headers (for example "2160p JIO WEB-DL") to movie titles
+  // and ignored the scraper's classification/link-purpose metadata.
+  function _parseMessages(messages, sourceAccount = '') {
     const extracted = [], shortlinks = [];
     const seenUrls = new Set();
     let skipped = 0;
+
     const URL_RE = /https?:\/\/\S+/gi;
-    const HOST_PRIORITY = ['GDFlix','HubCloud','TMBCloud','FilePress','FileBee','DriveNext','AppDrive','DTFlix','Direct','Download','Shortlink'];
-    for (const msg of messages) {
-      let rawText = '';
-      if (typeof msg.text === 'string') rawText = msg.text;
-      else if (Array.isArray(msg.text)) rawText = msg.text.map(p => {
-        if (typeof p === 'string') return p;
-        if (p.type === 'text_link' && p.href) return `${p.text}\n${p.href}\n`;
-        return p.text || '';
-      }).join('');
+    const HOST_PRIORITY = ['GDFlix','HubCloud','FilePress','DTFlix','TMBCloud','Direct','Download','Shortlink'];
+    const normalizeImportUrl = value => {
+      const raw = String(value || '').trim().replace(/[)>\],;'"]+$/, '');
+      try {
+        const parsed = new URL(raw);
+        parsed.protocol = 'https:';
+        const host = parsed.hostname.toLowerCase();
+        if (/^(?:[a-z0-9-]+\.)*gdflix\.(?:dev|to|one|link|net|dad|cfd|xyz)$/i.test(host) || host === 'gdlink.dev') {
+          parsed.hostname = 'gdflix.dev';
+        } else if (/^(?:[a-z0-9-]+\.)*hubcloud\.(?:foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best)$/i.test(host)
+          || /^(?:[a-z0-9-]+\.)*drivehub\.(?:dev|to|in|online)$/i.test(host)) {
+          parsed.hostname = 'hubcloud.one';
+        } else {
+          parsed.hostname = host;
+        }
+        // Preserve signed query parameters and URL fragments.
+        return parsed.toString().replace(/\/$/, '');
+      } catch (_) {
+        return raw.replace(/^http:\/\//i, 'https:').replace(/\/$/, '');
+      }
+    };
+    const addEntry = (entry, url, contact = {}) => {
+      const clean = normalizeImportUrl(url);
+      if (!clean || seenUrls.has(clean) || _isJunkUrl(clean)) return;
+      const host = _classifyUrl(clean);
+      if (host === 'Ignore' || host === 'Paste') return;
+      const contactId = String(contact.id || '').trim();
+      const contactName = String(contact.name || '').trim() || (contactId ? 'Contact ' + contactId : 'Unknown contact');
+      const complete = { ...entry, contactName, contactId, url: clean, host: host === 'Shortlink' ? 'Shortlink' : host,
+        sourceAccount: ['1','2'].includes(String(sourceAccount)) ? String(sourceAccount) : '',
+        bypassedUrl: null, isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee/i.test(clean) };
+      seenUrls.add(clean);
+      if (host === 'Shortlink') shortlinks.push(complete);
+      else extracted.push(complete);
+    };
+
+    for (const msg of (Array.isArray(messages) ? messages : [])) {
+      if (!msg || typeof msg !== 'object') { skipped++; continue; }
+
+      const classification = msg.classification;
+      if (classification && classification.is_download !== true) { skipped++; continue; }
+
+      const metadata = msg.content_metadata || {};
+      const contact = {
+        name: String(msg.channel_name || msg.chat_name || msg.chat_title || msg.contact_name || msg.peer_name || msg.sender_name || '').trim(),
+        id: String(msg.channel_id == null ? (msg.chat_id == null ? (msg.contact_id == null ? '' : msg.contact_id) : msg.chat_id) : msg.channel_id).trim()
+      };
+      const purposeMap = new Map();
+      for (const link of (Array.isArray(msg.links) ? msg.links : [])) {
+        if (!link || !link.url) continue;
+        purposeMap.set(normalizeImportUrl(link.url), String(link.purpose || 'unknown').toLowerCase());
+      }
+      const hasLinkPurposes = purposeMap.size > 0;
+      const purposeAllows = url => {
+        if (!hasLinkPurposes) return true; // legacy Telegram exports have no purpose annotations
+        return purposeMap.get(normalizeImportUrl(url)) === 'download';
+      };
+
+      // Canonical scraper exports already contain parsed title, year, season packs,
+      // per-file names and technical metadata. Use these instead of reparsing headers.
+      const parsedDownloads = Array.isArray(metadata.downloads) ? metadata.downloads : [];
+      let usedCanonicalMetadata = false;
+      if (parsedDownloads.length) {
+        for (const dl of parsedDownloads) {
+          const dlLinks = Array.isArray(dl.links) ? dl.links : [];
+          for (const link of dlLinks) {
+            const url = typeof link === 'string' ? link : link && link.url;
+            if (!url || !purposeAllows(url)) continue;
+            const entry = {
+              messageId: msg.id,
+              title: metadata.title || metadata.raw_title || '',
+              year: metadata.year == null || metadata.year === '' ? null : Number(metadata.year),
+              contentType: metadata.content_type || 'movie',
+              isSeries: !!metadata.is_series,
+              season: dl.season == null ? (metadata.season == null ? null : metadata.season) : dl.season,
+              episode: dl.episode == null ? (metadata.episode == null ? null : metadata.episode) : dl.episode,
+              isSeasonPack: dl.isSeasonPack == null ? !!metadata.is_season_pack : !!dl.isSeasonPack,
+              seasonStart: dl.seasonStart == null ? (metadata.season_start ?? null) : dl.seasonStart,
+              seasonEnd: dl.seasonEnd == null ? (metadata.season_end ?? null) : dl.seasonEnd,
+              language: dl.language || metadata.language || '',
+              quality: dl.quality || metadata.quality || 'HD',
+              size: dl.size || (metadata.file && metadata.file.size) || '',
+              filename: dl.filename || (metadata.file && metadata.file.filename) || metadata.raw_title || '',
+              container: dl.container || (metadata.file && metadata.file.container) || '',
+              codec: dl.codec || (metadata.file && metadata.file.codec) || '',
+              hdr: dl.hdr || (metadata.file && metadata.file.hdr) || '',
+              audio: dl.audio || (metadata.file && metadata.file.audio) || '',
+              bitDepth: dl.bitDepth || (metadata.file && metadata.file.bit_depth) || '',
+              audioChannels: dl.audioChannels || (metadata.file && metadata.file.audio_channels) || '',
+              source: dl.source || '',
+              imdbId: metadata.imdb_id || null,
+              tmdbIdHint: metadata.tmdb_id_hint || null,
+            };
+            addEntry(entry, url, contact);
+            usedCanonicalMetadata = true;
+          }
+        }
+      }
+      if (usedCanonicalMetadata) continue;
+
+      // Legacy fallback: reconstruct the message text and append annotated links
+      // so hidden text-entity URLs are not lost when the export omitted raw URLs.
+      let rawText = typeof msg.raw_text === 'string' && msg.raw_text
+        ? msg.raw_text
+        : (typeof msg.text === 'string' ? msg.text : '');
+      if (Array.isArray(msg.text)) {
+        rawText = msg.text.map(part => {
+          if (typeof part === 'string') return part;
+          if (part && part.type === 'text_link' && part.href) return `${part.text || ''}\n${part.href}\n`;
+          return part && part.text || '';
+        }).join('');
+      }
       if (msg.reply_markup?.inline_keyboard) {
-        for (const row of msg.reply_markup.inline_keyboard)
-          for (const btn of (row||[])) if (btn.url) rawText += `\n${btn.url}`;
+        for (const row of msg.reply_markup.inline_keyboard) {
+          for (const btn of (row || [])) if (btn && btn.url) rawText += `\n${btn.url}`;
+        }
+      }
+      for (const link of (Array.isArray(msg.links) ? msg.links : [])) {
+        if (link && link.url && purposeAllows(link.url) && !rawText.includes(link.url)) rawText += `\n${link.url}`;
       }
       if (!rawText.trim()) { skipped++; continue; }
+
       const urls = rawText.match(URL_RE) || [];
-      const validUrls = urls.map(u=>u.replace(/[)>\],;'"]+$/,'')).filter(u=>{
-        const c=_classifyUrl(u);
-        return c!=='Ignore'&&c!=='Paste'&&!seenUrls.has(u)&&!_isJunkUrl(u);
-      });
+      const validUrls = urls.map(url => url.replace(/[)>\],;'"]+$/, ''))
+        .filter(url => purposeAllows(url) && !seenUrls.has(normalizeImportUrl(url))
+          && _classifyUrl(url) !== 'Ignore' && _classifyUrl(url) !== 'Paste' && !_isJunkUrl(url));
       if (!validUrls.length) { skipped++; continue; }
-      const lines = rawText.split('\n').map(l=>l.trim()).filter(Boolean);
-      const title = lines.find(l=>l&&!l.startsWith('http')&&l.length>3&&!/^[#@]/.test(l)) || '';
+
+      const lines = rawText.split('\n').map(line => line.trim()).filter(Boolean);
+      const filenameLine = lines.find(line => !/^https?:\/\//i.test(line) && /\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)\b/i.test(line)) || '';
+      const releaseHeader = line => {
+        const clean = line.replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/gu, '').trim();
+        return /^(?:\d{3,4}p|4k|8k|uhd|hdr|sdr|web[- .]?dl|webrip|bluray|brrip|hdrip|remux|hevc|avc|x26[45]|av1)(?:[ ._\-]|$)/i.test(clean)
+          && !/\.(mkv|mp4|avi|zip|rar)\b/i.test(clean);
+      };
+      const titleLine = lines.find(line => !/^https?:\/\//i.test(line)
+        && line.length > 3 && !/^[#@]/.test(line)
+        && !/^(?:quality|size|audio|subtitles?)\s*:/i.test(line)
+        && !releaseHeader(line)) || filenameLine;
+      const year = metadata.year == null || metadata.year === '' ? _extractYear(filenameLine || rawText) : Number(metadata.year);
+      let fallbackTitle = (titleLine || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/gu, '')
+        .replace(/\.(mkv|mp4|m4v|webm|avi|mov|m2ts|ts|zip|rar|7z)$/i, '');
+      if (!metadata.title && fallbackTitle) {
+        const boundaries = [
+          /\bS\d{1,2}E\d{1,3}\b/i,
+          /\bSeason\s*\d{1,2}\b/i,
+          /\bEpisode\s*\d{1,3}\b/i,
+          /\b(?:19|20)\d{2}\b/,
+          /\b(?:4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4K|8K|UHD|WEB[- .]?DL|WEBRip|BluRay|BDRip|HDRip|REMUX|HEVC|AVC|x265|x264|AV1|VP9|HDR10\+?|DOVI|AAC|EAC3|DTS|ATMOS)\b/i,
+        ];
+        let cutAt = fallbackTitle.length;
+        for (const pattern of boundaries) {
+          const match = pattern.exec(fallbackTitle);
+          if (match && match.index > 2) cutAt = Math.min(cutAt, match.index);
+        }
+        fallbackTitle = fallbackTitle.slice(0, cutAt).replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+      }
+      const title = metadata.title || fallbackTitle;
       if (!title) { skipped++; continue; }
-      const year = _extractYear(rawText);
-      const {season, episode} = _extractSeasonEpisode(rawText);
-      const contentType = _detectContentType(rawText);
-      const language = _detectLanguage(rawText);
-      const quality = _normalizeQuality(rawText);
-      const size = _extractSize(rawText);
-      // Find filename — line with .mkv/.mp4 etc.
-      const fnLine = lines.find(l=>/\.(mkv|mp4|avi|zip|rar)\b/i.test(l)&&!l.startsWith('http'))||'';
+      const episodeInfo = _extractSeasonEpisode(filenameLine || rawText);
+      const seasonRange = (filenameLine || rawText).match(/\bS(\d{1,2})\s*(?:-|TO)\s*S?(\d{1,2})\b/i)
+        || (filenameLine || rawText).match(/\bSeason\s*(\d{1,2})\s*(?:-|TO)\s*(?:Season\s*)?(\d{1,2})\b/i);
+      const contentType = metadata.content_type || _detectContentType(filenameLine || rawText);
+      const language = metadata.language || _detectLanguage(filenameLine || rawText);
+      const quality = metadata.quality || _normalizeQuality(filenameLine || rawText);
+      const size = (metadata.file && metadata.file.size) || _extractSize(filenameLine || rawText);
+      const isSeasonPack = metadata.is_season_pack == null ? !!seasonRange : !!metadata.is_season_pack;
+
       for (const url of validUrls) {
-        const urlType = _classifyUrl(url);
-        const clean = url.replace(/^http:\/\//i,'https://').replace(/\/$/,'');
-        const entry = {
-          messageId: msg.id, title, year, contentType,
-          isSeries: contentType==='series'||contentType==='anime'||season!==null,
-          season, episode, language, quality, size,
-          filename: fnLine||'',
-          host: urlType==='Shortlink'?'Shortlink':urlType,
-          url: clean, bypassedUrl: null,
-          isFast: /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee|filepress|drivenext|appdrive/i.test(clean),
-        };
-        seenUrls.add(clean);
-        if (urlType === 'Shortlink') shortlinks.push(entry);
-        else extracted.push(entry);
+        addEntry({
+          messageId: msg.id, title, year: year || null, contentType,
+          isSeries: !!metadata.is_series || contentType === 'series' || contentType === 'anime' || episodeInfo.season !== null,
+          season: metadata.season == null ? (episodeInfo.season ?? (seasonRange ? Number(seasonRange[1]) : null)) : metadata.season,
+          episode: metadata.episode == null ? episodeInfo.episode : metadata.episode,
+          isSeasonPack,
+          seasonStart: metadata.season_start == null ? (seasonRange ? Number(seasonRange[1]) : null) : metadata.season_start,
+          seasonEnd: metadata.season_end == null ? (seasonRange ? Number(seasonRange[2]) : null) : metadata.season_end,
+          language, quality, size,
+          filename: ((metadata.file && metadata.file.filename) || filenameLine || '').replace(/\s*\[\s*\d+(?:\.\d+)?\s*(?:GB|MB)\s*\]\s*$/i, '').trim(),
+          container: (metadata.file && metadata.file.container) || '',
+          codec: (metadata.file && metadata.file.codec) || '',
+          hdr: (metadata.file && metadata.file.hdr) || '',
+          audio: (metadata.file && metadata.file.audio) || '',
+          bitDepth: (metadata.file && metadata.file.bit_depth) || '',
+          audioChannels: (metadata.file && metadata.file.audio_channels) || '',
+          source: '',
+          imdbId: metadata.imdb_id || null,
+          tmdbIdHint: metadata.tmdb_id_hint || null,
+        }, url, contact);
       }
     }
-    return { links: [...extracted,...shortlinks], skipped };
+
+    const priority = host => { const index = HOST_PRIORITY.indexOf(host); return index < 0 ? 99 : index; };
+    extracted.sort((a, b) => priority(a.host) - priority(b.host));
+    return { links: [...extracted, ...shortlinks], skipped };
   }
+
+
 
   async function dashUploadExport() {
     if (!_dashRawFiles.length) { alert('No file selected.'); return; }
@@ -1233,6 +1419,15 @@
       let batchId = null;
       // Store AbortController so Stop/Wipe can cancel the current in-flight fetch
       window._uploadAbortController = new AbortController();
+      const generationResponse = await fetch('/api/scrape/upload-generation', {
+        headers: { 'Authorization': `Bearer ${token}` },
+        signal: window._uploadAbortController.signal,
+      });
+      const generationData = await generationResponse.json().catch(() => ({}));
+      if (!generationResponse.ok || !Number.isSafeInteger(Number(generationData.uploadGeneration))) {
+        throw new Error(generationData.message || 'Could not start an upload session.');
+      }
+      const uploadGeneration = Number(generationData.uploadGeneration);
       for (let ci = 0; ci < totalChunks; ci++) {
         // Check if abort was triggered client-side (Stop/Wipe button clicked)
         if (window._uploadAbortController.signal.aborted) {
@@ -1244,7 +1439,7 @@
         const isFinal = ci === totalChunks - 1;
         msg.textContent = ` Saving chunk ${ci+1}/${totalChunks} (${chunk.length} links)…`;
         const body = JSON.stringify({
-          links: chunk, batchId, isFinal,
+          links: chunk, batchId, uploadGeneration, isFinal,
           messageCount: isFinal ? messages.length : undefined,
           skipped: isFinal ? skipped : undefined,
         });
@@ -1289,6 +1484,163 @@
       msg.textContent = `Failed: ${err.message}`;
     } finally { btn.disabled = false; }
   }
+
+    // ── Per-contact cleaned-link preview and copy actions ───────────────────────
+  function _isCleanCopyLink(entry) {
+    if (!entry || !entry.url || entry.host === 'Shortlink') return false;
+    try {
+      const parsed = new URL(String(entry.url));
+      if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
+      if (!parsed.hostname || !parsed.hostname.includes('.')) return false;
+      if (parsed.pathname === '/' && !parsed.search && !parsed.hash) return false;
+      const kind = _classifyUrl(parsed.toString());
+      return kind !== 'Ignore' && kind !== 'Paste' && !_isJunkUrl(parsed.toString());
+    } catch (_) { return false; }
+  }
+
+  function dashEscapePreviewHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function dashSetContactPreviewMessage(account, message, isError) {
+    const panel = document.getElementById('dashContactPreview' + account);
+    if (!panel) return;
+    panel.style.display = 'grid';
+    panel.innerHTML = '<div class="dash-contact-preview-summary" style="color:' +
+      (isError ? '#fca5a5' : 'rgba(255,255,255,.52)') + ';">' +
+      dashEscapePreviewHtml(message) + '</div>';
+  }
+
+  async function dashCopyText(value, button) {
+    const text = String(value || '').trim();
+    if (!text || (button && button.disabled)) return;
+    const original = button ? (button.dataset.originalText || button.textContent) : '';
+    const markCopied = () => {
+      if (!button) return;
+      button.dataset.originalText = original;
+      button.classList.remove('copied');
+      void button.offsetWidth;
+      button.classList.add('copied');
+      button.textContent = 'Copied ✓';
+      setTimeout(() => {
+        if (!button.isConnected) return;
+        button.classList.remove('copied');
+        button.textContent = button.dataset.originalText || original;
+      }, 1500);
+    };
+    const fallback = () => {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(area);
+      if (copied) markCopied();
+      else if (typeof showToast === 'function') showToast('Could not copy links', true);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try { await navigator.clipboard.writeText(text); markCopied(); }
+      catch (_) { fallback(); }
+    } else fallback();
+  }
+
+  function dashCopyContactGroup(account, groupIndex, button) {
+    const groups = _dashContactGroupsByAccount[String(account)] || [];
+    const group = groups[groupIndex];
+    if (!group) return;
+    const text = group.links.filter(_isCleanCopyLink).map(link => link.url).join('\n');
+    dashCopyText(text, button);
+  }
+
+  function dashCopyContactLink(account, groupIndex, linkIndex, button) {
+    const groups = _dashContactGroupsByAccount[String(account)] || [];
+    const group = groups[groupIndex];
+    const link = group && group.links[linkIndex];
+    if (link && _isCleanCopyLink(link)) dashCopyText(link.url, button);
+  }
+
+  function dashRenderContactPreview(account, links, lookup) {
+    const panel = document.getElementById('dashContactPreview' + account);
+    if (!panel) return;
+    const sourceLinks = Array.isArray(links) ? links.filter(link => {
+      if (!link || !link.url) return false;
+      try {
+        const url = new URL(String(link.url));
+        return ['https:', 'http:'].includes(url.protocol) && !_isJunkUrl(url.toString())
+          && !['Ignore', 'Paste'].includes(_classifyUrl(url.toString()));
+      } catch (_) { return false; }
+    }) : [];
+    const grouped = new Map();
+    for (const link of sourceLinks) {
+      const id = String(link.contactId || '').trim();
+      const name = String(link.contactName || '').trim() || (id ? 'Contact ' + id : 'Unknown contact');
+      const key = id ? 'id:' + id : 'name:' + name.toLowerCase();
+      if (!grouped.has(key)) grouped.set(key, { name, id, links: [] });
+      grouped.get(key).links.push(link);
+    }
+    const groups = Array.from(grouped.values()).sort((a, b) => a.name.localeCompare(b.name));
+    _dashContactGroupsByAccount[String(account)] = groups;
+
+    const cleanCount = sourceLinks.filter(_isCleanCopyLink).length;
+    const missingCount = sourceLinks.filter(link => !String(link.size || '').trim()).length;
+    const lookupInfo = lookup || {};
+    let lookupText = missingCount + ' links have no detected size and are retained.';
+    if (lookupInfo.checked) {
+      lookupText += ' Checked ' + lookupInfo.checked + ' provider pages; recovered ' + lookupInfo.enriched + ' sizes.';
+      if (lookupInfo.remaining) lookupText += ' ' + lookupInfo.remaining + ' eligible links remain unchecked.';
+    } else if (lookupInfo.failed) {
+      lookupText += ' Automatic size lookup was unavailable; no links were dropped.';
+    }
+    panel.style.display = 'grid';
+    if (!groups.length) {
+      panel.innerHTML = '<div class="dash-contact-preview-summary">No supported download links were found in this export.</div>';
+      return;
+    }
+
+    const renderRow = (entry, groupIndex, linkIndex) => {
+      const title = entry.filename || entry.title || 'Download link';
+      const safe = _isCleanCopyLink(entry);
+      const sizeLabel = String(entry.size || '').trim() || 'Size not found · link retained';
+      return '<div class="dash-contact-link-row">' +
+        '<div style="min-width:0;">' +
+          '<div class="dash-contact-link-title" title="' + dashEscapePreviewHtml(title) + '">' + dashEscapePreviewHtml(title) + '</div>' +
+          '<code class="dash-contact-link-url" title="' + dashEscapePreviewHtml(entry.url) + '">' + dashEscapePreviewHtml(entry.url) + '</code>' +
+          '<span class="dash-contact-link-size">' + dashEscapePreviewHtml(sizeLabel) + '</span>' +
+        '</div>' +
+        '<button type="button" class="dash-contact-copy" ' + (safe ? 'onclick="dashCopyContactLink(' + account + ',' + groupIndex + ',' + linkIndex + ',this)"' : 'disabled title="Not a clean final download URL"') + '>Copy</button>' +
+      '</div>';
+    };
+
+    const cards = groups.map((group, groupIndex) => {
+      const copyCount = group.links.filter(_isCleanCopyLink).length;
+      const noSize = group.links.filter(link => !String(link.size || '').trim()).length;
+      const first = group.links.slice(0, 6).map((entry, index) => renderRow(entry, groupIndex, index)).join('');
+      const rest = group.links.slice(6).map((entry, index) => renderRow(entry, groupIndex, index + 6)).join('');
+      return '<section class="dash-contact-card">' +
+        '<div class="dash-contact-card-head">' +
+          '<div style="min-width:0;">' +
+            '<div class="dash-contact-name">' + dashEscapePreviewHtml(group.name) + '</div>' +
+            '<div class="dash-contact-meta">' + group.links.length + ' links · ' + copyCount + ' clean copyable · ' + noSize + ' missing sizes' +
+              (group.id ? ' · ID ' + dashEscapePreviewHtml(group.id) : '') + '</div>' +
+          '</div>' +
+          '<button type="button" class="dash-contact-copy" ' + (copyCount ? 'onclick="dashCopyContactGroup(' + account + ',' + groupIndex + ',this)"' : 'disabled title="No clean final download links"') + '>Copy All (' + copyCount + ')</button>' +
+        '</div>' +
+        '<div class="dash-contact-links">' + first + '</div>' +
+        (rest ? '<details class="dash-contact-more"><summary>Show ' + (group.links.length - 6) + ' more links</summary><div class="dash-contact-links">' + rest + '</div></details>' : '') +
+      '</section>';
+    }).join('');
+
+    panel.innerHTML =
+      '<div class="dash-contact-preview-summary">' + sourceLinks.length + ' links across ' + groups.length +
+      ' contacts · ' + cleanCount + ' clean links available to copy. ' + dashEscapePreviewHtml(lookupText) + '</div>' + cards;
+  }
+
 
   // ── Per-account Source Selector ──────────────────────────────────────────────
   var _acc1Source = 'auto', _acc2Source = 'auto';
@@ -1813,6 +2165,15 @@
 
     // ── If any account has File Upload selected, upload first ─────────────────
     const token = getToken();
+    let uploadGeneration = null;
+    if (_acc1Source === 'file' || _acc2Source === 'file') {
+      const generationResponse = await fetch('/api/scrape/upload-generation', { headers: { 'Authorization': `Bearer ${token}` } });
+      const generationData = await generationResponse.json().catch(() => ({}));
+      if (!generationResponse.ok || !Number.isSafeInteger(Number(generationData.uploadGeneration))) {
+        throw new Error(generationData.message || 'Could not start upload session.');
+      }
+      uploadGeneration = Number(generationData.uploadGeneration);
+    }
     const readFile = f => new Promise((res,rej) => { const r=new FileReader(); r.onload=e=>res(e.target.result); r.onerror=()=>rej(new Error('Read error')); r.readAsText(f,'utf-8'); });
     if (_acc1Source === 'file') {
       if (!_dashRawFiles || !_dashRawFiles.length) { alert('Acc 1 is set to File Upload — please choose a file first.'); return; }
@@ -1822,11 +2183,13 @@
         let parsed; try { parsed = JSON.parse(text); } catch(e) { throw new Error('Invalid JSON in Acc 1 file'); }
         const msgs = Array.isArray(parsed) ? parsed : (parsed.messages||[]);
         const {links, skipped} = _parseMessages(msgs);
+        dashRenderContactPreview(2, links, new Map());
+        dashRenderContactPreview(1, links, new Map());
         if (!links.length) throw new Error('No links found in Acc 1 file');
         const CHUNK=400, total=Math.ceil(links.length/CHUNK); let batchId=null;
         for (let ci=0;ci<total;ci++) {
           const chunk=links.slice(ci*CHUNK,(ci+1)*CHUNK), isFinal=ci===total-1;
-          const res = await fetch('/api/scrape/save-extracted',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,isFinal,messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
+          const res = await fetch('/api/scrape/save-extracted',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,uploadGeneration,isFinal,messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
           const d = await res.json().catch(()=>({})); if (!res.ok) throw new Error(d.message||'Save failed'); if (!batchId) batchId=d.batchId;
         }
         fetch('/api/scrape/mark-sync',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({account:'1',source:'manual',links:links.length})}).catch(()=>{});
@@ -1845,7 +2208,7 @@
         const CHUNK=400, total=Math.ceil(links.length/CHUNK); let batchId=null;
         for (let ci=0;ci<total;ci++) {
           const chunk=links.slice(ci*CHUNK,(ci+1)*CHUNK), isFinal=ci===total-1;
-          const res = await fetch('/api/scrape/save-extracted?merge=true',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,isFinal,messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
+          const res = await fetch('/api/scrape/save-extracted?merge=true',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({links:chunk,batchId,uploadGeneration,isFinal,messageCount:isFinal?msgs.length:undefined,skipped:isFinal?skipped:undefined})});
           const d = await res.json().catch(()=>({})); if (!res.ok) throw new Error(d.message||'Merge failed'); if (!batchId) batchId=d.batchId;
         }
         fetch('/api/scrape/mark-sync',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},body:JSON.stringify({account:'2',source:'manual',links:links.length})}).catch(()=>{});
@@ -1944,7 +2307,11 @@
 
   async function stopPipeline2() {
     // Immediately abort any in-progress client-side upload
-    if (window._uploadAbortController) { window._uploadAbortController.abort(); window._uploadAbortController = null; }
+    if (window._uploadAbortController) {
+      const controller = window._uploadAbortController;
+      window._uploadAbortController = null;
+      controller.abort();
+    }
     try { await fetch('/api/orchestrator/stop', { method:'POST', headers:{'Authorization':'Bearer '+getToken()} }); appendLog2(' Stop command sent. Upload aborted.'); }
     catch(e) { appendLog2(' ERROR: ' + e.message); }
     onFinished2('', true);
@@ -1991,7 +2358,11 @@
     closeWipeConfirm2();
     if (_isRunning2) return;
     // Abort any in-progress upload before wiping
-    if (window._uploadAbortController) { window._uploadAbortController.abort(); window._uploadAbortController = null; }
+    if (window._uploadAbortController) {
+      const controller = window._uploadAbortController;
+      window._uploadAbortController = null;
+      controller.abort();
+    }
     _isRunning2 = true;
     document.getElementById('logBox2').innerHTML = '';
     document.getElementById('startBtn2').disabled = true;
@@ -2002,9 +2373,9 @@
       const res = await fetch('/api/orchestrator/wipe', { method:'POST', headers:{'Authorization':'Bearer '+getToken()} });
       const d = await res.json();
       if (!res.ok) { appendLog2(' ERROR: ' + (d.error || d.message || 'Wipe failed')); onFinished2('', true); }
-      else { 
-        appendLog2(' Wiped ' + d.deletedCount + ' entries from database.'); 
-        onFinished2('Wipe finished'); 
+      else {
+        appendLog2(' Wiped ' + d.deletedCount + ' entries from database.');
+        onFinished2('Wipe finished');
         loadDashboard(); // Refresh stats on UI
       }
     } catch(e) { appendLog2(' ERROR: ' + e.message); onFinished2('', true); }

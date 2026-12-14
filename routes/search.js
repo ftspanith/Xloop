@@ -192,6 +192,47 @@ router.get('/', async (req, res) => {
       // Tokens: use the first expansion (the query itself) for per-token scoring
       const tokens = normalizedQuery.split(' ').filter(t => t.length > 1).slice(0, 10);
 
+      // Prefer the Mongo text index when available, but always retain live regex/title
+      // fallbacks because newly imported and manually edited catalogue records can be
+      // absent from a stale or differently-tokenized text index.
+      const clean = normalizedQuery;
+      const textFilter = { ...filter, $text: { $search: clean } };
+      try {
+        results = await Movie.find(textFilter)
+          .sort({ score: { $meta: 'textScore' }, rating: -1, createdAt: -1 })
+          .limit(1500)
+          .select('-__v -downloads')
+          .lean();
+        total = results.length;
+      } catch (_) {
+        results = [];
+      }
+      if (!results.length) {
+        const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regexFilter = {
+          ...filter,
+          $or: [
+            { title: { $regex: escaped, $options: 'i' } },
+            { description: { $regex: escaped, $options: 'i' } },
+          ],
+        };
+        const [regexDocs, regexCount] = await Promise.all([
+          Movie.find(regexFilter).sort({ rating: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).select('-__v -downloads'),
+          Movie.countDocuments(regexFilter),
+        ]);
+        results = regexDocs; total = regexCount;
+      }
+      const escapedTitle = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const titleFilter = { ...filter, title: { $regex: '^' + escapedTitle, $options: 'i' } };
+      const [titleDocs, titleCount] = await Promise.all([
+        Movie.find(titleFilter).sort({ rating: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).select('-__v -downloads'),
+        Movie.countDocuments(titleFilter),
+      ]);
+      const merged = new Map(results.map(doc => [String(doc._id), doc]));
+      for (const doc of titleDocs) merged.set(String(doc._id), doc);
+      const textAndTitleDocs = [...merged.values()];
+      total = Math.max(total, titleCount);
+
       // Build $or patterns from all expansions for maximum recall
       const orPatterns = [];
       for (const expansion of expansions.slice(0, 4)) { // cap expansions
@@ -218,7 +259,7 @@ router.get('/', async (req, res) => {
 
       const searchFilter = { ...filter, $or: orPatterns };
 
-      const [candidates, count] = await Promise.all([
+      const [regexCandidates, count] = await Promise.all([
         Movie.find(searchFilter)
           .sort({ createdAt: -1 })
           .limit(1500)                             // wider candidate pool
@@ -226,8 +267,11 @@ router.get('/', async (req, res) => {
           .lean(),
         Movie.countDocuments(searchFilter),
       ]);
+      const candidateMap = new Map();
+      for (const doc of [...regexCandidates, ...textAndTitleDocs]) candidateMap.set(String(doc._id), doc);
+      const candidates = [...candidateMap.values()];
 
-      matchedTotal = count;
+      matchedTotal = Math.max(count, total);
       truncated    = count > candidates.length;
 
       // Dedupe series before scoring
