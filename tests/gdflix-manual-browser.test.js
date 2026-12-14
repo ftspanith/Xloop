@@ -46,3 +46,11 @@ test('Puppeteer launches visibly and reuses an optional installed browser withou
   assert.equal(configured.executablePath, '/usr/bin/chromium');
   assert.deepEqual(configured.args, ['--no-sandbox']);
 });
+
+test('browser reuse endpoint is restricted to loopback debugging URLs', () => {
+  const { validateBrowserUrl } = require('../scripts/gdflix-manual-browser');
+  assert.equal(validateBrowserUrl('http://127.0.0.1:9222'), 'http://127.0.0.1:9222');
+  assert.equal(validateBrowserUrl('http://localhost:9222/json/version'), 'http://localhost:9222');
+  assert.throws(() => validateBrowserUrl('https://remote.example:9222'), /local HTTP debugging endpoint/);
+  assert.throws(() => validateBrowserUrl('http://192.168.1.10:9222'), /local HTTP debugging endpoint/);
+});
