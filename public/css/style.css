@@ -3129,3 +3129,31 @@ body > .search-hero {
   box-sizing: border-box;
 }
 
+
+
+/* XLOOP NATIVE MOBILE PAGE SCROLL RESTORE — keep the document itself as the vertical scroll container.
+   Body-level overflow clipping plus a contained overscroll chain can make
+   touch scrolling appear frozen on some Android browsers. Horizontal clipping
+   stays on the root, while vertical scrolling remains native and unrestricted. */
+html {
+  overflow-x: clip !important;
+  overflow-y: auto !important;
+  overscroll-behavior-y: auto !important;
+}
+
+body {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+  overscroll-behavior-y: auto !important;
+  height: auto !important;
+  min-height: 100vh;
+}
+
+/* Keep page regions from creating their own accidental touch/scroll traps. */
+.wp-below,
+.content-wrap,
+.admin-layout {
+  min-height: 0;
+  overscroll-behavior-y: auto;
+}
+
