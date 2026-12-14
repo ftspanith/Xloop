@@ -69,7 +69,7 @@ function createCard(item, type, index = 0) {
       ${imgOrPlaceholder}
       <div class="card-info">
         <div class="card-title">${item.title}</div>
-        <div class="card-sub">${item.year || ''} • ${isMovie ? 'Movie' : (item.type === 'anime' ? 'Anime' : 'Series')}</div>
+        <div class="card-sub">${item.year || ''} • ${isMovie ? 'Movie' : (item.type === 'anime' ? 'Anime' : 'Series')}${item.rating ? ' • <span class="card-star">★</span> ' + Number(item.rating).toFixed(1) : ''}</div>
         <div class="card-badges-row">${badgesHtml}</div>
       </div>
     </a>
@@ -192,181 +192,97 @@ async function loadGrid(url, containerId, options = {}) {
 // Homepage specific loads
 async function loadHomepage() {
   if (!document.getElementById('heroBg')) return;
-  
-  try {
-    // Load hero (featured movie). A failed/empty response must never leave
-    // the initial spinner running or prevent the remaining homepage sections.
-    let featured = [];
-    try {
-      const fRes = await fetch('/api/movies/featured', { cache: 'no-store' });
-      if (!fRes.ok) throw new Error(`HTTP ${fRes.status}`);
-      const featuredData = await fRes.json();
-      featured = Array.isArray(featuredData) ? featuredData
-        : Array.isArray(featuredData?.movies) ? featuredData.movies
-        : Array.isArray(featuredData?.results) ? featuredData.results
-        : [];
-    } catch (heroError) {
-      console.error('Featured content load error:', heroError);
-      const heroContent = document.getElementById('heroContent');
-      if (heroContent) heroContent.innerHTML = '<div class="empty-state">Featured content is temporarily unavailable.</div>';
-    }
-
-    if (featured.length > 0) {
-      let heroIdx = 0;
-      let heroInterval;
-
-      window.setHero = (idx) => {
-        heroIdx = idx;
-        renderHero();
-        resetHeroInterval();
-      };
-
-      const renderHero = () => {
-        const hero = featured[heroIdx];
-        const bg = document.getElementById('heroBg');
-        const content = document.getElementById('heroContent');
-        const dots = document.getElementById('heroDots');
-        
-        // Fade out
-        bg.style.opacity = 0;
-        content.style.opacity = 0;
-        
-        setTimeout(() => {
-          bg.style.backgroundImage = `url(${hero.backdrop || hero.poster})`;
-          bg.style.opacity = 0.55;
-          
-          const rating = hero.rating ? `<span class="rating" style="display:flex;align-items:center;gap:4px;color:#f5c518;font-weight:700;">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="#f5c518"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            ${hero.rating}
-          </span><span style="width:3px;height:3px;border-radius:50%;background:rgba(255,255,255,0.4);display:inline-block;"></span>` : '';
-
-          const metaParts = [hero.year, hero.quality || 'HD', hero.duration].filter(Boolean);
-          
-          content.innerHTML = `
-            <div class="hero-badge" style="display:inline-block;background:#e50914;color:#fff;font-size:0.65rem;font-weight:800;letter-spacing:1.5px;padding:3px 10px;border-radius:4px;text-transform:uppercase;margin-bottom:10px;">Featured</div>
-            <h1 class="hero-title">${hero.title}</h1>
-            <div class="hero-meta" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-              ${rating}
-              ${metaParts.map((p,i) => `<span style="color:rgba(255,255,255,0.75);font-size:0.82rem;">${p}</span>${i < metaParts.length-1 ? '<span style="width:3px;height:3px;border-radius:50%;background:rgba(255,255,255,0.4);display:inline-block;"></span>' : ''}`).join('')}
-            </div>
-            <div class="hero-genres" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
-              ${(hero.genre||[]).slice(0,3).map(g => `<span style="font-size:0.72rem;padding:3px 10px;border-radius:99px;border:1px solid rgba(255,255,255,0.25);color:rgba(255,255,255,0.7);">${g}</span>`).join('')}
-            </div>
-            <p class="hero-desc" style="font-size:0.85rem;color:rgba(255,255,255,0.7);line-height:1.55;margin-bottom:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${hero.description || ''}</p>
-            <div class="hero-btns" style="display:flex;gap:10px;flex-wrap:wrap;">
-              <a href="/watch.html?id=${hero._id}&type=${hero.type}" class="btn-watch" style="display:inline-flex;align-items:center;gap:7px;background:#e50914;color:#fff;padding:10px 22px;border-radius:6px;font-size:0.88rem;font-weight:700;white-space:nowrap;">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                Get Links
-              </a>
-              <a href="/watch.html?id=${hero._id}&type=${hero.type}" class="btn-info" style="display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,0.15);color:#fff;padding:10px 22px;border-radius:6px;font-size:0.88rem;font-weight:700;border:1px solid rgba(255,255,255,0.2);white-space:nowrap;backdrop-filter:blur(4px);">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                More Info
-              </a>
-            </div>
-          `;
-          content.style.opacity = 1;
-          
-          if (dots) {
-            dots.innerHTML = featured.map((_, i) => `<button class="hero-dot ${i === heroIdx ? 'active' : ''}" onclick="setHero(${i})" aria-label="Slide ${i+1}"></button>`).join('');
-          }
-        }, 300);
-      };
-
-      const resetHeroInterval = () => {
-        clearInterval(heroInterval);
-        heroInterval = setInterval(() => {
-          heroIdx = (heroIdx + 1) % featured.length;
-          renderHero();
-        }, 10000);
-      };
-
-      renderHero();
-      resetHeroInterval();
-    } else {
-      const heroContent = document.getElementById('heroContent');
-      if (heroContent) heroContent.innerHTML = '<div class="empty-state">No featured content available</div>';
-      const heroBg = document.getElementById('heroBg');
-      if (heroBg) heroBg.style.opacity = 0;
-    }
-
-    // Load Sliders
-    const loadSlider = async (url, id, type, isWide = false) => {
-      try {
-        const res = await fetch(url, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const payload = await res.json();
-        const items = Array.isArray(payload) ? payload
-          : Array.isArray(payload?.movies) ? payload.movies
-          : Array.isArray(payload?.results) ? payload.results
-          : [];
-        const el = document.getElementById(id);
-        if (!el) return;
-        if (items.length === 0) {
-          el.innerHTML = '<div class="empty-state">No content available right now</div>';
-        } else {
-          el.innerHTML = items.map((item, index) => isWide ? createWideCard(item, item.type || type, index) : createCard(item, item.type || type, index)).join('');
-          activateLazyImages();
-        }
-      } catch (e) {
-        console.error('Slider load error:', url, e);
-        const el = document.getElementById(id);
-        if (el) el.innerHTML = '<div class="empty-state">Unable to load content</div>';
-      }
-    };
-    
-    // Main sliders
-    loadSlider('/api/movies/this-year', 'featuredSlider', 'movie', true);
-    loadSlider('/api/movies/trending', 'continueSlider', 'movie', true);
-    loadSlider('/api/movies/top-rated', 'editorSlider', 'movie');
-    loadSlider('/api/movies/latest', 'originalsSlider', 'movie');
-
-    // TV Shows sliders (series + anime)
-    loadSlider('/api/movies?type=series&limit=15&sort=createdAt', 'tvShowsSlider', 'series');
-    loadSlider('/api/movies?type=anime&limit=15&sort=createdAt', 'animeSlider', 'anime');
-
-    // Banners
-    loadSlider('/api/movies/this-year', 'thisYearSlider', 'movie');
-    loadSlider('/api/movies/top-rated', 'topRatedSlider', 'movie');
-
-    // Regional/Language sliders
-    loadSlider('/api/movies/by-language/Telugu', 'teluguSlider', 'movie');
-    loadSlider('/api/movies/by-language/Tamil', 'tamilSlider', 'movie');
-    loadSlider('/api/movies/by-language/Hindi', 'hindiSlider', 'movie');
-    loadSlider('/api/movies/by-language/Malayalam', 'malayalamSlider', 'movie');
-    loadSlider('/api/movies/by-language/English', 'englishSlider', 'movie');
-    
-    // Auto-refresh key sliders every 30s so new imports appear without page reload
-    setInterval(() => {
-      loadSlider('/api/movies/this-year', 'featuredSlider', 'movie', true);
-      loadSlider('/api/movies/latest', 'originalsSlider', 'movie');
-      loadSlider('/api/movies?type=series&limit=15&sort=createdAt', 'tvShowsSlider', 'series');
-      loadSlider('/api/movies?type=anime&limit=15&sort=createdAt', 'animeSlider', 'anime');
-    }, 30000);
-
-    // Auto-scroll all horizontal sliders every 10s
-    setTimeout(() => {
-      document.querySelectorAll('.slider').forEach(slider => {
-        let isHovered = false;
-        slider.addEventListener('mouseenter', () => isHovered = true);
-        slider.addEventListener('mouseleave', () => isHovered = false);
-        
-        setInterval(() => {
-          if (!isHovered && slider.scrollWidth > slider.clientWidth) {
-            if (slider.scrollLeft + slider.clientWidth >= slider.scrollWidth - 10) {
-              slider.scrollTo({ left: 0, behavior: 'smooth' });
-            } else {
-              slider.scrollBy({ left: 300, behavior: 'smooth' });
-            }
-          }
-        }, 10000);
-      });
-    }, 2000); // give sliders time to populate
-
-  } catch (err) {
-    console.error('Error loading homepage:', err);
+  const asArray = payload => Array.isArray(payload) ? payload : Array.isArray(payload?.movies) ? payload.movies : Array.isArray(payload?.series) ? payload.series : Array.isArray(payload?.results) ? payload.results : [];
+  async function fetchItems(url) {
+    const response = await fetch(url, { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return asArray(await response.json());
   }
-}
+  async function renderShelf(url, id, type) {
+    const target = document.getElementById(id);
+    if (!target) return [];
+    try {
+      const items = await fetchItems(url);
+      if (!items.length) { target.innerHTML = '<div class="empty-state">Nothing to show here yet.</div>'; return []; }
+      target.innerHTML = items.map((item, index) => createCard(item, item.type || type, index)).join('');
+      activateLazyImages();
+      return items;
+    } catch (error) {
+      console.warn('[XLOOP shelf]', id, error.message);
+      target.innerHTML = '<div class="empty-state">Could not load this shelf.</div>';
+      return [];
+    }
+  }
+  const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  try {
+    let featured = [];
+    try { featured = await fetchItems('/api/movies/featured'); } catch (error) { console.warn('[XLOOP hero]', error.message); }
+    if (featured.length) {
+      let current = 0, timer = null;
+      const content = document.getElementById('heroContent');
+      const dots = document.getElementById('heroDots');
+      function renderHero() {
+        const item = featured[current];
+        document.getElementById('heroBg').style.backgroundImage = 'url("' + (item.backdrop || item.poster || '') + '")';
+        content.classList.remove('is-entering');
+        content.style.opacity = '0';
+        window.requestAnimationFrame(() => {
+          const rating = item.rating ? '<span class="rating">★ ' + esc(Number(item.rating).toFixed(1)) + '</span>' : '';
+          const meta = [item.year, item.quality || 'HD', item.duration].filter(Boolean).map(esc);
+          const genres = (item.genre || []).slice(0, 3).map(g => '<span>' + esc(g) + '</span>').join('');
+          const type = item.type || 'movie';
+          const href = '/watch.html?id=' + encodeURIComponent(item._id) + '&type=' + encodeURIComponent(type);
+          content.innerHTML = '<div class="hero-badge">FEATURED</div><h1 class="hero-title">' + esc(item.title) + '</h1>' +
+            '<div class="hero-meta">' + rating + meta.map((part, i) => (i ? '<i class="hero-meta-dot"></i>' : '') + '<span>' + part + '</span>').join('') + '</div>' +
+            '<div class="hero-genres">' + genres + '</div><p class="hero-desc">' + esc(item.description || 'Discover this title in the XLOOP library.') + '</p>' +
+            '<div class="hero-btns"><a class="btn-watch" href="' + href + '">▶ &nbsp;Get Links</a><a class="btn-info" href="' + href + '">ⓘ &nbsp;More Info</a></div>';
+          content.style.opacity = '1';
+          content.classList.add('is-entering');
+          if (dots) dots.innerHTML = featured.map((_, i) => '<button class="hero-dot ' + (i === current ? 'active' : '') + '" onclick="setHero(' + i + ')" aria-label="Slide ' + (i + 1) + '"></button>').join('');
+        });
+      }
+      function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+      function startTimer() {
+        stopTimer();
+        if (featured.length < 2) return;
+        timer = setInterval(() => {
+          if (document.hidden) return;
+          current = (current + 1) % featured.length;
+          renderHero();
+        }, 9000);
+      }
+      window.setHero = index => { current = (index + featured.length) % featured.length; renderHero(); startTimer(); };
+      renderHero();
+      startTimer();
+      document.addEventListener('visibilitychange', () => { if (document.hidden) stopTimer(); else startTimer(); });
+    } else {
+      document.getElementById('heroContent').innerHTML = '<div class="empty-state">Featured titles will appear here.</div>';
+    }
 
+    const trending = await renderShelf('/api/movies/trending', 'trendingMovieSlider', 'movie');
+    const rankTarget = document.getElementById('rankSlider');
+    if (rankTarget) {
+      const top = trending.slice(0, 10);
+      rankTarget.innerHTML = top.length ? top.map((item, index) => {
+        const href = '/watch.html?id=' + encodeURIComponent(item._id) + '&type=movie';
+        const title = esc(item.title), poster = esc(item.poster || item.backdrop || '');
+        return '<a class="rank-card" href="' + href + '" aria-label="Rank ' + (index + 1) + ': ' + title + '">' +
+          '<span class="rank-number">' + String(index + 1).padStart(2, '0') + '</span>' +
+          '<span class="rank-poster"><img src="' + poster + '" alt="' + title + '" loading="lazy">' +
+          (item.rating ? '<span class="rank-rating">★ ' + Number(item.rating).toFixed(1) + '</span>' : '') +
+          '<span class="rank-copy"><strong>' + title + '</strong><span>' + (item.year || '') + ' · ' + esc((item.genre || [])[0] || 'Movie') + '</span></span></span></a>';
+      }).join('') : '<div class="empty-state">Top titles will appear here.</div>';
+    }
+    await Promise.all([
+      renderShelf('/api/series/trending', 'trendingSeriesSlider', 'series'),
+      renderShelf('/api/movies/latest', 'latestSlider', 'movie'),
+      renderShelf('/api/movies/top-rated', 'topRatedSlider', 'movie'),
+      renderShelf('/api/movies/by-language/Telugu', 'teluguSlider', 'movie'),
+      renderShelf('/api/movies/by-language/English', 'englishSlider', 'movie'),
+      renderShelf('/api/series/latest?type=anime&limit=20', 'animeSlider', 'anime')
+    ]);
+  } catch (error) { console.error('[XLOOP homepage]', error); }
+}
 document.addEventListener('DOMContentLoaded', loadHomepage);
 
 
@@ -392,6 +308,7 @@ window.initCustomSelects = function (opts) {
     genreFilter:    { icon: ICONS.genre,   label: 'Genre' },
     yearFilter:     { icon: ICONS.year,    label: 'Year' },
     qualityFilter:  { icon: ICONS.quality, label: 'Quality' },
+    sortFilter:     { icon: ICONS.sort, label: 'Sort by' },
     langFilter:     { icon: ICONS.lang,    label: 'Language' },
     sortFilter:     { icon: ICONS.sort,    label: 'Sort By' },
   }, opts || {});
