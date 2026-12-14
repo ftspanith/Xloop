@@ -239,6 +239,7 @@ async function loadHomepage() {
         return [];
       }
       target.innerHTML = items.map((item, index) => createCard(item, item.type || type, index)).join('');
+      target.scrollLeft = 0;
       target.setAttribute('aria-busy', 'false');
       activateLazyImages(target);
       return items;
@@ -629,7 +630,15 @@ document.addEventListener('click', function (event) {
       };
       const positionActiveGlass = () => {
         const active = dock.querySelector('.dock-link.active');
-        if (!active) return;
+        if (!active) {
+          delete dock.dataset.searchActive;
+          return;
+        }
+        if (active.classList.contains('dock-search')) {
+          dock.dataset.searchActive = 'true';
+          return;
+        }
+        delete dock.dataset.searchActive;
         const dockRect = dock.getBoundingClientRect();
         const linkRect = active.getBoundingClientRect();
         dock.style.setProperty('--dock-active-left', (linkRect.left - dockRect.left - 3) + 'px');
