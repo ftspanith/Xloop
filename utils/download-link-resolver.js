@@ -305,7 +305,7 @@ function extractTaskAction(html, currentUrl, optionType) {
   } else {
     const variableName = tokenCall[1];
     const assignment = scripts.match(new RegExp("(?:\\b(?:var|let|const)\\s+|\\bwindow\\.)"
-      + variableName + "\\s*=\\s*(['\\"])([\\s\\S]*?)\\1"));
+      + variableName + "\\s*=\\s*([\\x22\\x27])([\\s\\S]*?)\\1"));
     if (assignment) actionToken = assignment[2];
     if (!actionToken) {
       const field = $('input[name="' + variableName + '"], textarea[name="' + variableName
