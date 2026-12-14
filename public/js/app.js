@@ -609,3 +609,26 @@ document.addEventListener('click', function (event) {
   });
   recoverMobileNavScrollLock();
 })();
+
+/* XLOOP GLOBAL DEPTH INTERACTION — pointer-follow tilt and specular light. */
+(function(){
+if(!(window.matchMedia&&window.matchMedia('(hover:hover) and (pointer:fine)').matches))return;
+let active=null;const selector='.card,.card-wide,.hero-collection-card';
+function reset(card){if(!card)return;card.style.setProperty('--tilt-x','0deg');card.style.setProperty('--tilt-y','0deg');card.style.setProperty('--pointer-x','50%');card.style.setProperty('--pointer-y','50%');}
+document.addEventListener('pointermove',function(event){
+if(event.pointerType==='touch')return;
+const card=event.target&&event.target.closest?event.target.closest(selector):null;
+if(active&&active!==card)reset(active);active=card;if(!card)return;
+const r=card.getBoundingClientRect();if(!r.width||!r.height)return;
+const x=Math.max(0,Math.min(1,(event.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(event.clientY-r.top)/r.height));
+const amount=card.classList.contains('hero-collection-card')?7:5;
+card.style.setProperty('--tilt-x',((x-.5)*amount*2).toFixed(2)+'deg');
+card.style.setProperty('--tilt-y',((.5-y)*amount*2).toFixed(2)+'deg');
+card.style.setProperty('--pointer-x',(x*100).toFixed(1)+'%');card.style.setProperty('--pointer-y',(y*100).toFixed(1)+'%');
+},{passive:true});
+document.addEventListener('pointerout',function(event){
+if(!active)return;const next=event.relatedTarget;if(next&&active.contains(next))return;
+if(event.target===active||active.contains(event.target)){reset(active);active=null;}
+});
+window.addEventListener('blur',function(){reset(active);active=null;});
+})();
