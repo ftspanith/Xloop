@@ -162,6 +162,62 @@ test('FAST CLOUD generator submits the fresh page key/token and verifies its new
   assert.match(postRequests[0].headers.cookie, /gd_root=root-cookie/);
 });
 
+test('Observed GDFlix generate() Cloud action accepts Quick_url response', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-generate-cloud';
+  const cloudUrl = 'https://new11.gdflix.io/cloud/1797237054/sample-generate-cloud';
+  const generatedUrl = 'https://busycdn.instadl.rest/generated-quick-cloud';
+  const cloudHtml = `<script>
+    let cf_token = "fresh-generate-token";
+    async function generate(action = "cloud") {
+      const formData = new FormData();
+      formData.append("action", action);
+      formData.append("key", "fresh-generate-key");
+      formData.append("action_token", cf_token);
+      const response = await fetch(window.location.pathname, {
+        method: "POST",
+        headers: { "x-token": window.location.hostname },
+        body: formData
+      });
+      return response.json();
+    }
+  </script>`;
+  let posted = null;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      if (options.method === 'POST') {
+        posted = {
+          url,
+          headers: options.headers,
+          body: Buffer.from(options.body).toString('utf8')
+        };
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ Quick_url: generatedUrl })
+        };
+      }
+      if (url === pageUrl) {
+        return htmlPage('<a href="' + cloudUrl + '">FAST CLOUD / ZIPDISK</a>');
+      }
+      if (url === cloudUrl) return htmlPage(cloudHtml);
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => url === generatedUrl
+      ? { ok: true, resolvedUrl: url, host: 'busycdn.instadl.rest', redirects: 0 }
+      : { ok: false, reason: 'not-a-file-response' }
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.option, 'cloud');
+  assert.equal(result.resolvedUrl, generatedUrl);
+  assert.equal(posted.url, cloudUrl);
+  assert.equal(posted.headers['x-token'], 'new11.gdflix.io');
+  assert.match(posted.body, /fresh-generate-key/);
+  assert.match(posted.body, /fresh-generate-token/);
+});
+
 test('Instant generator uses a fresh action token and posts to the observed /mfile/ path', async () => {
   const pageUrl = 'https://new11.gdflix.io/file/sample-instant';
   const generatedUrl = 'https://busycdn.instadl.rest/generated-instant-file';
