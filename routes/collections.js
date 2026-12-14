@@ -175,6 +175,23 @@ router.get('/heroes',async(_req,res)=>{
   }
 });
 
+/* Compact profile preview for hero-card hover. */
+router.get('/heroes/:slug/summary',async(req,res)=>{
+  res.setHeader('Cache-Control','public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
+  try{
+    const data=await buildCatalog(),person=data.bySlug[req.params.slug];
+    if(!person)return res.status(404).json({message:'Hero collection not found.'});
+    let biography='';const saved=person.tmdbPersonId?bioCache.get(person.tmdbPersonId):null;
+    if(saved&&Date.now()<saved.expires)biography=saved.biography;
+    else if(person.tmdbPersonId){
+      try{const details=await tmdb('person/'+person.tmdbPersonId);biography=String(details.biography||'').trim();
+        bioCache.set(person.tmdbPersonId,{biography,birthday:String(details.birthday||''),placeOfBirth:String(details.place_of_birth||''),expires:Date.now()+CACHE_TTL});
+      }catch(error){if(process.env.NODE_ENV!=='production')console.warn('[collections/summary]',person.slug,error.message);}
+    }
+    res.json({name:person.name,portrait:person.portrait,movieCount:person.movieCount,biography});
+  }catch(error){if(process.env.NODE_ENV!=='production')console.error('[collections/summary]',error.message);res.status(500).json({message:'Unable to load hero preview.'});}
+});
+
 router.get('/heroes/:slug',async(req,res)=>{
   res.setHeader('Cache-Control','public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
   try {
