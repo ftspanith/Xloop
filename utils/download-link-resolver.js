@@ -349,6 +349,19 @@ function cookieHeaderFromResponse(headers) {
   return list.map(cookie => String(cookie).split(';')[0].trim()).filter(Boolean).join('; ');
 }
 
+function mergeCookieHeaders(previous, headers) {
+  const merged = new Map();
+  for (const raw of [previous, cookieHeaderFromResponse(headers)]) {
+    for (const part of String(raw || '').split(';')) {
+      const item = part.trim();
+      const separator = item.indexOf('=');
+      if (separator <= 0) continue;
+      merged.set(item.slice(0, separator), item.slice(separator + 1));
+    }
+  }
+  return [...merged.entries()].map(([name, value]) => name + '=' + value).join('; ');
+}
+
 // Retained for callers/tests that need the older generic public-anchor parser.
 // GDFlix click resolution below deliberately uses extractDownloadOptions only.
 function extractPageCandidate(html, currentUrl, baseDomain, intermediateDomains, finalDomains) {
@@ -852,6 +865,10 @@ function createDownloadLinkResolver(options = {}) {
 
       async function fetchProviderPage(rawPageUrl) {
         let target = normalizeHttpsUrl(rawPageUrl, current.href);
+        const sourceHost = new URL(current.href).hostname;
+        let cookieHeader = target.hostname === sourceHost
+          ? cookieHeaderFromResponse(response.headers)
+          : '';
         for (let hop = 0; hop <= 4; hop += 1) {
           ensureActive();
           if (!isHostWithinAnyDomain(target.hostname, baseDomains)
@@ -861,13 +878,16 @@ function createDownloadLinkResolver(options = {}) {
             throw error;
           }
           const remainingPageTime = Math.max(1, deadline - Date.now());
+          const pageHeaders = cookieHeader ? { cookie: cookieHeader } : {};
           const page = await requestPage(target.href, {
             timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remainingPageTime),
             deadline,
             maxBytes: MAX_HTML_BYTES,
+            headers: pageHeaders,
             signal,
           });
           ensureActive();
+          cookieHeader = mergeCookieHeaders(cookieHeader, page.headers);
           const pageStatus = Number(page.statusCode) || 0;
           if ([301, 302, 303, 307, 308].includes(pageStatus)) {
             const location = page.headers && (page.headers.location || page.headers.Location);
@@ -876,7 +896,9 @@ function createDownloadLinkResolver(options = {}) {
               error.code = 'INVALID_REDIRECT';
               throw error;
             }
-            target = normalizeHttpsUrl(location, target.href);
+            const next = normalizeHttpsUrl(location, target.href);
+            if (next.hostname !== target.hostname) cookieHeader = '';
+            target = next;
             continue;
           }
           if (pageStatus < 200 || pageStatus >= 300) {
@@ -885,7 +907,7 @@ function createDownloadLinkResolver(options = {}) {
             error.statusCode = pageStatus;
             throw error;
           }
-          return { url: target.href, response: page };
+          return { url: target.href, response: page, cookieHeader };
         }
         const error = new Error('Provider page redirect chain exceeded the safety limit');
         error.code = 'TOO_MANY_REDIRECTS';
@@ -907,7 +929,7 @@ function createDownloadLinkResolver(options = {}) {
           origin: pageOrigin,
           referer: page.url,
         };
-        const cookie = cookieHeaderFromResponse(page.response.headers);
+        const cookie = page.cookieHeader || cookieHeaderFromResponse(page.response.headers);
         if (cookie) headers.cookie = cookie;
         const remainingActionTime = Math.max(1, deadline - Date.now());
         const actionResponse = await requestPage(action.url, {
