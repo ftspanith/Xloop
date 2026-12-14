@@ -305,6 +305,20 @@ function buildAudioDisplayTag(download, audioValue) {
   return channels ? audio + ' + ' + channels : audio;
 }
 
+function formatAudioCardLabel(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const parts = raw.split(' + ');
+  const codec = (parts.shift() || '').trim();
+  const channels = parts.join(' + ');
+  const labels = {
+    'DDP Atmos':'Dolby Atmos', 'DDP':'Dolby Digital Plus', 'DD':'Dolby Digital',
+    'TrueHD Atmos':'Dolby Atmos', 'TrueHD':'Dolby TrueHD',
+    'DTS-HD MA':'DTS-HD Master Audio', 'DTS-HD HRA':'DTS-HD High Resolution Audio'
+  };
+  return (labels[codec] || codec) + (channels ? ' ' + channels : '');
+}
+
 function buildTechnicalMetadataTags(info, download) {
   const dl = download || {};
   const videoParts = [
@@ -518,7 +532,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     else if (codec && /avc|h\.264|x264/i.test(codec))  codec = 'AVC';
     else if (codec && /av1/i.test(codec))               codec = 'AV1';
 
-    return { lang: langLabel, languageType, languageCount: detectedLangs.length, res, hdr, codec, source, audio, platform, isMulti,
+    return { lang: langLabel, languages: detectedLangs, languageType, languageCount: detectedLangs.length, res, hdr, codec, source, audio, platform, isMulti,
              season: dl.season || null, episode: dl.episode || null };
   }
 
@@ -580,13 +594,19 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
         displayName,
         techTags,
         hdr:         info.hdr,
+        source:      info.source,
+        codec:       info.codec,
+        audioTag:    buildAudioDisplayTag(dl, info.audio),
+        bitDepth:    String(dl.bitDepth || '').trim(),
+        platform:    info.platform,
         lang:        info.lang,
+        languages:   info.languages || [],
         languageType: info.languageType,
         languageCount: info.languageCount,
         isMulti:     info.isMulti,
         isRepack:    !!dl.isRepack || /\bre[\s._-]?pack\b/i.test(String(dl.releaseType || '') + ' ' + (dl.filename || '')),
         releaseType: dl.releaseType || '',
-        isIMAX:      !!dl.isIMAX,
+        isIMAX:      !!dl.isIMAX || /\bIMAX\b/i.test(String(dl.filename || '')),
         aspectRatio: dl.aspectRatio || '',
         sourceDate:  dl.sourceDate || dl.date || '',
         rank:        HOST_RANK[hostLabel] ?? 99,
@@ -599,7 +619,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   if (rows.length === 0) return '';
 
   // ─ Sort: episode → resolution → numeric size desc → language → host ───────
-  const Q_ORDER = {'4K':0,'1080p':1,'720p':2,'480p':3,'360p':4,'HD':5};
+  const Q_ORDER = {'8K':0,'4K':1,'2160p':1,'1440p':2,'1080p':3,'720p':4,'576p':5,'540p':6,'480p':7,'360p':8,'240p':9,'HD':10};
 
   // Language priority is deliberately a tie-breaker, not a primary grouping.
   // This lets larger Telugu/Hindi files rank above smaller MULTI files.
@@ -673,7 +693,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   });
 
   // ─ Filter pills (quality order: 4K > 1080p > 720p > 480p > 360p > HD) ──────
-  const Q_PILL_ORDER = ['4K','1080p','720p','480p','360p','HD'];
+  const Q_PILL_ORDER = ['8K','4K','2160p','1440p','1080p','720p','576p','540p','480p','360p','240p','HD'];
   const quals = [...new Set(rows.map(r => r.quality))]
     .sort((a, b) => (Q_PILL_ORDER.indexOf(a) < 0 ? 99 : Q_PILL_ORDER.indexOf(a)) - (Q_PILL_ORDER.indexOf(b) < 0 ? 99 : Q_PILL_ORDER.indexOf(b)));
   const pillsHtml = quals.length > 1
@@ -697,8 +717,18 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     'SDR':   {bg:'rgba(107,114,128,0.15)', border:'rgba(107,114,128,0.4)', text:'#9ca3af'},
   };
 
-  // ─ Build rows HTML ────────────────────────────────────────────────────────
-  const rowsHtml = rows.map(row => {
+  // ─ Build metadata-first file cards grouped by resolution. ─
+  const QUALITY_DESCRIPTIONS = {
+    '8K':'8K Ultra HD', '4K':'Ultra HD', '2160p':'Ultra HD',
+    '1440p':'QHD', '1080p':'Full HD', '720p':'HD',
+    '576p':'SD', '540p':'SD', '480p':'SD', '360p':'SD', '240p':'SD', 'HD':'HD'
+  };
+  const qualityCounts = rows.reduce((counts, row) => {
+    const key = row.quality || 'HD';
+    counts[key] = (counts[key] || 0) + 1;
+    return counts;
+  }, {});
+  const rowsHtml = rows.map((row, index) => {
     const copyText = `${row.displayName}${row.size ? ` - [${row.size}]` : ''}\n${row.url}\n\n~janiXloop`;
     const escapedCopy = escapeDownloadAttribute(copyText);
     const escapedUrl = escapeDownloadAttribute(row.url);
@@ -706,13 +736,48 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     const safeQuality = escapeDownloadAttribute(row.quality);
     const safeHost = escapeDownloadAttribute(row.host);
     const safeSize = escapeDownloadAttribute(row.size);
-    const safeHdr = escapeDownloadAttribute(row.hdr);
+    const safeHdr = escapeDownloadAttribute(String(row.hdr || '').replace(/^DV$/i, 'Dolby Vision'));
     const safeTechTags = escapeDownloadAttribute(row.techTags);
+    const safeSource = escapeDownloadAttribute(String(row.source || '').replace(/^BluRay$/i, 'Blu-ray'));
+    const safeCodec = escapeDownloadAttribute(row.codec || '');
+    const safeBitDepth = escapeDownloadAttribute(row.bitDepth || '');
+    const safePlatform = escapeDownloadAttribute(row.platform || '');
+    const safeAspectRatio = escapeDownloadAttribute(row.aspectRatio || '');
+    const safeAudio = escapeDownloadAttribute(formatAudioCardLabel(row.audioTag));
+    const languageNames = Array.isArray(row.languages) ? row.languages : [];
+    const languageSummary = languageNames.length
+      ? languageNames.slice(0, 3).join(', ') + (languageNames.length > 3 ? ' +' + (languageNames.length - 3) : '')
+      : (row.lang || '');
+    const safeLanguages = escapeDownloadAttribute(languageSummary);
+    const startsQualityGroup = index === 0 || rows[index - 1].quality !== row.quality;
+    const endsQualityGroup = index === rows.length - 1 || rows[index + 1].quality !== row.quality;
+    const description = QUALITY_DESCRIPTIONS[row.quality] || 'Video';
+    const groupStart = startsQualityGroup
+      ? `<section class="dl-quality-group" data-quality-group="${safeQuality}">
+          <div class="dl-quality-heading">
+            <span class="dl-quality-chip">${safeQuality}</span>
+            <span class="dl-quality-description">${escapeDownloadAttribute(description)}</span>
+            <span class="dl-meta-separator" aria-hidden="true">·</span>
+            <span class="dl-quality-count">${qualityCounts[row.quality]} ${qualityCounts[row.quality] === 1 ? 'file' : 'files'}</span>
+          </div>
+          <div class="dl-rows-list">`
+      : '';
+    const groupEnd = endsQualityGroup ? '</div></section>' : '';
 
     const hdrC   = row.hdr && HDR_COLORS[row.hdr] ? HDR_COLORS[row.hdr] : null;
-    const hdrBadge = hdrC
-      ? `<span class="dl-row-hdr" style="background:${hdrC.bg};border:1px solid ${hdrC.border};color:${hdrC.text}">${safeHdr}</span>`
+    const hdrBadge = row.hdr
+      ? `<span class="dl-row-hdr"${hdrC ? ` style="background:${hdrC.bg};border:1px solid ${hdrC.border};color:${hdrC.text}"` : ''}>${safeHdr}</span>`
       : '';
+    const sourceIcon = /WEB/i.test(row.source || '')
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 18.5h11.4a4.4 4.4 0 0 0 .5-8.8 6.2 6.2 0 0 0-11.8-1.1 4.9 4.9 0 0 0-.1 9.9Z"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="12" r="3.1"/><path d="M12 2.8v6.1M21.2 12h-6.1M12 21.2v-6.1M2.8 12h6.1"/></svg>';
+    const sourceBadge = safeSource
+      ? `<span class="dl-source-mark"><span class="dl-source-icon">${sourceIcon}</span>${safeSource}</span>`
+      : '';
+    const audioBadge = safeAudio
+      ? `<span class="dl-row-audio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>${safeAudio}</span>`
+      : '';
+    const imaxBadge = row.isIMAX ? '<span class="dl-row-feature">IMAX</span>' : '';
 
     const seBadge = (row.season || row.episode)
       ? `<span class="dl-row-se">${escapeDownloadAttribute(row.season ? 'S' + String(row.season).padStart(2,'0') : '')}${escapeDownloadAttribute(row.episode ? 'E' + String(row.episode).padStart(2,'0') : '')}</span>`
@@ -723,36 +788,40 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
       ? `<span class="dl-row-lang">${escapeDownloadAttribute(langText)}</span>`
       : '';
     const repackBadge = row.isRepack
-      ? '<span class="dl-row-lang" title="Repack release">REPACK</span>'
+      ? '<span class="dl-row-feature" title="Repack release">REPACK</span>'
       : '';
+    const secondaryParts = [
+      row.size ? `<strong class="dl-meta-size">${safeSize}</strong>` : '',
+      safeCodec ? `<span class="dl-meta-item">${safeCodec}</span>` : '',
+      safeBitDepth ? `<span class="dl-meta-item">${safeBitDepth}-bit</span>` : '',
+      safeAspectRatio ? `<span class="dl-meta-item">AR ${safeAspectRatio}</span>` : '',
+      safeLanguages ? `<span class="dl-meta-language">${safeLanguages}</span>` : '',
+      safePlatform ? `<span class="dl-meta-platform">${safePlatform}</span>` : '',
+      safeHost ? `<span class="dl-meta-host">${safeHost}</span>` : ''
+    ].filter(Boolean).join('<span class="dl-meta-separator" aria-hidden="true">·</span>');
 
     return `
+      ${groupStart}
       <div class="dl-row" data-quality="${safeQuality}">
         <div class="dl-row-info">
-          <div class="dl-row-headline">
-            ${seBadge}
-            <span class="dl-row-host">${safeHost}</span>
-            <span class="dl-dot">·</span>
-            <span class="dl-row-quality">${safeQuality}</span>
-            ${row.size ? `<span class="dl-dot">·</span><span class="dl-row-size">${safeSize}</span>` : ''}
-            ${hdrBadge}
-            ${repackBadge}
-            ${langBadge}
+          <div class="dl-row-primary">
+            ${seBadge}${sourceBadge}${hdrBadge}${audioBadge}${imaxBadge}${repackBadge}
           </div>
-          ${row.techTags ? `<div class="dl-row-tags">${safeTechTags}</div>` : ''}
+          ${secondaryParts ? `<div class="dl-row-secondary">${secondaryParts}</div>` : ''}
         </div>
         <div class="dl-row-actions">
           <button class="dl-copy-btn" title="Copy link" data-copy-text="${escapedCopy}" onclick="copyLink(this,this.dataset.copyText)">
-            <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-            <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" style="display:none"><polyline points="20 6 9 17 4 12"/></svg>
+            <svg class="icon-copy" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+            <svg class="icon-check" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
           </button>
           <a href="${escapedUrl}" target="_blank" rel="noopener noreferrer" class="dl-download-btn"${resolverAttrs} aria-label="Download ${escapeDownloadAttribute(row.displayName || row.quality || 'file')}">
-            <svg class="dl-download-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            <svg class="dl-download-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>
             <span class="dl-download-label">Download</span>
             <span class="dl-button-spinner" aria-hidden="true"></span>
           </a>
         </div>
-      </div>`;
+      </div>
+      ${groupEnd}`;
   }).join('');
 
   const isSeriesDownloadList = ['series', 'anime', 'tv'].includes(String(mediaType || '').toLowerCase());
@@ -762,7 +831,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   return `
     <div class="dl-list-wrap">
       <div class="dl-list-toolbar">
-        <span class="dl-found-count">Found <strong>${rows.length}</strong> link${rows.length !== 1 ? 's' : ''}</span>
+        <span class="dl-found-count"><span class="dl-found-label">AVAILABLE DOWNLOADS</span><strong>${rows.length}</strong><span>${rows.length !== 1 ? 'links' : 'link'}</span></span>
         <div class="dl-list-toolbar-actions">
           ${copyAllButtonHtml}
           ${pillsHtml}
@@ -789,7 +858,11 @@ window.dlFilter = (btn, quality) => {
   // Filter only within the modal body
   const scope = btn.closest('.dl-modal-body') || document;
   scope.querySelectorAll('.dl-row').forEach(row => {
-    row.style.display = (quality === 'all' || row.dataset.quality === quality) ? 'flex' : 'none';
+    row.style.display = (quality === 'all' || row.dataset.quality === quality) ? '' : 'none';
+  });
+  scope.querySelectorAll('.dl-quality-group').forEach(group => {
+    const hasVisibleRows = [...group.querySelectorAll('.dl-row')].some(row => row.style.display !== 'none');
+    group.hidden = !hasVisibleRows;
   });
 };
 

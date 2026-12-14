@@ -14,7 +14,7 @@ assert.ok(helperStart >= 0 && helperEnd > helperStart, 'download metadata helper
 
 const helpers = vm.runInNewContext(
   watchSource.slice(helperStart, helperEnd) +
-  '\n({ formatDownloadLanguageLabel, normalizeAudioDisplayLabel, detectAudioChannelsForDisplay, buildAudioDisplayTag, buildTechnicalMetadataTags });'
+  '\n({ formatDownloadLanguageLabel, normalizeAudioDisplayLabel, detectAudioChannelsForDisplay, buildAudioDisplayTag, formatAudioCardLabel, buildTechnicalMetadataTags });'
 );
 
 test('EAC3 and Dolby Digital Plus display as DDP; AC3 and Dolby Digital display as DD', () => {
@@ -126,4 +126,22 @@ test('Telegram posted date is not rendered as a download badge; source date rema
 test('language and file size remain part of the common download headline', () => {
   assert.ok(watchSource.includes('langBadge'));
   assert.ok(watchSource.includes('row.size ?'));
+});
+
+
+test('download cards use readable audio labels without dropping channel metadata', () => {
+  assert.equal(helpers.formatAudioCardLabel('DDP + 5.1'), 'Dolby Digital Plus 5.1');
+  assert.equal(helpers.formatAudioCardLabel('DDP Atmos + 7.1'), 'Dolby Atmos 7.1');
+  assert.equal(helpers.formatAudioCardLabel('TrueHD Atmos + 7.1'), 'Dolby Atmos 7.1');
+  assert.equal(helpers.formatAudioCardLabel('DTS-HD MA + 5.1'), 'DTS-HD Master Audio 5.1');
+  assert.equal(helpers.formatAudioCardLabel('AAC + 2.0'), 'AAC 2.0');
+});
+
+test('download renderer keeps source, HDR, codec, language and grouped quality hooks', () => {
+  assert.ok(watchSource.includes('dl-quality-group'));
+  assert.ok(watchSource.includes('dl-row-primary'));
+  assert.ok(watchSource.includes('dl-row-secondary'));
+  assert.ok(watchSource.includes('languages:   info.languages'));
+  assert.ok(watchSource.includes('codec:       info.codec'));
+  assert.ok(watchSource.includes('audioTag:    buildAudioDisplayTag(dl, info.audio)'));
 });

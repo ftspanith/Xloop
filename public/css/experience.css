@@ -908,3 +908,304 @@ body :is(h1,h2,h3,h4,.page-title,.section-title,.nav-logo){font-family:Inter,-ap
 }
 .xloop-home .provider-sony b{font-size:10px;letter-spacing:.1em}
 .xloop-home .provider-sony small{font-size:13px;line-height:1.05}
+
+
+/* ─────────────────────────────────────────────────────────────────────
+   WATCH PAGE — Apple-depth metadata download cards
+   Keep the interface calm; the depth comes from layered surfaces,
+   fine highlights and soft ambient light, not heavy glow or motion.
+   ───────────────────────────────────────────────────────────────────── */
+#downloadSection.wp-inline-downloads{
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  max-width:1160px;
+  margin:0 auto 30px;
+  padding:clamp(16px,2.3vw,26px);
+  box-sizing:border-box;
+  border:1px solid rgba(255,255,255,.075);
+  border-radius:24px;
+  background:
+    radial-gradient(ellipse 72% 52% at 0% 0%,rgba(255,255,255,.075),transparent 72%),
+    radial-gradient(ellipse 55% 60% at 100% 100%,rgba(113,157,255,.065),transparent 72%),
+    linear-gradient(145deg,rgba(30,31,35,.96),rgba(15,16,19,.96) 56%,rgba(20,22,26,.97));
+  box-shadow:0 28px 70px rgba(0,0,0,.34),0 8px 24px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.11);
+  -webkit-backdrop-filter:blur(24px) saturate(135%);
+  backdrop-filter:blur(24px) saturate(135%);
+}
+#downloadSection.wp-inline-downloads::before,
+#downloadSection.wp-inline-downloads::after{
+  content:"";
+  position:absolute;
+  z-index:-1;
+  pointer-events:none;
+  border-radius:50%;
+  filter:blur(40px);
+}
+#downloadSection.wp-inline-downloads::before{
+  width:260px;height:180px;top:-115px;left:-90px;
+  background:rgba(255,255,255,.065);
+}
+#downloadSection.wp-inline-downloads::after{
+  width:300px;height:210px;right:-170px;bottom:-150px;
+  background:rgba(106,143,222,.075);
+}
+#downloadSection.wp-inline-downloads .wp-download-heading,
+#downloadSection.wp-inline-downloads .dl-list-wrap{position:relative;z-index:1}
+#downloadSection.wp-inline-downloads .wp-download-heading{margin:0 0 18px}
+#downloadSection.wp-inline-downloads .wp-section-kicker{
+  margin:0 0 7px;color:rgba(212,220,232,.55);
+  font-size:.64rem;font-weight:750;letter-spacing:.2em;
+}
+#downloadSection.wp-inline-downloads .wp-dl-title{
+  display:flex;align-items:center;gap:11px;margin:0;
+  color:rgba(255,255,255,.95);font-size:clamp(1.08rem,2vw,1.28rem);
+  font-weight:780;letter-spacing:-.035em;text-transform:uppercase;
+}
+#downloadSection.wp-inline-downloads .wp-dl-title::before{
+  width:4px;height:23px;border-radius:99px;
+  background:linear-gradient(180deg,#fff,rgba(255,255,255,.42));
+  box-shadow:0 0 16px rgba(255,255,255,.16);
+}
+#downloadSection.wp-inline-downloads .dl-list-wrap{
+  overflow:hidden;border:1px solid rgba(255,255,255,.075);border-radius:20px;
+  background:linear-gradient(150deg,rgba(255,255,255,.035),transparent 34%),rgba(7,8,10,.58);
+  box-shadow:0 16px 36px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.055);
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+}
+#downloadSection.wp-inline-downloads .dl-list-toolbar{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  min-height:66px;padding:13px 18px;border-bottom:1px solid rgba(255,255,255,.065);
+  background:rgba(255,255,255,.018);
+}
+#downloadSection.wp-inline-downloads .dl-found-count{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;
+  color:rgba(255,255,255,.5);font-size:.76rem;letter-spacing:.01em;
+}
+#downloadSection.wp-inline-downloads .dl-found-label{
+  width:100%;color:rgba(255,255,255,.42);font-size:.58rem;
+  font-weight:800;letter-spacing:.17em;
+}
+#downloadSection.wp-inline-downloads .dl-found-count strong{
+  color:rgba(255,255,255,.96);font-size:1.16rem;font-weight:800;
+}
+#downloadSection.wp-inline-downloads .dl-list-toolbar-actions{
+  display:flex;align-items:center;justify-content:flex-end;gap:12px;min-width:0;
+}
+#downloadSection.wp-inline-downloads .dl-copy-all-btn{
+  min-height:40px;padding:0 15px;border:1px solid rgba(255,255,255,.14);
+  border-radius:13px;background:linear-gradient(145deg,rgba(255,255,255,.11),rgba(255,255,255,.045));
+  color:rgba(255,255,255,.92);font-size:.78rem;font-weight:750;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 5px 14px rgba(0,0,0,.16);
+  transition:background .2s,border-color .2s,transform .2s;
+}
+#downloadSection.wp-inline-downloads .dl-copy-all-btn:hover{
+  border-color:rgba(255,255,255,.24);background:rgba(255,255,255,.14);transform:translateY(-1px);
+}
+#downloadSection.wp-inline-downloads .dl-filter-pills{
+  display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;
+}
+#downloadSection.wp-inline-downloads .dl-pill{
+  min-height:38px;padding:0 15px;border:1px solid transparent;border-radius:999px;
+  background:rgba(255,255,255,.055);color:rgba(255,255,255,.54);
+  font-size:.75rem;font-weight:700;letter-spacing:0;white-space:nowrap;
+  transition:background .2s,color .2s,border-color .2s,transform .2s;
+}
+#downloadSection.wp-inline-downloads .dl-pill:hover{
+  border-color:rgba(255,255,255,.1);background:rgba(255,255,255,.1);color:#fff;
+}
+#downloadSection.wp-inline-downloads .dl-pill.active{
+  border-color:rgba(255,255,255,.96);background:#f5f5f6;color:#111216;
+  box-shadow:0 4px 13px rgba(255,255,255,.1);
+}
+#downloadSection.wp-inline-downloads .dl-quality-group{padding:18px 18px 2px}
+#downloadSection.wp-inline-downloads .dl-quality-group[hidden]{display:none!important}
+#downloadSection.wp-inline-downloads .dl-quality-heading{
+  display:flex;align-items:center;gap:10px;margin:0 0 13px;color:rgba(255,255,255,.56);
+}
+#downloadSection.wp-inline-downloads .dl-quality-chip{
+  display:inline-flex;align-items:center;justify-content:center;min-width:48px;min-height:34px;
+  padding:0 11px;border-radius:10px;background:#f1f2f3;color:#111216;
+  font-size:.86rem;font-weight:850;letter-spacing:-.025em;box-shadow:0 4px 11px rgba(0,0,0,.16);
+}
+#downloadSection.wp-inline-downloads .dl-quality-description{
+  color:rgba(255,255,255,.58);font-size:.9rem;font-weight:550;
+}
+#downloadSection.wp-inline-downloads .dl-quality-count{
+  color:rgba(255,255,255,.36);font-size:.82rem;
+}
+#downloadSection.wp-inline-downloads .dl-meta-separator{
+  color:rgba(255,255,255,.24);font-size:.85rem;
+}
+#downloadSection.wp-inline-downloads .dl-rows-list{
+  display:flex;flex-direction:column;gap:11px;
+}
+#downloadSection.wp-inline-downloads .dl-row{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;
+  min-width:0;margin:0;padding:17px 16px;
+  border:1px solid rgba(255,255,255,.075);border-radius:19px;
+  background:linear-gradient(145deg,rgba(255,255,255,.035),transparent 56%),rgba(25,26,29,.76);
+  box-shadow:0 12px 26px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.055);
+  -webkit-backdrop-filter:blur(16px) saturate(120%);backdrop-filter:blur(16px) saturate(120%);
+  transition:background .2s,border-color .2s,transform .2s,box-shadow .2s;
+}
+#downloadSection.wp-inline-downloads .dl-row:last-child{border-bottom:1px solid rgba(255,255,255,.075)}
+#downloadSection.wp-inline-downloads .dl-row:hover{
+  border-color:rgba(255,255,255,.12);
+  background:linear-gradient(145deg,rgba(255,255,255,.055),transparent 58%),rgba(29,30,34,.84);
+  box-shadow:0 16px 30px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.07);
+  transform:translateY(-1px);
+}
+#downloadSection.wp-inline-downloads .dl-row-info{
+  display:flex;flex-direction:column;justify-content:center;gap:9px;min-width:0;
+}
+#downloadSection.wp-inline-downloads .dl-row-primary{
+  display:flex;align-items:center;flex-wrap:wrap;gap:7px 13px;min-width:0;
+  color:rgba(255,255,255,.9);
+}
+#downloadSection.wp-inline-downloads .dl-source-mark{
+  display:inline-flex;align-items:center;gap:7px;color:rgba(255,255,255,.94);
+  font-size:.94rem;font-weight:620;letter-spacing:-.025em;white-space:nowrap;
+}
+#downloadSection.wp-inline-downloads .dl-source-icon{
+  display:inline-flex;width:23px;height:23px;align-items:center;justify-content:center;
+  color:rgba(255,255,255,.88);
+}
+#downloadSection.wp-inline-downloads .dl-source-icon svg{
+  width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+#downloadSection.wp-inline-downloads .dl-row-hdr{
+  display:inline-flex;align-items:center;min-height:25px;padding:2px 8px;border-radius:8px;
+  font-size:.7rem;font-weight:750;line-height:1.2;letter-spacing:.015em;
+  text-transform:none;white-space:normal;
+}
+#downloadSection.wp-inline-downloads .dl-row-audio{
+  display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,.83);
+  font-size:.91rem;font-weight:520;letter-spacing:-.025em;line-height:1.35;
+}
+#downloadSection.wp-inline-downloads .dl-row-audio svg{
+  width:19px;height:19px;flex:0 0 19px;fill:none;stroke:currentColor;
+  stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.88;
+}
+#downloadSection.wp-inline-downloads .dl-row-feature,
+#downloadSection.wp-inline-downloads .dl-row-se{
+  display:inline-flex;align-items:center;min-height:23px;padding:2px 8px;
+  border:1px solid rgba(255,255,255,.1);border-radius:7px;background:rgba(255,255,255,.06);
+  color:rgba(255,255,255,.72);font-size:.64rem;font-weight:800;letter-spacing:.07em;
+}
+#downloadSection.wp-inline-downloads .dl-row-secondary{
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px 9px;min-width:0;
+  color:rgba(255,255,255,.46);font-size:.86rem;line-height:1.45;
+}
+#downloadSection.wp-inline-downloads .dl-meta-size{
+  color:rgba(255,255,255,.88);font-size:.91rem;font-weight:750;letter-spacing:-.015em;
+}
+#downloadSection.wp-inline-downloads .dl-meta-item,
+#downloadSection.wp-inline-downloads .dl-meta-language,
+#downloadSection.wp-inline-downloads .dl-meta-platform,
+#downloadSection.wp-inline-downloads .dl-meta-host{color:rgba(255,255,255,.46)}
+#downloadSection.wp-inline-downloads .dl-meta-host{
+  padding-left:7px;border-left:1px solid rgba(255,255,255,.13);font-size:.73rem;
+}
+#downloadSection.wp-inline-downloads .dl-row-actions{
+  display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-shrink:0;
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-copy-btn{
+  width:42px;height:48px;padding:0;border:0;border-radius:12px;
+  background:transparent;color:rgba(255,255,255,.48);box-shadow:none;
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-copy-btn:hover{
+  border:0;background:rgba(255,255,255,.065);color:#fff;transform:none;
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-copy-btn.copied{
+  border:0;background:rgba(255,255,255,.075);color:rgba(255,255,255,.96);
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-copy-btn svg{width:21px;height:21px}
+#downloadSection.wp-inline-downloads .dl-row .dl-download-btn{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  width:54px;height:54px;padding:0;border:1px solid rgba(255,255,255,.045);
+  border-radius:50%;background:rgba(255,255,255,.105);color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 7px 16px rgba(0,0,0,.2);
+  transition:background .2s,border-color .2s,transform .2s,box-shadow .2s;
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-download-btn:hover{
+  border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.17);color:#fff;
+  transform:translateY(-1px);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 22px rgba(0,0,0,.26);
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-download-btn:active{transform:scale(.96)}
+#downloadSection.wp-inline-downloads .dl-row .dl-download-icon{
+  width:23px;height:23px;flex:0 0 23px;color:#fff;
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-download-label{
+  position:absolute!important;width:1px!important;height:1px!important;padding:0!important;
+  margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;
+  white-space:nowrap!important;border:0!important;
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-button-spinner{
+  position:absolute;inset:0;margin:auto;width:18px;height:18px;
+}
+#downloadSection.wp-inline-downloads .dl-row .dl-download-btn.dl-resolving{
+  background:rgba(255,255,255,.17);color:#fff;
+}
+@media(max-width:640px){
+  #downloadSection.wp-inline-downloads{
+    margin:0 0 20px;padding:14px 12px;border-radius:21px;
+  }
+  #downloadSection.wp-inline-downloads .wp-download-heading{margin-bottom:14px}
+  #downloadSection.wp-inline-downloads .wp-dl-title{font-size:1.05rem}
+  #downloadSection.wp-inline-downloads .dl-list-toolbar{
+    align-items:stretch;flex-direction:column;gap:11px;padding:13px 13px 14px;
+  }
+  #downloadSection.wp-inline-downloads .dl-list-toolbar-actions{
+    width:100%;justify-content:space-between;gap:8px;
+  }
+  #downloadSection.wp-inline-downloads .dl-copy-all-btn{
+    flex:0 0 auto;min-height:38px;padding:0 12px;font-size:.73rem;
+  }
+  #downloadSection.wp-inline-downloads .dl-filter-pills{
+    flex:1 1 auto;justify-content:flex-end;overflow-x:auto;scrollbar-width:none;
+  }
+  #downloadSection.wp-inline-downloads .dl-filter-pills::-webkit-scrollbar{display:none}
+  #downloadSection.wp-inline-downloads .dl-pill{
+    flex:0 0 auto;min-height:36px;padding:0 12px;font-size:.72rem;
+  }
+  #downloadSection.wp-inline-downloads .dl-quality-group{padding:15px 11px 1px}
+  #downloadSection.wp-inline-downloads .dl-quality-heading{gap:8px;margin-bottom:11px}
+  #downloadSection.wp-inline-downloads .dl-quality-chip{min-width:44px;min-height:32px;font-size:.82rem}
+  #downloadSection.wp-inline-downloads .dl-quality-description{font-size:.82rem}
+  #downloadSection.wp-inline-downloads .dl-quality-count{font-size:.75rem}
+  #downloadSection.wp-inline-downloads .dl-rows-list{gap:9px}
+  #downloadSection.wp-inline-downloads .dl-row{
+    grid-template-columns:minmax(0,1fr) 83px;gap:6px;padding:14px 11px;border-radius:17px;
+  }
+  #downloadSection.wp-inline-downloads .dl-row-info{gap:7px}
+  #downloadSection.wp-inline-downloads .dl-row-primary{gap:6px 9px}
+  #downloadSection.wp-inline-downloads .dl-source-mark{font-size:.84rem;gap:5px;white-space:normal}
+  #downloadSection.wp-inline-downloads .dl-source-icon{width:19px;height:19px}
+  #downloadSection.wp-inline-downloads .dl-source-icon svg{width:18px;height:18px}
+  #downloadSection.wp-inline-downloads .dl-row-hdr{min-height:23px;padding:2px 6px;font-size:.64rem}
+  #downloadSection.wp-inline-downloads .dl-row-audio{gap:5px;font-size:.8rem}
+  #downloadSection.wp-inline-downloads .dl-row-audio svg{width:16px;height:16px;flex-basis:16px}
+  #downloadSection.wp-inline-downloads .dl-row-feature,
+  #downloadSection.wp-inline-downloads .dl-row-se{min-height:21px;padding:1px 6px;font-size:.59rem}
+  #downloadSection.wp-inline-downloads .dl-row-secondary{gap:4px 7px;font-size:.75rem;line-height:1.4}
+  #downloadSection.wp-inline-downloads .dl-meta-size{font-size:.81rem}
+  #downloadSection.wp-inline-downloads .dl-meta-host{font-size:.67rem}
+  #downloadSection.wp-inline-downloads .dl-row-actions{gap:2px}
+  #downloadSection.wp-inline-downloads .dl-row .dl-copy-btn{width:34px;height:44px}
+  #downloadSection.wp-inline-downloads .dl-row .dl-download-btn{width:47px;height:47px}
+  #downloadSection.wp-inline-downloads .dl-row .dl-download-icon{width:21px;height:21px}
+}
+@media(max-width:380px){
+  #downloadSection.wp-inline-downloads{padding-inline:10px}
+  #downloadSection.wp-inline-downloads .dl-row{grid-template-columns:minmax(0,1fr) 76px;padding:12px 9px}
+  #downloadSection.wp-inline-downloads .dl-row .dl-copy-btn{width:29px}
+  #downloadSection.wp-inline-downloads .dl-row .dl-download-btn{width:45px;height:45px}
+}
+@media(prefers-reduced-motion:reduce){
+  #downloadSection.wp-inline-downloads .dl-row,
+  #downloadSection.wp-inline-downloads .dl-row .dl-copy-btn,
+  #downloadSection.wp-inline-downloads .dl-row .dl-download-btn,
+  #downloadSection.wp-inline-downloads .dl-pill{transition:none!important}
+}
