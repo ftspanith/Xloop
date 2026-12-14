@@ -3,9 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>TV Shows - XLOOP</title>
+  <title>TV Shows — XLOOP</title>
+  <meta name="theme-color" content="#08090c"/>
+  <meta property="og:title" content="TV Shows — XLOOP"/>
+  <meta property="og:description" content="Explore TV series on XLOOP by genre, year, quality and language."/>
   <meta name="description" content="Browse all TV series and anime on XLOOP. Filter by genre, year, and quality.">
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-experience-1">
   <style>
     /* ── Type tab pills ──────────────────────────────────────────────────── */
     .type-tabs {
@@ -142,6 +146,10 @@
       <option value="Sci-Fi">Sci-Fi</option>
       <option value="Thriller">Thriller</option>
     </select>
+      <input class="browse-search" id="catalogSearch" type="search" placeholder="Search TV series..." aria-label="Search TV series">
+      <select class="filter-select" id="sortFilter" data-label="Sort by">
+        <option value="createdAt">Recently added</option><option value="views">Most viewed</option><option value="rating">Top rated</option><option value="title">Title A–Z</option>
+      </select>
     <select class="filter-select" id="yearFilter">
       <option value="">All Years</option>
     </select>
@@ -246,6 +254,8 @@
       const year    = document.getElementById('yearFilter').value;
       const quality = document.getElementById('qualityFilter').value;
       const lang    = document.getElementById('langFilter').value;
+      const search = document.getElementById('catalogSearch').value.trim();
+      const sort   = document.getElementById('sortFilter').value;
 
       const container = document.getElementById('moviesGrid');
       container.classList.add('loading');
@@ -253,11 +263,12 @@
 
       try {
         // Always fetch series only — anime is on /anime.html
-        let url = `/api/movies?type=series&page=${page}&limit=20`;
+        let url = `/api/movies?type=series&page=${page}&limit=20&sort=${encodeURIComponent(sort)}`;
         if (genre)   url += `&genre=${genre}`;
         if (year)    url += `&year=${year}`;
         if (quality) url += `&quality=${quality}`;
         if (lang)    url += `&language=${encodeURIComponent(lang)}`;
+        if (search)  url += `&search=${encodeURIComponent(search)}`;
         const res  = await fetch(url, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
@@ -309,7 +320,7 @@
     // ── No tab switching needed — this page is always series ─────────────────
 
     // ── Filters ───────────────────────────────────────────────────────────────
-    ['genreFilter', 'yearFilter', 'qualityFilter', 'langFilter'].forEach(id => {
+    ['genreFilter', 'yearFilter', 'qualityFilter', 'langFilter', 'sortFilter'].forEach(id => {
       document.getElementById(id).addEventListener('change', () => loadShows(1));
     });
 
@@ -321,6 +332,16 @@
       opt.value = y; opt.textContent = y;
       yearFilter.appendChild(opt);
     }
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('lang')) document.getElementById('langFilter').value = params.get('lang');
+    if (params.get('genre')) document.getElementById('genreFilter').value = params.get('genre');
+    if (params.get('year')) document.getElementById('yearFilter').value = params.get('year');
+    if (params.get('quality')) document.getElementById('qualityFilter').value = params.get('quality');
+    if (params.get('q')) document.getElementById('catalogSearch').value = params.get('q');
+    if (params.get('sort')) document.getElementById('sortFilter').value = params.get('sort');
+    let searchTimer;
+    document.getElementById('catalogSearch').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadShows(1), 260); });
 
     // ── Build premium custom selects (shared from app.js) ──────────────────
     // Reset button for shows page (unique feature — clears all filters)

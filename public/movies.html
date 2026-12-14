@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Movies - XLOOP</title>
-  <link rel="stylesheet" href="/css/style.css">
+  <title>Movies — XLOOP</title>
+  <meta name="description" content="Browse XLOOP movies by language, genre, year, quality and popularity."/>
+  <meta name="theme-color" content="#08090c"/>
+  <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-experience-1">
 
 </head>
 <body>
@@ -79,6 +82,13 @@
       <option value="Spanish">Spanish</option>
       <option value="Turkish">Turkish</option>
     </select>
+    <input class="browse-search" id="catalogSearch" type="search" placeholder="Search movie titles..." aria-label="Search movies">
+    <select class="filter-select" id="sortFilter" data-label="Sort by">
+      <option value="createdAt">Recently added</option>
+      <option value="views">Most viewed</option>
+      <option value="rating">Top rated</option>
+      <option value="title">Title A–Z</option>
+    </select>
   </div>
 
   <section class="section" style="padding-top: 0;">
@@ -135,12 +145,15 @@ let currentPage = 1;
       const year    = document.getElementById('yearFilter').value;
       const quality = document.getElementById('qualityFilter').value;
       const lang    = document.getElementById('langFilter').value;
+      const search  = document.getElementById('catalogSearch').value.trim();
+      const sort    = document.getElementById('sortFilter').value;
 
-      let url = `/api/movies?type=movie&page=${page}&limit=20`;
+      let url = `/api/movies?type=movie&page=${page}&limit=20&sort=${encodeURIComponent(sort)}`;
       if (genre)   url += `&genre=${genre}`;
       if (year)    url += `&year=${year}`;
       if (quality) url += `&quality=${quality}`;
       if (lang)    url += `&language=${encodeURIComponent(lang)}`;
+      if (search)  url += `&search=${encodeURIComponent(search)}`;
       
       const container = document.getElementById('moviesGrid');
       
@@ -200,7 +213,7 @@ let currentPage = 1;
     loadMovies(1);
 
     // Handle filters
-    ['genreFilter', 'yearFilter', 'qualityFilter', 'langFilter'].forEach(id => {
+    ['genreFilter', 'yearFilter', 'qualityFilter', 'langFilter', 'sortFilter'].forEach(id => {
       document.getElementById(id)?.addEventListener('change', () => loadMovies(1));
     });
 
@@ -215,7 +228,20 @@ let currentPage = 1;
 
     // ── Upgrade all <select class="filter-select"> to custom pill dropdowns ──
     // Uses shared initCustomSelects() from /js/app.js
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('lang')) yearFilter.closest('.filters')?.querySelector('#langFilter') && (document.getElementById('langFilter').value = params.get('lang'));
+    if (params.get('genre')) document.getElementById('genreFilter').value = params.get('genre');
+    if (params.get('year')) document.getElementById('yearFilter').value = params.get('year');
+    if (params.get('quality')) document.getElementById('qualityFilter').value = params.get('quality');
+    if (params.get('q')) document.getElementById('catalogSearch').value = params.get('q');
+    if (params.get('sort')) document.getElementById('sortFilter').value = params.get('sort');
+    let searchTimer;
+    document.getElementById('catalogSearch').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadMovies(1), 260);
+    });
     initCustomSelects();
+    loadMovies(1);
   </script>
 
 <!-- Vercel Web Analytics -->

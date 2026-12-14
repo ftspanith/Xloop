@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Anime - XLOOP</title>
-  <link rel="stylesheet" href="/css/style.css">
+  <title>Anime — XLOOP</title>
+  <meta name="description" content="Browse anime in the XLOOP library by genre, year, language and quality."/>
+  <meta name="theme-color" content="#08090c"/>
+  <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-experience-1">
 
 </head>
 <body>
@@ -71,6 +74,10 @@
       <option value="English">English</option>
       <option value="Hindi">Hindi</option>
     </select>
+    <input class="browse-search" id="catalogSearch" type="search" placeholder="Search anime..." aria-label="Search anime">
+    <select class="filter-select" id="sortFilter" data-label="Sort by">
+      <option value="createdAt">Recently added</option><option value="views">Most viewed</option><option value="rating">Top rated</option><option value="title">Title A–Z</option>
+    </select>
   </div>
 
   <section class="section" style="padding-top: 0;">
@@ -128,12 +135,15 @@
       const year    = document.getElementById('yearFilter').value;
       const quality = document.getElementById('qualityFilter').value;
       const lang    = document.getElementById('langFilter').value;
+      const search  = document.getElementById('catalogSearch').value.trim();
+      const sort    = document.getElementById('sortFilter').value;
 
-      let url = `/api/movies?type=anime&page=${page}&limit=20`;
+      let url = `/api/movies?type=anime&page=${page}&limit=20&sort=${encodeURIComponent(sort)}`;
       if (genre)   url += `&genre=${genre}`;
       if (year)    url += `&year=${year}`;
       if (quality) url += `&quality=${quality}`;
       if (lang)    url += `&language=${encodeURIComponent(lang)}`;
+      if (search)  url += `&search=${encodeURIComponent(search)}`;
       
       const container = document.getElementById('moviesGrid');
       
@@ -190,10 +200,10 @@
     }
 
     // Load on page load (script is at bottom of body, DOM is already ready)
-    loadMovies(1);
+    // Load after URL filters/options are ready.
 
     // Handle filters
-    ['genreFilter', 'yearFilter', 'qualityFilter', 'langFilter'].forEach(id => {
+    ['genreFilter', 'yearFilter', 'qualityFilter', 'langFilter', 'sortFilter'].forEach(id => {
       document.getElementById(id)?.addEventListener('change', () => loadMovies(1));
     });
 
@@ -205,7 +215,17 @@
       opt.value = y; opt.textContent = y;
       yearFilter.appendChild(opt);
     }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('lang')) document.getElementById('langFilter').value = params.get('lang');
+    if (params.get('genre')) document.getElementById('genreFilter').value = params.get('genre');
+    if (params.get('year')) document.getElementById('yearFilter').value = params.get('year');
+    if (params.get('quality')) document.getElementById('qualityFilter').value = params.get('quality');
+    if (params.get('q')) document.getElementById('catalogSearch').value = params.get('q');
+    if (params.get('sort')) document.getElementById('sortFilter').value = params.get('sort');
+    let searchTimer;
+    document.getElementById('catalogSearch').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadMovies(1), 260); });
     initCustomSelects();
+    loadMovies(1);
   </script>
 
 
