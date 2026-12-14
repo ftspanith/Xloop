@@ -39,3 +39,16 @@ Google Drive, Gofile and PixelDrain remain explicitly rejected as final destinat
 ## Boundaries
 
 Xloop does not run a stealth browser, solve CAPTCHAs, generate missing tokens or defeat an interactive Cloudflare challenge. It only reads page HTML that the provider normally returns and submits the provider page's own documented-in-page POST action when the current response contains the required values. If the page is blocked, requires interactive verification, omits the action token, or changes its markup, resolution stops and the original GDFlix page remains available.
+
+## Lightweight manual browser handoff
+
+For a page that requires an interactive browser check, run this optional local command:
+
+`npm run gdflix:manual-browser -- https://gdflix.example/file/ID`
+
+It reuses the repository's existing Puppeteer dependency and loads it only when the command is run. It opens an installed Chrome/Chromium window, pauses for the user to complete any normal verification, then inspects the accessible page using the existing Cloud/Fast/Instant/Index label parser. It does not solve challenges, modify browser fingerprints, rotate proxies, reuse saved browser profiles, or bypass access controls.
+
+To reuse an already-installed browser without downloading another browser build, set `PUPPETEER_EXECUTABLE_PATH` to its executable path. For an already-open local Chrome/Chromium with its debugging interface bound to loopback, set `PUPPETEER_BROWSER_URL=http://127.0.0.1:9222`; the helper opens a tab and disconnects without closing the user's browser. Never expose the debugging port to the LAN or the public internet. Keep Chromium sandboxing enabled where supported; `PUPPETEER_NO_SANDBOX=1` is an explicit local-only fallback for environments that cannot start sandboxed Chromium.
+
+This helper is intentionally local and interactive. It is not called by the Vercel/API resolver: a hosted server cannot display a browser window to the user, and its HTTP session does not inherit cookies from the user's Chrome. On a Termux installation without a graphical display and installed Chromium, this helper will not run; do not install a large browser stack just for this feature.
+
