@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id);
-const state={heroes:[],movies:[]};
+const state={heroes:[],movies:[],sort:'featured',previewCache:new Map(),previewPending:new Set()};
 const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
 async function api(url){
   const response=await fetch(url,{headers:{Accept:'application/json'}});
@@ -12,20 +12,32 @@ async function api(url){
 function notice(element,message){if(element)element.innerHTML='<div class="collections-empty">'+message+'</div>';}
 function renderHeroes(){
   const query=($('heroSearch').value||'').trim().toLowerCase();
-  const sort=$('heroSort').value;
   let items=state.heroes.filter(h=>h.name.toLowerCase().includes(query));
-  if(sort==='name')items=[...items].sort((a,b)=>a.name.localeCompare(b.name));
-  if(sort==='movies')items=[...items].sort((a,b)=>b.movieCount-a.movieCount||a.name.localeCompare(b.name));
-  $('heroResultCount').textContent=items.length+' '+(items.length===1?'hero':'heroes');
+  if(state.sort==='name')items=[...items].sort((a,b)=>a.name.localeCompare(b.name));
+  if(state.sort==='movies')items=[...items].sort((a,b)=>b.movieCount-a.movieCount||a.name.localeCompare(b.name));
+  $('heroResultCount').textContent=String(items.length).padStart(2,'0');
+  $('heroSearchClear').hidden=!query;
   if(!items.length)return notice($('heroCollectionGrid'),'No heroes match this search.');
   $('heroCollectionGrid').innerHTML=items.map((hero,index)=>{
-    const photo=hero.portrait
-      ?'<img src="'+hero.portrait+'" alt="'+hero.name+'" loading="'+(index<6?'eager':'lazy')+'" onerror="this.remove()">'
-      :'<div class="hero-card-placeholder">'+initials(hero.name)+'</div>';
-    const count=hero.movieCount+' '+(hero.movieCount===1?'movie':'movies')+' in XLOOP';
-    return '<a class="hero-collection-card" href="/collections.html?hero='+encodeURIComponent(hero.slug)+'" style="animation-delay:'+(Math.min(index,12)*35)+'ms">'+photo+
-      '<div class="hero-card-copy"><h3>'+hero.name+'</h3><span class="hero-card-film-count">'+count+'</span></div></a>';
+    const photo=hero.portrait?'<img src="'+hero.portrait+'" alt="'+hero.name+'" loading="'+(index<6?'eager':'lazy')+'" onerror="this.remove()">':'<div class="hero-card-placeholder">'+initials(hero.name)+'</div>';
+    const ordinal=String(index+1).padStart(2,'0'),count=hero.movieCount+' '+(hero.movieCount===1?'film':'films');
+    return '<a class="hero-collection-card" data-hero-slug="'+hero.slug+'" href="/collections.html?hero='+encodeURIComponent(hero.slug)+'" aria-label="Explore '+hero.name+' filmography">'+photo+
+      '<span class="hero-card-index">'+ordinal+'</span><span class="hero-card-library">'+count.toUpperCase()+'</span>'+
+      '<div class="hero-card-default"><span class="hero-card-kicker">TELUGU CINEMA</span><h3>'+hero.name+'</h3><div class="hero-card-meta"><span><b>'+hero.movieCount+'</b> films in XLOOP</span><span class="hero-card-arrow">↗</span></div></div>'+
+      '<div class="hero-card-preview"><span class="preview-label">A CLOSER LOOK</span><p class="preview-bio">Move over to discover '+hero.name+'.</p><div class="preview-cta"><span>VIEW FILMOGRAPHY</span><b>↗</b></div></div></a>';
   }).join('');
+}
+async function loadPreview(card){
+  const slug=card.dataset.heroSlug,text=card.querySelector('.preview-bio');
+  if(!slug||!text||card.dataset.previewLoaded==='1'||state.previewPending.has(slug))return;
+  if(state.previewCache.has(slug)){text.textContent=state.previewCache.get(slug);card.dataset.previewLoaded='1';return;}
+  state.previewPending.add(slug);card.classList.add('preview-loading');text.textContent='Gathering a little about this journey…';
+  try{
+    const data=await api('/api/collections/heroes/'+encodeURIComponent(slug)+'/summary');
+    const message=(data.biography||'').trim()||('Explore '+(data.movieCount||0)+' films already available in the XLOOP library.');
+    state.previewCache.set(slug,message);text.textContent=message;card.dataset.previewLoaded='1';
+  }catch(_error){text.textContent='Discover the films and milestones from '+(card.querySelector('h3')?.textContent||'this hero')+'.';}
+  finally{state.previewPending.delete(slug);card.classList.remove('preview-loading');}
 }
 function renderStats(data){
   $('collectionsStats').innerHTML='<div><strong>'+(data.totalHeroes||18)+'</strong><span>HEROES</span></div><i></i><div><strong>'+
@@ -102,16 +114,28 @@ function backToHeroes(){
   document.title='Telugu Stars — XLOOP Collections';window.scrollTo({top:0,behavior:'smooth'});
 }
 function bind(){
-  $('heroSearch').addEventListener('input',renderHeroes);$('heroSort').addEventListener('change',renderHeroes);
+  $('heroSearch').addEventListener('input',renderHeroes);
+  $('heroSearchClear').addEventListener('click',()=>{$('heroSearch').value='';renderHeroes();$('heroSearch').focus();});
+  document.querySelectorAll('.sort-pill').forEach(button=>button.addEventListener('click',()=>{
+    state.sort=button.dataset.sort;
+    document.querySelectorAll('.sort-pill').forEach(item=>{const active=item===button;item.classList.toggle('active',active);item.setAttribute('aria-pressed',active?'true':'false');});
+    renderHeroes();
+  }));
+  $('heroCollectionGrid').addEventListener('pointerover',event=>{
+    if(event.pointerType==='touch')return;
+    const card=event.target.closest('.hero-collection-card');
+    if(card&&(!event.relatedTarget||!card.contains(event.relatedTarget)))loadPreview(card);
+  });
+  $('heroCollectionGrid').addEventListener('focusin',event=>{const card=event.target.closest('.hero-collection-card');if(card)loadPreview(card);});
   ['filmSearch','filmYear','filmGenre','filmQuality','filmSort'].forEach(id=>$(id).addEventListener(id==='filmSearch'?'input':'change',renderFilmography));
   $('profileBack').addEventListener('click',backToHeroes);
   document.addEventListener('keydown',event=>{
-    if(event.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){event.preventDefault();$('heroSearch').focus();}
+    if(event.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&$('heroProfileView').hidden){event.preventDefault();$('heroSearch').focus();}
     if(event.key==='Escape'&&!$('heroProfileView').hidden)backToHeroes();
   });
   window.addEventListener('popstate',()=>{
     const slug=new URLSearchParams(location.search).get('hero');
-    if(slug)loadProfile(slug);else{$('heroProfileView').hidden=true;$('heroIndexView').hidden=false;}
+    if(slug)loadProfile(slug);else{$('heroProfileView').hidden=true;$('heroIndexView').hidden=false;document.title='Telugu Stars — XLOOP Collections';}
   });
 }
 document.addEventListener('DOMContentLoaded',()=>{
