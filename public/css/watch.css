@@ -1555,3 +1555,56 @@
     animation-duration: .01ms !important;
   }
 }
+
+
+/* Refined copy confirmation: quiet pill + drawn check, no oversized tick */
+#dlResolveCopyLink {
+  gap: 9px;
+  min-width: 154px;
+  transition: background-color .24s ease, border-color .24s ease,
+              color .24s ease, transform .2s cubic-bezier(.2,.8,.2,1),
+              box-shadow .24s ease;
+}
+#dlResolveCopyLink .copy-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  font-size: 19px;
+  line-height: 1;
+  opacity: .82;
+}
+#dlResolveCopyLink .copy-check-icon {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#dlResolveCopyLink .copy-check-icon path {
+  stroke-dasharray: 22;
+  stroke-dashoffset: 22;
+  animation: copyCheckDraw .34s cubic-bezier(.4,0,.2,1) .04s forwards;
+}
+#dlResolveCopyLink.is-copied {
+  color: #d9ffe8 !important;
+  background: rgba(38, 166, 91, .17) !important;
+  border-color: rgba(74, 222, 128, .42) !important;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, .07);
+  animation: copyConfirmSettle .28s cubic-bezier(.2,.8,.2,1);
+}
+#dlResolveCopyLink.copy-failed {
+  color: #ffd9d9 !important;
+  border-color: rgba(248, 113, 113, .5) !important;
+}
+@keyframes copyCheckDraw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes copyConfirmSettle {
+  0% { transform: scale(.97); }
+  65% { transform: scale(1.025); }
+  100% { transform: scale(1); }
+}
