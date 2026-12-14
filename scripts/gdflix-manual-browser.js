@@ -9,6 +9,7 @@ const {
   extractDownloadOptions,
   isHostWithinAnyDomain,
 } = require('../utils/download-link-resolver');
+const { extractProviderControlDiagnostics } = require('../utils/gdflix-control-diagnostics');
 
 function parseHttpsUrl(rawValue, label) {
   let parsed;
@@ -134,6 +135,7 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
     );
     const html = await page.content();
     const options = extractDownloadOptions(html, pageUrl);
+    const providerControls = extractProviderControlDiagnostics(html, pageUrl);
 
     const result = {
       sourceUrl: normalizedSource,
@@ -144,6 +146,8 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
         label: option.label,
         url: option.href,
       })),
+      // Safe structural metadata only; field values and query values are redacted.
+      providerControls,
     };
 
     if (!result.options.length) {
@@ -155,6 +159,13 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
         output.write('- ' + option.type.toUpperCase() + ' — ' + option.label + '\n');
         output.write('  ' + option.url + '\n');
       }
+    }
+
+    output.write('\\nNamed provider control diagnostics (no values or signed query data):\\n');
+    if (!providerControls.length) {
+      output.write('No exact Cloud Download R2 / FSL V2 R2 / Direct Server MGT controls were found in the accessible DOM.\\n');
+    } else {
+      output.write(JSON.stringify(providerControls, null, 2) + '\\n');
     }
 
     return result;
