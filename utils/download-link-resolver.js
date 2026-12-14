@@ -29,12 +29,12 @@ const BLOCKED_FINAL_DOMAINS = [
   'drive.google.com', 'drive.usercontent.google.com', 'docs.google.com',
   'gofile.io', 'pixeldrain.com',
 ];
-const DEFAULT_OPTION_PREFERENCE = ['cloud-r2', 'fsl-v2-r2', 'direct-server-mgt', 'cloud', 'fast', 'instant', 'index'];
+const DEFAULT_OPTION_PREFERENCE = ['instant', 'cloud-r2', 'fsl-v2-r2', 'direct-server-mgt', 'cloud', 'fast', 'index'];
 const MAX_REDIRECTS = 8;
 const MAX_HTML_BYTES = 1_500_000;
-const REQUEST_TIMEOUT_MS = 8_000;
-const RESOLUTION_TIMEOUT_MS = 12_000;
-const DNS_LOOKUP_TIMEOUT_MS = 2_500;
+const REQUEST_TIMEOUT_MS = 18_000;
+const RESOLUTION_TIMEOUT_MS = 60_000;
+const DNS_LOOKUP_TIMEOUT_MS = 5_000;
 const DOWNLOAD_PROBE_BYTES = 64 * 1024;
 const MAX_PARALLEL_CANDIDATES = 7;
 
@@ -630,7 +630,7 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
       else callback(null, addresses[0].address, addresses[0].family);
     };
     const agent = new https.Agent({ keepAlive: false, lookup: safeLookup });
-    const timeoutMs = Math.max(1, Math.min(3_500, deadline - Date.now()));
+    const timeoutMs = Math.max(1, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
     const result = await new Promise((resolve, reject) => {
       let settled = false;
       let abortListener;
