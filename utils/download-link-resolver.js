@@ -304,8 +304,8 @@ function extractTaskAction(html, currentUrl, optionType) {
     actionToken = tokenCall[2];
   } else {
     const variableName = tokenCall[1];
-    const assignment = scripts.match(new RegExp('(?:\\b(?:var|let|const)\\s+|\\bwindow\\.)'
-      + variableName + '\\s*=\\s*([\\'"])([\\s\\S]*?)\\1'));
+    const assignment = scripts.match(new RegExp("(?:\\b(?:var|let|const)\\s+|\\bwindow\\.)"
+      + variableName + "\\s*=\\s*(['\\"])([\\s\\S]*?)\\1"));
     if (assignment) actionToken = assignment[2];
     if (!actionToken) {
       const field = $('input[name="' + variableName + '"], textarea[name="' + variableName
@@ -900,9 +900,12 @@ function createDownloadLinkResolver(options = {}) {
           key: action.key,
           action_token: action.actionToken,
         });
+        const pageOrigin = new URL(page.url).origin;
         const headers = {
           'content-type': 'multipart/form-data; boundary=' + form.boundary,
           'x-token': new URL(page.url).hostname,
+          origin: pageOrigin,
+          referer: page.url,
         };
         const cookie = cookieHeaderFromResponse(page.response.headers);
         if (cookie) headers.cookie = cookie;
