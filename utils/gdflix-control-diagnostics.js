@@ -3,13 +3,13 @@
 const cheerio = require('cheerio');
 
 const TARGET_CONTROLS = [
-  { id: 'cloud-download-r2', label: 'Cloud Download R2', pattern: /\\bcloud\\s+download\\s+r2\\b/i },
-  { id: 'fsl-v2-r2', label: 'FSL V2 R2', pattern: /\\bfsl\\s+v2\\s+r2\\b/i },
-  { id: 'direct-server-mgt', label: 'Direct Server MGT', pattern: /\\bdirect\\s+server\\s+mgt\\b/i },
+  { id: 'cloud-download-r2', label: 'Cloud Download R2', pattern: /\bcloud\s+download\s+r2\b/i },
+  { id: 'fsl-v2-r2', label: 'FSL V2 R2', pattern: /\bfsl\s+v2\s+r2\b/i },
+  { id: 'direct-server-mgt', label: 'Direct Server MGT', pattern: /\bdirect\s+server\s+mgt\b/i },
 ];
 
 function compactText(value) {
-  return String(value || '').replace(/\\s+/g, ' ').trim().slice(0, 180);
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, 180);
 }
 
 function safeActionUrl(rawValue, baseUrl) {
@@ -38,7 +38,7 @@ function getCallNames(source) {
   const result = [];
   const seen = new Set();
   const ignored = new Set(['if', 'for', 'while', 'switch', 'catch', 'function']);
-  const pattern = /(?:^|[^\\w$.])([A-Za-z_$][\\w$]*)\\s*\\(/g;
+  const pattern = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*\(/g;
   for (const match of String(source || '').matchAll(pattern)) {
     const name = match[1];
     if (ignored.has(name) || seen.has(name)) continue;
