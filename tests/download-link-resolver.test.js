@@ -132,11 +132,17 @@ test('FAST CLOUD generator submits the fresh page key/token and verifies its new
         postRequests.push({ url, headers: options.headers, body: Buffer.from(options.body).toString('utf8') });
         return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ visit_url: generatedUrl }) };
       }
-      if (url === pageUrl) return htmlPage('<a href="' + cloudUrl + '">FAST CLOUD / ZIPDISK</a>');
-      if (url === cloudUrl) return {
-        ...htmlPage(cloudHtml),
-        headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': ['gd_session=fresh; Path=/; Secure'] },
+      if (url === pageUrl) return {
+        ...htmlPage('<a href="' + cloudUrl + '">FAST CLOUD / ZIPDISK</a>'),
+        headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': ['gd_root=root-cookie; Path=/; Secure'] },
       };
+      if (url === cloudUrl) {
+        assert.match(options.headers.cookie, /gd_root=root-cookie/);
+        return {
+          ...htmlPage(cloudHtml),
+          headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': ['gd_session=fresh; Path=/; Secure'] },
+        };
+      }
       throw new Error('Unexpected page request: ' + url);
     },
     probeDownload: async url => url === generatedUrl
@@ -153,6 +159,7 @@ test('FAST CLOUD generator submits the fresh page key/token and verifies its new
   assert.match(postRequests[0].body, /fresh-cloud-token/);
   assert.equal(postRequests[0].headers['x-token'], 'new11.gdflix.io');
   assert.match(postRequests[0].headers.cookie, /gd_session=fresh/);
+  assert.match(postRequests[0].headers.cookie, /gd_root=root-cookie/);
 });
 
 test('Instant generator uses a fresh action token and posts to the observed /mfile/ path', async () => {
