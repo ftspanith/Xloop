@@ -38,3 +38,13 @@ test('resolver permits non-browser requests without an Origin header', () => {
     protocol: 'https',
   }), true);
 });
+
+
+test('download resolver has a bounded 10-active / 50-waiting queue for member bursts', () => {
+  assert.deepEqual(downloadsRouter.getResolverQueueStats(), {
+    active: 0,
+    queued: 0,
+    maxActive: 10,
+    maxQueued: 50,
+  });
+});
