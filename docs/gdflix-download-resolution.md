@@ -62,6 +62,6 @@ To inspect a page that is already accessible in a normal local browser session, 
 
 `npm run gdflix:manual-browser -- https://gdflix.example/file/ID`
 
-After completing any normal verification manually, the helper prints structural diagnostics for those exact labels when present: element attributes, form action route, method, encoding type, field names/types, and referenced inline handler names. Input values and URL query values are redacted. The helper does not execute page JavaScript or submit the forms.
+After completing any normal verification manually, the helper prints structural diagnostics for those exact labels when present: element attributes, form action route, method, encoding type, field names/types, and referenced inline handler names. Within the diagnostic block, input values and URL query values are redacted. The helper does not execute page JavaScript or submit the forms.
 
 The checked-in `provider-controls.synthetic.html` file is explicitly a parser test fixture, not a captured GDFlix page. Its tests prove only that the diagnostic parser reports form structure safely. Do not implement or enable an option handler from that synthetic fixture. The production handlers and provider-specific fixtures must be based on a real accessible page capture with the actual fields and action semantics confirmed.
