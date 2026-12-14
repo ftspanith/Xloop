@@ -3238,3 +3238,36 @@ body > * {
     transform: scale(1.10);
   }
 }
+
+
+/* XLOOP HERO FOCAL POSITION — mobile subject alignment: shift the featured backdrop toward the main subject on phones. */
+.hero {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.hero-bg {
+  background-size: cover;
+  background-position: 50% 28%;
+}
+
+@media (max-width: 680px) {
+  .hero-bg {
+    /* Move the artwork right so the lead subject sits near screen centre. */
+    background-position: 34% 26%;
+    transform: scale(1.12);
+    transform-origin: center center;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (max-width: 680px) {
+  @keyframes xloopHeroDrift {
+    0%   { transform: scale(1.12) translate3d(0, 0, 0); }
+    100% { transform: scale(1.15) translate3d(-0.2%, -0.15%, 0); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) and (max-width: 680px) {
+  .hero-bg { animation: none !important; transform: scale(1.12); }
+}
