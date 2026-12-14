@@ -18,7 +18,7 @@ const HEROES = [
   {slug:'nani',name:'Nani',search:['Nani']},
   {slug:'vijay-deverakonda',name:'Vijay Deverakonda',search:['Vijay Deverakonda']},
   {slug:'ravi-teja',name:'Ravi Teja',search:['Ravi Teja']},
-  {slug:'naga-chaitanya',name:'Naga Chaitanya',search:['Akkineni Naga Chaitanya','Naga Chaitanya']},
+  {slug:'naga-chaitanya',name:'Naga Chaitanya',search:['Naga Chaitanya Akkineni','Naga Chaitanya']},
   {slug:'teja-sajja',name:'Teja Sajja',search:['Teja Sajja']},
   {slug:'sharwanand',name:'Sharwanand',search:['Sharwanand','Sharwanand Myneni']},
   {slug:'adivi-sesh',name:'Adivi Sesh',search:['Adivi Sesh']},
