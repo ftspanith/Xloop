@@ -56,7 +56,7 @@ jobs:
         run: npm run test:media-ui
 
       - name: Download link resolver safety + UI
-        run: node --test tests/download-link-resolver.test.js tests/download-resolver-ui.test.js tests/downloads-route.test.js tests/gdflix-source-url.test.js tests/resolver-queue.test.js
+        run: node --test tests/download-link-resolver.test.js tests/download-resolver-ui.test.js tests/downloads-route.test.js tests/gdflix-source-url.test.js tests/resolver-queue.test.js tests/gdflix-manual-browser.test.js
 
       - name: Watch page download sort
         run: node --test test/watch-download-sort.test.js
