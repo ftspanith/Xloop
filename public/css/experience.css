@@ -1629,3 +1629,135 @@ body:not(.admin-body) .card.is-revealed:hover{
     visibility:hidden!important;
   }
 }
+
+
+/* ── Screenshot-driven mobile polish: clean rails, single Search glass, safe dock ── */
+/* Do not blur or mask poster artwork at the ends of home shelves. */
+.xloop-home .slider-wrap::before,
+.xloop-home .slider-wrap::after {
+  content:none!important;
+  display:none!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+.xloop-home .slider,
+.xloop-home .provider-rail {
+  -webkit-mask-image:none!important;
+  mask-image:none!important;
+}
+.xloop-home .slider {
+  padding-inline:clamp(18px,3vw,28px)!important;
+  scroll-padding-inline:clamp(18px,3vw,28px)!important;
+}
+.xloop-home .slider>.card,
+.xloop-home .slider>.rank-card {
+  scroll-snap-align:start;
+}
+/* Hide counts that add no value to the catalogue layout; APIs and filtering stay intact. */
+#searchStatus,
+#showsStats,
+.shows-stats {
+  display:none!important;
+  min-height:0!important;
+  margin:0!important;
+  padding:0!important;
+}
+@media(max-width:680px) {
+  /* Reserve enough scroll room so the fixed glass dock never covers the last cards. */
+  body:not(.admin-body) {
+    padding-bottom:calc(108px + env(safe-area-inset-bottom))!important;
+  }
+
+  /* One mathematically centered dock with six flexible targets on narrow phones. */
+  body .mobile-dock {
+    left:50%!important;
+    right:auto!important;
+    width:min(520px,calc(100vw - 28px))!important;
+    max-width:calc(100vw - 28px)!important;
+    min-height:64px!important;
+    height:64px!important;
+    box-sizing:border-box!important;
+    margin:0!important;
+    padding:0 7px!important;
+    gap:0!important;
+    display:flex!important;
+    align-items:center!important;
+    justify-content:space-between!important;
+    transform:translate3d(-50%,0,0)!important;
+  }
+  body .mobile-dock .dock-link:not(.dock-search) {
+    flex:1 1 0!important;
+    width:auto!important;
+    min-width:0!important;
+    max-width:60px!important;
+    height:46px!important;
+  }
+  body .mobile-dock .dock-search {
+    flex:0 0 clamp(48px,14.4vw,52px)!important;
+    width:clamp(48px,14.4vw,52px)!important;
+    max-width:52px!important;
+    height:52px!important;
+    margin-top:-3px!important;
+  }
+
+  /* Search already has its own permanent glass tile. Suppress the moving active
+     capsule when Search is the active route, preventing a doubled hover layer. */
+  body .mobile-dock[data-search-active="true"]::after {
+    opacity:0!important;
+    visibility:hidden!important;
+  }
+  body .mobile-dock .dock-search.active::before {
+    border-color:rgba(255,255,255,.28)!important;
+    background:
+      radial-gradient(90% 70% at 50% 0%,rgba(255,255,255,.32),transparent 90%),
+      linear-gradient(150deg,rgba(255,255,255,.22),rgba(255,255,255,.075) 50%,rgba(229,9,20,.12))!important;
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.35),
+      inset 0 -1px 0 rgba(255,255,255,.08),
+      0 5px 16px rgba(0,0,0,.2),
+      0 0 15px rgba(229,9,20,.1)!important;
+  }
+
+  /* Keep home shelves full-width, but make the first and last cards fully visible. */
+  .xloop-home .slider {
+    padding-inline:18px!important;
+    scroll-padding-inline:18px!important;
+    gap:14px!important;
+  }
+  .xloop-home .slider>.card {
+    flex:0 0 140px!important;
+    width:140px!important;
+  }
+  .xloop-home .rank-section .slider {
+    padding-inline:18px!important;
+    scroll-padding-inline:18px!important;
+  }
+
+  /* Slightly more breathing room around compact two-column catalogue cards. */
+  body:not(.admin-body) .content-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:14px 12px!important;
+    padding-inline:16px!important;
+  }
+  body:not(.admin-body) .filters {
+    margin-inline:14px!important;
+    margin-bottom:14px!important;
+    padding:8px!important;
+    gap:6px!important;
+  }
+  body:not(.admin-body) .custom-select {
+    min-height:38px;
+    padding:8px 10px!important;
+  }
+}
+@media(max-width:360px) {
+  body .mobile-dock {
+    width:calc(100vw - 20px)!important;
+    max-width:calc(100vw - 20px)!important;
+    padding-inline:5px!important;
+  }
+  body .mobile-dock .dock-search {
+    flex-basis:48px!important;
+    width:48px!important;
+  }
+}
