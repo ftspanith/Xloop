@@ -1065,6 +1065,7 @@ module.exports = {
   normalizeHttpsUrl,
   extractPageCandidate,
   extractDownloadOptions,
+  extractIndexCandidates,
   classifyDownloadOption,
   responseLooksLikeDownload,
   probeFinalDownloadUrl,
