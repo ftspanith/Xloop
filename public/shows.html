@@ -9,7 +9,7 @@
   <meta property="og:description" content="Explore TV series on XLOOP by genre, year, quality and language."/>
   <meta name="description" content="Browse all TV series and anime on XLOOP. Filter by genre, year, and quality.">
   <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
-  <link rel="stylesheet" href="/css/experience.css?v=xloop-red-inter-arrows-2">
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-liquid-glass-3">
   <style>
     /* ── Type tab pills ──────────────────────────────────────────────────── */
     .type-tabs {
@@ -223,7 +223,7 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=xloop-cinejoy-live-match-2"></script>
+  <script src="/js/app.js?v=xloop-liquid-glass-3"></script>
   <script>
     // ── Search ────────────────────────────────────────────────────────────────
     document.getElementById('navSearchForm').addEventListener('submit', e => {
@@ -259,7 +259,9 @@
 
       const container = document.getElementById('moviesGrid');
       container.classList.add('loading');
-      container.innerHTML = '<div class="spinner"></div>';
+      container.classList.remove('loaded');
+      if (typeof showCardSkeletons === 'function') showCardSkeletons(container, 8);
+      else container.innerHTML = '<div class="spinner"></div>';
 
       try {
         // Always fetch series only — anime is on /anime.html
@@ -284,6 +286,9 @@
 
         if (!items.length) {
           container.innerHTML = '<div class="empty-state">No TV shows found</div>';
+          container.classList.remove('loading');
+          container.classList.add('loaded');
+          container.setAttribute('aria-busy', 'false');
           document.getElementById('moviesPagination').innerHTML = '';
           container.classList.remove('loading');
           container.classList.add('loaded');
@@ -294,7 +299,8 @@
         container.innerHTML = items.map((item, i) => createCard(item, item.type || 'series', i)).join('');
         container.classList.remove('loading');
         container.classList.add('loaded');
-        activateLazyImages();
+        container.setAttribute('aria-busy', 'false');
+        activateLazyImages(container);
 
         // Pagination
         const totalPages = Math.ceil(total / 20);
@@ -313,6 +319,7 @@
         console.error('Shows page load failed:', err);
         container.classList.remove('loading');
         container.innerHTML = '<div class="empty-state">Unable to load TV shows. <button type="button" onclick="loadShows(currentPage)">Retry</button></div>';
+        container.setAttribute('aria-busy', 'false');
         container.classList.add('loaded');
       }
     }
