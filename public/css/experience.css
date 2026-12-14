@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Montserrat:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
 :root{--x-bg:#08090c;--x-surface:#101216;--x-border:rgba(255,255,255,.085);--x-red:#e50914}
 html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h,64px) + 18px)}
 body{font-family:'DM Sans','Inter',system-ui,sans-serif;color:#f7f8fa;background:radial-gradient(ellipse at 50% -18%,rgba(104,24,32,.16),transparent 46%),linear-gradient(180deg,#090a0d,#07080a 52%,#090a0d);background-attachment:fixed}
@@ -1209,3 +1209,57 @@ body :is(h1,h2,h3,h4,.page-title,.section-title,.nav-logo){font-family:Inter,-ap
   #downloadSection.wp-inline-downloads .dl-row .dl-download-btn,
   #downloadSection.wp-inline-downloads .dl-pill{transition:none!important}
 }
+
+
+/* ── XLOOP legacy red atmosphere + Cinejoy Inter typography ── */
+:root{--bg:#0b080a;--bg2:#140d10;--bg3:#201317;--card:#171114;--card-h:#24171c;--accent:#E50914;--accent2:#B81D24;--glow:rgba(229,9,20,.24);--x-red:#E50914;--x-surface:#151014}
+html{background:#0b080a!important;scroll-behavior:smooth}
+html body,html body.watch-body,html body.collections-body{
+ width:100%;max-width:100%;min-width:0;color:#f4f4f5;
+ font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;
+ background-color:#0b080a!important;
+ background-image:
+  radial-gradient(ellipse 78% 42% at 7% 0%,rgba(126,13,27,.31),transparent 72%),
+  radial-gradient(ellipse 70% 48% at 100% 43%,rgba(91,11,24,.19),transparent 72%),
+  radial-gradient(ellipse 66% 38% at 48% 100%,rgba(62,10,19,.24),transparent 72%),
+  linear-gradient(180deg,#15090d 0%,#0b080a 48%,#10080b 100%)!important;
+ background-attachment:fixed!important
+}
+html body :is(h1,h2,h3,h4,h5,h6,.nav-logo,.page-title,.page-sub,.section-title,.hero-title,.wp-title,.wp-dl-title,.collections-hero h1,.profile-banner-copy h1,.collections-section-head h2,.hero-card-default h3,.card-title,.rank-number,.collections-promo h2,.search-title,.filter-select,.custom-select){
+ font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important
+}
+html body :is(input,button,select,textarea){font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+html body:not(.admin-body) .page-header,html body:not(.admin-body) .search-hero{background-color:transparent}
+html body.collections-body,html body.watch-body{background-color:#0b080a!important}
+html body .collections-main,html body .wp-below{background:transparent}
+html body .collections-hero{
+ background:radial-gradient(ellipse at 8% 24%,rgba(229,9,20,.22),transparent 44%),radial-gradient(ellipse at 92% 78%,rgba(112,13,28,.17),transparent 42%),linear-gradient(118deg,#1a0b10 0%,#0b080a 57%,#17090e 100%)!important
+}
+html body .search-hero{
+ background:radial-gradient(ellipse at 50% 0%,rgba(229,9,20,.2),transparent 58%),linear-gradient(180deg,#160a0e 0%,#0b080a 100%)!important
+}
+body :is(.nav-logo,.page-title,.page-sub,.section-title,.hero-title,.wp-title,.wp-dl-title,.collections-promo h2,.collections-hero h1,.collections-section-head h2,.profile-banner-copy h1,.search-title,.card-title,.rank-copy strong){
+ font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important
+}
+/* Reset inherited animated red underline but retain the clean right chevron. */
+body .section-title>span{display:none!important}
+body .section-title::after{
+ position:static!important;inset:auto!important;display:inline-block!important;
+ width:auto!important;height:auto!important;margin-left:2px;
+ border:0!important;border-radius:0!important;background:transparent!important;
+ box-shadow:none!important;transition:none!important;animation:none!important;transform:none!important
+}
+body .section:hover .section-title::after{width:auto!important;height:auto!important;background:transparent!important}
+body .section-title::before{content:none!important;display:none!important}
+/* No animated red underline under active navigation. */
+body .nav-links a.active::after{content:none!important;display:none!important;width:0!important;height:0!important;background:none!important;animation:none!important}
+body .nav-links a.active{color:#fff;background:rgba(229,9,20,.12);border-radius:9px}
+/* SVG pagination chevrons. */
+.pagination-wrap .pagination-arrow-btn{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:39px;padding:0 14px;
+ border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.055);
+ color:rgba(255,255,255,.9);font:600 .78rem/1 Inter,sans-serif;transition:background .18s,border-color .18s
+}
+.pagination-wrap .pagination-arrow-btn:hover{border-color:rgba(229,9,20,.42);background:rgba(229,9,20,.12)}
+.pagination-arrow-icon{display:block;width:16px;height:16px;flex:0 0 16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-reduced-motion:reduce){body .section-title::after,body .nav-links a.active::after{animation:none!important;transition:none!important}}

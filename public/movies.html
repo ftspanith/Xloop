@@ -7,7 +7,7 @@
   <meta name="description" content="Browse XLOOP movies by language, genre, year, quality and popularity."/>
   <meta name="theme-color" content="#08090c"/>
   <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
-  <link rel="stylesheet" href="/css/experience.css?v=xloop-cinejoy-live-match-2">
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-red-inter-arrows-1">
 
 </head>
 <body>
@@ -211,11 +211,11 @@ let currentPage = 1;
         let pagHtml = '';
         if (totalPages > 1) {
           if (currentPage > 1) {
-            pagHtml += `<button class="btn-sm" onclick="loadMovies(${currentPage - 1})">← Prev</button>`;
+            pagHtml += `<button class="btn-sm pagination-arrow-btn" onclick="loadMovies(${currentPage - 1})"><svg class="pagination-arrow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Prev</span></button>`;
           }
           pagHtml += `<span style="font-size: 0.85rem; color: var(--text2); margin: 0 15px; font-weight: 500;">Page ${currentPage} of ${totalPages}</span>`;
           if (currentPage < totalPages) {
-            pagHtml += `<button class="btn-sm" onclick="loadMovies(${currentPage + 1})">Next →</button>`;
+            pagHtml += `<button class="btn-sm pagination-arrow-btn" onclick="loadMovies(${currentPage + 1})"><span>Next</span><svg class="pagination-arrow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>`;
           }
         }
         document.getElementById('moviesPagination').innerHTML = pagHtml;
