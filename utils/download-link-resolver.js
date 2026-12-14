@@ -3,6 +3,7 @@
 const dns = require('node:dns');
 const https = require('node:https');
 const net = require('node:net');
+const crypto = require('node:crypto');
 const cheerio = require('cheerio');
 
 const DEFAULT_BASE_DOMAINS = [
@@ -28,7 +29,7 @@ const BLOCKED_FINAL_DOMAINS = [
   'drive.google.com', 'drive.usercontent.google.com', 'docs.google.com',
   'gofile.io', 'pixeldrain.com',
 ];
-const DEFAULT_OPTION_PREFERENCE = ['cloud', 'fast', 'instant'];
+const DEFAULT_OPTION_PREFERENCE = ['cloud', 'fast', 'instant', 'index'];
 const MAX_REDIRECTS = 8;
 const MAX_HTML_BYTES = 1_500_000;
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -176,9 +177,11 @@ function isAllowedHost(hostname, baseDomain, intermediateDomains, finalDomains) 
 
 function classifyDownloadOption(value) {
   const label = String(value || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!label || /\bindex\b/.test(label)) return '';
-  if (/\b(?:fast(?:\s*(?:dl|download|server|link))?|quick\s*download)\b/.test(label)) return 'fast';
+  if (!label) return '';
+  if (/\bindex\b/.test(label)) return 'index';
+  // FAST CLOUD / ZIPDISK is the Cloud generator route, not the Fast DL option.
   if (/\b(?:quick\s+)?cloud(?:\s*(?:dl|download|server|link))?\b|\bcloud\s+resume\b/.test(label)) return 'cloud';
+  if (/\b(?:fast(?:\s*(?:dl|download|server|link))?|quick\s*download)\b/.test(label)) return 'fast';
   if (/\b(?:instant|insta)(?:\s*(?:dl|download|server|link))?\b|\b(?:dl|download)\s+(?:instant|insta)\b/.test(label)) return 'instant';
   return '';
 }
@@ -238,6 +241,127 @@ function extractDownloadOptions(html, currentUrl) {
   return candidates;
 }
 
+
+function extractIndexCandidates(html, currentUrl) {
+  const $ = cheerio.load(String(html || ''));
+  const candidates = [];
+  const seen = new Set();
+  const fileExtension = /\.(?:mkv|mp4|m4v|avi|mov|webm|mpg|mpeg|ts|m2ts|mp3|flac|m4a|aac|zip|7z|rar|iso|tar|gz)(?:$|[?#])/i;
+
+  $('[href], [data-href], [data-url], [data-download-url], [data-link], [onclick]').each((index, element) => {
+    const node = $(element);
+    const onclick = String(node.attr('onclick') || '');
+    const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
+      || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
+    const rawHref = node.attr('href')
+      || node.attr('data-download-url')
+      || node.attr('data-href')
+      || node.attr('data-url')
+      || node.attr('data-link')
+      || (jsTarget && jsTarget[1])
+      || '';
+    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+
+    let target;
+    try {
+      target = normalizeHttpsUrl(rawHref, currentUrl);
+    } catch (_) {
+      return;
+    }
+    if (target.href === currentUrl || seen.has(target.href)) return;
+
+    const label = [
+      node.text(),
+      node.attr('aria-label'),
+      node.attr('title'),
+      node.attr('class'),
+      node.attr('id'),
+      node.attr('download'),
+      target.pathname,
+    ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    if (!fileExtension.test(target.href) && !/\b(?:download|direct|mirror|file)\b/i.test(label)) return;
+
+    seen.add(target.href);
+    candidates.push({ href: target.href, label: String(label).slice(0, 160) });
+  });
+
+  return candidates;
+}
+
+function extractTaskAction(html, currentUrl, optionType) {
+  if (!['cloud', 'instant'].includes(optionType)) return null;
+  const $ = cheerio.load(String(html || ''));
+  const scripts = $('script').map((_, node) => $(node).html() || '').get().join('\n');
+  if (!/taskaction\s*\(/i.test(scripts) || !/\.append\s*\(\s*['"]action_token['"]/i.test(scripts)) return null;
+
+  const keyMatch = scripts.match(/\.append\s*\(\s*['"]key['"]\s*,\s*(['"])([^'"]{1,512})\1\s*\)/i);
+  const tokenCall = scripts.match(/\.append\s*\(\s*['"]action_token['"]\s*,\s*(['"])([^'"]{1,4096})\1\s*\)/i)
+    || scripts.match(/\.append\s*\(\s*['"]action_token['"]\s*,\s*([A-Za-z_$][\w$]*)\s*\)/i);
+  if (!keyMatch || !tokenCall) return null;
+
+  let actionToken = '';
+  if (tokenCall[2]) {
+    actionToken = tokenCall[2];
+  } else {
+    const variableName = tokenCall[1];
+    const assignment = scripts.match(new RegExp("(?:\\b(?:var|let|const)\\s+|\\bwindow\\.)"
+      + variableName + "\\s*=\\s*([\\x22\\x27])([\\s\\S]*?)\\1"));
+    if (assignment) actionToken = assignment[2];
+    if (!actionToken) {
+      const field = $('input[name="' + variableName + '"], textarea[name="' + variableName
+        + '"], meta[name="' + variableName + '"]').first();
+      actionToken = String(field.attr('value') || field.attr('content') || field.val() || '');
+    }
+  }
+  if (!actionToken || actionToken.length > 4096) return null;
+
+  const current = normalizeHttpsUrl(currentUrl);
+  let actionPath = current.pathname;
+  if (optionType === 'instant') {
+    const replace = scripts.match(/currentPath\s*\.replace\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)/i);
+    if (replace) actionPath = actionPath.replace(replace[1], replace[2]);
+    else actionPath = actionPath.replace(/\/file(?=\/|$)/i, '/mfile');
+  }
+
+  return {
+    url: new URL(actionPath + current.search, current.origin).href,
+    action: optionType,
+    key: keyMatch[2],
+    actionToken,
+  };
+}
+
+function buildMultipartForm(fields) {
+  const boundary = '----XloopForm' + crypto.randomBytes(12).toString('hex');
+  const chunks = [];
+  for (const [name, value] of Object.entries(fields)) {
+    chunks.push('--' + boundary + '\r\n'
+      + 'Content-Disposition: form-data; name="' + name + '"\r\n\r\n'
+      + String(value) + '\r\n');
+  }
+  chunks.push('--' + boundary + '--\r\n');
+  return { boundary, body: Buffer.from(chunks.join(''), 'utf8') };
+}
+
+function cookieHeaderFromResponse(headers) {
+  const cookies = headers && headers['set-cookie'];
+  const list = Array.isArray(cookies) ? cookies : (cookies ? [cookies] : []);
+  return list.map(cookie => String(cookie).split(';')[0].trim()).filter(Boolean).join('; ');
+}
+
+function mergeCookieHeaders(previous, headers) {
+  const merged = new Map();
+  for (const raw of [previous, cookieHeaderFromResponse(headers)]) {
+    for (const part of String(raw || '').split(';')) {
+      const item = part.trim();
+      const separator = item.indexOf('=');
+      if (separator <= 0) continue;
+      merged.set(item.slice(0, separator), item.slice(separator + 1));
+    }
+  }
+  return [...merged.entries()].map(([name, value]) => name + '=' + value).join('; ');
+}
+
 // Retained for callers/tests that need the older generic public-anchor parser.
 // GDFlix click resolution below deliberately uses extractDownloadOptions only.
 function extractPageCandidate(html, currentUrl, baseDomain, intermediateDomains, finalDomains) {
@@ -279,6 +403,14 @@ async function requestHtmlPage(url, options = {}) {
   const parsed = new URL(url);
   const timeoutMs = Number(options.timeoutMs) || REQUEST_TIMEOUT_MS;
   const maxBytes = Number(options.maxBytes) || MAX_HTML_BYTES;
+  const method = String(options.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
+  const requestBody = options.body == null ? null
+    : (Buffer.isBuffer(options.body) ? options.body : Buffer.from(String(options.body), 'utf8'));
+  if (requestBody && requestBody.length > 64 * 1024) {
+    const error = new Error('Provider action payload exceeded the size limit');
+    error.code = 'PAGE_TOO_LARGE';
+    throw error;
+  }
   const lookupAddressesFn = options.lookupAddresses || lookupPublicAddresses;
   const signal = options.signal;
   const deadline = Number(options.deadline) || Date.now() + timeoutMs;
@@ -356,15 +488,17 @@ async function requestHtmlPage(url, options = {}) {
       hostname: parsed.hostname,
       port: 443,
       path: parsed.pathname + parsed.search,
-      method: 'GET',
+      method,
       agent,
       lookup: safeLookup,
       servername: parsed.hostname,
       headers: {
         'user-agent': 'XLOOP-LinkResolver/1.1 (+https://xloop.app)',
-        accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+        accept: method === 'POST' ? 'application/json,text/plain,*/*' : 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
         'accept-language': 'en-US,en;q=0.8',
         'cache-control': 'no-cache',
+        ...(requestBody ? { 'content-length': String(requestBody.length) } : {}),
+        ...(options.headers || {}),
       },
     }, response => {
       const chunks = [];
@@ -414,6 +548,7 @@ async function requestHtmlPage(url, options = {}) {
       request.destroy(error);
       finish(error);
     });
+    if (requestBody) request.write(requestBody);
     request.end();
   });
 }
@@ -612,7 +747,7 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
 }
 
 function normalizePreference(value) {
-  const allowed = new Set(['cloud', 'fast', 'instant']);
+  const allowed = new Set(['cloud', 'fast', 'instant', 'index']);
   const parsed = String(value || '').split(',').map(item => item.trim().toLowerCase()).filter(item => allowed.has(item));
   return [...new Set(parsed.length ? parsed : DEFAULT_OPTION_PREFERENCE)];
 }
@@ -728,38 +863,197 @@ function createDownloadLinkResolver(options = {}) {
         byType.get(candidate.optionType).push(candidate);
       }
 
-      // Try only the three supported GDFlix choices, one file at a time.
-      // Candidates are verified on demand and never persisted.
+      async function fetchProviderPage(rawPageUrl) {
+        let target = normalizeHttpsUrl(rawPageUrl, current.href);
+        const sourceHost = new URL(current.href).hostname;
+        let cookieHeader = target.hostname === sourceHost
+          ? cookieHeaderFromResponse(response.headers)
+          : '';
+        for (let hop = 0; hop <= 4; hop += 1) {
+          ensureActive();
+          if (!isHostWithinAnyDomain(target.hostname, baseDomains)
+              && !isIntermediateHost(target.hostname, intermediateDomains)) {
+            const error = new Error('Provider page redirected outside configured source domains');
+            error.code = 'UNSUPPORTED_REDIRECT_HOST';
+            throw error;
+          }
+          const remainingPageTime = Math.max(1, deadline - Date.now());
+          const pageHeaders = cookieHeader ? { cookie: cookieHeader } : {};
+          const page = await requestPage(target.href, {
+            timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remainingPageTime),
+            deadline,
+            maxBytes: MAX_HTML_BYTES,
+            headers: pageHeaders,
+            signal,
+          });
+          ensureActive();
+          cookieHeader = mergeCookieHeaders(cookieHeader, page.headers);
+          const pageStatus = Number(page.statusCode) || 0;
+          if ([301, 302, 303, 307, 308].includes(pageStatus)) {
+            const location = page.headers && (page.headers.location || page.headers.Location);
+            if (!location) {
+              const error = new Error('Provider page returned a redirect without a destination');
+              error.code = 'INVALID_REDIRECT';
+              throw error;
+            }
+            const next = normalizeHttpsUrl(location, target.href);
+            if (next.hostname !== target.hostname) cookieHeader = '';
+            target = next;
+            continue;
+          }
+          if (pageStatus < 200 || pageStatus >= 300) {
+            const error = new Error('Provider page returned HTTP ' + pageStatus);
+            error.code = 'UPSTREAM_STATUS';
+            error.statusCode = pageStatus;
+            throw error;
+          }
+          return { url: target.href, response: page, cookieHeader };
+        }
+        const error = new Error('Provider page redirect chain exceeded the safety limit');
+        error.code = 'TOO_MANY_REDIRECTS';
+        throw error;
+      }
+
+      async function submitProviderAction(page, optionType) {
+        const action = extractTaskAction(page.response.body, page.url, optionType);
+        if (!action) return '';
+        const form = buildMultipartForm({
+          action: action.action,
+          key: action.key,
+          action_token: action.actionToken,
+        });
+        const pageOrigin = new URL(page.url).origin;
+        const headers = {
+          'content-type': 'multipart/form-data; boundary=' + form.boundary,
+          'x-token': new URL(page.url).hostname,
+          origin: pageOrigin,
+          referer: page.url,
+        };
+        const cookie = page.cookieHeader || cookieHeaderFromResponse(page.response.headers);
+        if (cookie) headers.cookie = cookie;
+        const remainingActionTime = Math.max(1, deadline - Date.now());
+        const actionResponse = await requestPage(action.url, {
+          method: 'POST',
+          headers,
+          body: form.body,
+          timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remainingActionTime),
+          deadline,
+          maxBytes: 128 * 1024,
+          signal,
+        });
+        ensureActive();
+        if (Number(actionResponse.statusCode) < 200 || Number(actionResponse.statusCode) >= 300) return '';
+        let payload;
+        try {
+          payload = JSON.parse(String(actionResponse.body || ''));
+        } catch (_) {
+          return '';
+        }
+        if (!payload || typeof payload !== 'object') return '';
+        const generated = payload.visit_url || payload.url || payload.download_url || payload.link || '';
+        if (!generated || typeof generated !== 'string') return '';
+        try {
+          return normalizeHttpsUrl(generated, action.url).href;
+        } catch (_) {
+          return '';
+        }
+      }
+
+      async function probeCandidate(rawCandidateUrl, optionType, optionLabel) {
+        ensureActive();
+        const candidateUrl = normalizeHttpsUrl(rawCandidateUrl, current.href);
+        if (finalDomains.length
+            && !isHostWithinAnyDomain(candidateUrl.hostname, finalDomains)
+            && !isHostWithinAnyDomain(candidateUrl.hostname, baseDomains)
+            && !isIntermediateHost(candidateUrl.hostname, intermediateDomains)) {
+          return null;
+        }
+        const probe = await probeDownload(candidateUrl.href, {
+          signal,
+          deadline,
+          maxRedirects: 5,
+        });
+        ensureActive();
+        if (!probe || !probe.ok || !probe.resolvedUrl) return null;
+        const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+        return {
+          resolvedUrl: resolved.href,
+          host: probe.host || resolved.hostname,
+          option: optionType,
+          optionLabel,
+          via: 'gdflix-' + optionType,
+          redirects: pageRedirects + (Number(probe.redirects) || 0),
+          verified: true,
+        };
+      }
+
+      // Freshly follow the provider's own Cloud action when the Cloud anchor is
+      // an internal /cloud/ page. Its key/action token are parsed from this page
+      // response and used only for this click; no token or generated URL is saved.
+      async function tryCloudCandidate(candidate) {
+        const parsed = new URL(candidate.href);
+        if (isHostWithinAnyDomain(parsed.hostname, baseDomains) && /\/cloud\//i.test(parsed.pathname)) {
+          try {
+            const cloudPage = await fetchProviderPage(candidate.href);
+            const generated = await submitProviderAction(cloudPage, 'cloud');
+            if (generated) {
+              const result = await probeCandidate(generated, 'cloud', candidate.label);
+              if (result) return result;
+            }
+          } catch (error) {
+            if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+          }
+        }
+        return probeCandidate(candidate.href, 'cloud', candidate.label);
+      }
+
+      // Index links are listing pages, not files. Read the listing once and
+      // verify only file-like/download anchors found on that page.
+      async function tryIndexCandidate(candidate) {
+        const parsed = new URL(candidate.href);
+        if (isHostWithinAnyDomain(parsed.hostname, baseDomains)
+            && /\/(?:wfile|index)\//i.test(parsed.pathname)) {
+          try {
+            const indexPage = await fetchProviderPage(candidate.href);
+            const indexCandidates = extractIndexCandidates(indexPage.response.body, indexPage.url);
+            for (const item of indexCandidates.slice(0, 12)) {
+              const result = await probeCandidate(item.href, 'index', item.label || candidate.label);
+              if (result) return result;
+            }
+          } catch (error) {
+            if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+          }
+        }
+        return probeCandidate(candidate.href, 'index', candidate.label);
+      }
+
+      // Static links are preferred when they are already direct. The site's
+      // own Instant action is only requested as a fresh per-click fallback.
       for (const optionType of preference) {
         for (const candidate of (byType.get(optionType) || [])) {
           ensureActive();
-          if (finalDomains.length
-              && !isHostWithinAnyDomain(new URL(candidate.href).hostname, finalDomains)) {
-            continue;
+          let result = null;
+          if (optionType === 'cloud') result = await tryCloudCandidate(candidate);
+          else if (optionType === 'index') result = await tryIndexCandidate(candidate);
+          else result = await probeCandidate(candidate.href, optionType, candidate.label);
+          if (result) return result;
+        }
+
+        if (optionType === 'instant') {
+          const generated = await submitProviderAction({
+            url: current.href,
+            response,
+          }, 'instant');
+          if (generated) {
+            const result = await probeCandidate(generated, 'instant', 'Instant DL (fresh action)');
+            if (result) return result;
           }
-          const probe = await probeDownload(candidate.href, {
-            signal,
-            deadline,
-            maxRedirects: 5,
-          });
-          ensureActive();
-          if (!probe || !probe.ok || !probe.resolvedUrl) continue;
-          const resolved = normalizeHttpsUrl(probe.resolvedUrl);
-          return {
-            resolvedUrl: resolved.href,
-            host: probe.host || resolved.hostname,
-            option: optionType,
-            optionLabel: candidate.label,
-            via: 'gdflix-' + optionType,
-            redirects: pageRedirects + (Number(probe.redirects) || 0),
-            verified: true,
-          };
         }
       }
 
       const error = new Error(candidateCount
-        ? 'GDFlix listed the supported download options, but none passed the download verification check'
-        : 'No Instant DL, Fast DL or Cloud option was found on the GDFlix page');
+        ? 'GDFlix Cloud, Fast DL, Instant DL and Index destinations were checked, but none passed download verification'
+        : 'No Cloud, Fast DL, Instant DL or Index option was found on the GDFlix page');
       error.code = 'NO_WORKING_DOWNLOAD_LINK';
       throw error;
     }
@@ -793,6 +1087,7 @@ module.exports = {
   normalizeHttpsUrl,
   extractPageCandidate,
   extractDownloadOptions,
+  extractIndexCandidates,
   classifyDownloadOption,
   responseLooksLikeDownload,
   probeFinalDownloadUrl,

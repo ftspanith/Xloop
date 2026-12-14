@@ -870,12 +870,12 @@ document.addEventListener('click', async event => {
   activeDownloadResolutions += 1;
   downloadOverlayToken += 1;
   const thisToken = downloadOverlayToken;
-  updateDownloadResolveOverlay('Checking this file’s Cloud, Fast DL and Instant DL options…', true);
+  updateDownloadResolveOverlay('Checking this file’s Cloud, Fast DL, Instant DL and Index Links…', true);
 
   let keepOverlayOpen = false;
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 11_000);
+    const timeout = setTimeout(() => controller.abort(), 75_000);
     let response;
     try {
       response = await fetch('/api/downloads/resolve', {
