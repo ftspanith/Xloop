@@ -3,12 +3,12 @@
 const express = require('express');
 const router = express.Router();
 const { resolveDownloadLink } = require('../utils/download-link-resolver');
+const { createBoundedLimiter } = require('../utils/resolver-queue');
 
 const RATE_WINDOW_MS = 60_000;
-const RATE_LIMIT = 12;
-const MAX_ACTIVE_RESOLUTIONS = 8;
+const RATE_LIMIT = 60;
+const resolverLimiter = createBoundedLimiter({ maxActive: 10, maxQueued: 50 });
 const rateBuckets = new Map();
-let activeResolutions = 0;
 
 function isSameOriginRequest(req) {
   const rawOrigin = req && req.headers && req.headers.origin;
@@ -71,16 +71,16 @@ router.post('/resolve', async (req, res) => {
   if (typeof rawUrl !== 'string' || !rawUrl.trim() || rawUrl.length > 2048) {
     return res.status(400).json({ code: 'INVALID_URL', message: 'A valid download URL is required.' });
   }
-  if (activeResolutions >= MAX_ACTIVE_RESOLUTIONS) {
-    return res.status(503).json({ code: 'BUSY', message: 'The resolver is busy. Please try again.' });
-  }
-
-  activeResolutions += 1;
   const abortController = new AbortController();
   res.on('close', () => {
     if (!res.writableEnded) abortController.abort();
   });
+
+  let releaseSlot;
   try {
+    // Keep incoming requests in a bounded FIFO queue. Only 10 upstream
+    // scrapes run at once; up to 50 more wait without DB persistence.
+    releaseSlot = await resolverLimiter.acquire(abortController.signal);
     const result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
     return res.json(result);
   } catch (error) {
@@ -90,14 +90,17 @@ router.post('/resolve', async (req, res) => {
       : code === 'BLOCKED_HOST' || code === 'UNSUPPORTED_REDIRECT_HOST' ? 403
       : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' ? 422
       : code === 'RATE_LIMITED' ? 429
+      : code === 'QUEUE_FULL' ? 503
       : 502;
+    if (code === 'QUEUE_FULL') res.setHeader('Retry-After', '3');
     const messages = {
       INVALID_URL: 'The supplied link is invalid.',
       UNSUPPORTED_SOURCE_HOST: 'This provider domain is not configured for resolution.',
       BLOCKED_HOST: 'The provider destination could not be safely verified.',
       UNSUPPORTED_REDIRECT_HOST: 'The provider redirected to an unsupported destination.',
       NO_DOWNLOAD_LINK: 'No supported download destination was found. The original link can still be opened.',
-      NO_WORKING_DOWNLOAD_LINK: 'The GDFlix Instant DL, Fast DL and Cloud options were checked, but none passed download verification. Opening the original GDFlix page is still available.',
+      NO_WORKING_DOWNLOAD_LINK: 'The GDFlix Cloud, Fast DL, Instant DL and Index options were checked, but none passed download verification. Opening the original GDFlix page is still available.',
+      QUEUE_FULL: 'All download resolver slots and waiting positions are occupied. Please retry shortly.',
       REDIRECT_LOOP: 'The provider returned a redirect loop.',
       TOO_MANY_REDIRECTS: 'The provider redirect chain exceeded the safety limit.',
       REQUEST_TIMEOUT: 'The provider took too long to respond.',
@@ -110,10 +113,11 @@ router.post('/resolve', async (req, res) => {
       message: messages[code] || 'The download link could not be resolved. The original link can still be opened.',
     });
   } finally {
-    activeResolutions = Math.max(0, activeResolutions - 1);
+    if (releaseSlot) releaseSlot();
   }
 });
 
 router.isSameOriginRequest = isSameOriginRequest;
+router.getResolverQueueStats = () => resolverLimiter.getStats();
 
 module.exports = router;
