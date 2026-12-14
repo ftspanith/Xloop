@@ -8,9 +8,10 @@
   <meta name="theme-color" content="#08090c"/>
   <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
+  <link rel="stylesheet" href="/css/catalogue.css?v=cinejoy-catalogue-1">
 
 </head>
-<body>
+<body class="catalogue-page">
   <!-- NAVBAR -->
   <nav class="navbar" id="navbar">
     <div class="nav-inner">
@@ -42,7 +43,8 @@
     <p class="page-sub">Browse all available movies</p>
   </div>
 
-  <div class="filters" id="filtersBar">
+  <div class="filters browse-controls" id="filtersBar">
+    <div class="browse-filter-pills">
     <select class="filter-select" id="genreFilter">
       <option value="">All Genres</option>
       <option value="Action">Action</option>
@@ -82,16 +84,19 @@
       <option value="Spanish">Spanish</option>
       <option value="Turkish">Turkish</option>
     </select>
-    <input class="browse-search" id="catalogSearch" type="search" placeholder="Search movie titles..." aria-label="Search movies">
-    <select class="filter-select" id="sortFilter" data-label="Sort by">
+    </div>
+    <div class="browse-search-row">
+      <input class="browse-search" id="catalogSearch" type="search" placeholder="Search movie titles..." aria-label="Search movies">
+      <select class="filter-select" id="sortFilter" data-label="Sort by">
       <option value="createdAt">Recently added</option>
       <option value="views">Most viewed</option>
       <option value="rating">Top rated</option>
       <option value="title">Title A–Z</option>
-    </select>
+      </select>
+    </div>
   </div>
 
-  <section class="section" style="padding-top: 0;">
+  <section class="section catalogue-content" style="padding-top: 0;">
     <div class="content-grid" id="moviesGrid">
       <div class="spinner"></div>
     </div>
