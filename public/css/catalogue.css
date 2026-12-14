@@ -79,10 +79,9 @@ body.catalogue-page .filters.browse-controls{
   width:100%;
   min-width:0;
   padding:1px 0 5px;
-  overflow-x:auto;
-  overflow-y:visible;
+  overflow:visible;
+  flex-wrap:wrap;
   scrollbar-width:none;
-  -webkit-overflow-scrolling:touch;
 }
 .browse-filter-pills::-webkit-scrollbar{display:none}
 body.catalogue-page .filters .custom-select-wrapper{
@@ -555,7 +554,7 @@ body:not(.admin-body) .mobile-back-top{display:none!important}
     gap:8px!important;
     margin-bottom:14px!important;
   }
-  .browse-filter-pills{gap:6px;padding-bottom:3px}
+  .browse-filter-pills{gap:6px;padding-bottom:0;flex-wrap:wrap;overflow:visible}
   body.catalogue-page .filters .custom-select{
     min-height:32px;
     padding:6px 9px!important;
