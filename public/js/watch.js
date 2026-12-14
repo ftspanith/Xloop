@@ -42,6 +42,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     setShareMeta('meta[property="og:description"]', 'property', 'og:description', shareDescription.slice(0, 300));
     setShareMeta('meta[property="og:image"]', 'property', 'og:image', data.backdrop || data.poster || '');
     setShareMeta('meta[property="og:type"]', 'property', 'og:type', actualShareType(data.type || type));
+    setShareMeta('meta[property="og:site_name"]', 'property', 'og:site_name', 'XLOOP');
+    setShareMeta('meta[property="og:url"]', 'property', 'og:url', window.location.href);
+    setShareMeta('meta[name="twitter:card"]', 'name', 'twitter:card', 'summary_large_image');
+    setShareMeta('meta[name="twitter:title"]', 'name', 'twitter:title', data.title + ' — XLOOP');
+    setShareMeta('meta[name="twitter:description"]', 'name', 'twitter:description', shareDescription.slice(0, 300));
+    setShareMeta('meta[name="twitter:image"]', 'name', 'twitter:image', data.backdrop || data.poster || '');
+    let canonical = document.head.querySelector('link[rel="canonical"]');
+    if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical); }
+    canonical.href = window.location.href;
 
     // ── Backdrop ─────────────────────────────────────────────────
     const bgUrl = data.backdrop || data.poster || '';
@@ -108,7 +117,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             ${descShort ? `<p class="wp-desc">${descShort}</p>` : ''}
 
-            <button class="wp-btn-list">+ MY LIST</button>
+            <a class="wp-btn-list" href="#similarGrid">Explore similar titles <span aria-hidden="true">↓</span></a>
           </div>
         </div>
 
@@ -144,7 +153,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         dlSection.id = 'downloadSection';
         dlSection.className = 'wp-inline-downloads';
         dlSection.innerHTML = `
-          <div class="wp-dl-title">Download Links</div>
+          <div class="wp-download-heading"><span class="wp-section-kicker">AVAILABLE FILES</span><div class="wp-dl-title">Download Links</div></div>
           ${downloadHtml || '<p class="dl-modal-empty">No download links available</p>'}
         `;
         document.getElementById('wpBelow').prepend(dlSection);
@@ -1286,83 +1295,87 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
 const REGIONAL_LANGS = ['Telugu', 'Tamil', 'Hindi', 'Malayalam', 'Kannada', 'Bengali', 'Marathi', 'Punjabi'];
 
 async function loadSimilar(type, currentId) {
+  const similarGrid = document.getElementById('similarGrid');
+  const freshGrid = document.getElementById('freshSuggestionsGrid');
+  const freshSection = document.getElementById('freshSuggestionsSection');
+  const setLoading = (target) => { if (target) target.innerHTML = '<div class="spinner"></div>'; };
+  setLoading(similarGrid);
+  setLoading(freshGrid);
+
   try {
-    // Fetch current item to know its genre and language
-    const selfRes  = await fetch(`/api/${(type === 'movie') ? 'movies' : 'series'}/${currentId}`);
+    const selfRes = await fetch(`/api/${type === 'movie' ? 'movies' : 'series'}/${currentId}`);
     const selfData = await selfRes.json();
-    const selfLang  = (selfData.language || '').split(',')[0].trim();
-    const selfGenre = (selfData.genre || [])[0] || '';
-    const isRegional = REGIONAL_LANGS.some(l => selfLang.toLowerCase().includes(l.toLowerCase()));
+    if (!selfRes.ok || !selfData || !selfData.title) throw new Error('Could not load recommendation context');
 
-    const apiBase = (type === 'movie') ? 'movies' : 'series';
+    const selfLang = String(selfData.language || '').split(',')[0].trim();
+    const selfGenre = Array.isArray(selfData.genre) ? (selfData.genre[0] || '') : '';
+    const isRegional = REGIONAL_LANGS.some(language => selfLang.toLowerCase().includes(language.toLowerCase()));
+    const selfId = String(currentId);
+    const seen = new Set([selfId]);
+    const keyFor = item => item.tmdbId ? String(item.tmdbId) : String(item.title || '').trim().toLowerCase();
 
-    // Fetch genre-similar using search API (supports type + genre properly)
     let similarItems = [];
-    try {
-      const selfId = String(currentId);
-    const simUrl  = `/api/search?genre=${encodeURIComponent(selfGenre)}&type=${encodeURIComponent(type)}&limit=24`;
-      const simRes  = await fetch(simUrl);
-      const simData = await simRes.json();
-      const simArr  = simData.results || simData.movies || simData.series || [];
-      const seenIds = new Set();
-      
-      // Exclude self, filter duplicates, then filter by language for regional content
-      similarItems = simArr
-        .filter(i => String(i._id) !== selfId)
-        .filter(i => {
-          const key = i.tmdbId ? String(i.tmdbId) : (i.title || '').toLowerCase();
-          if (seenIds.has(key)) return false;
-          seenIds.add(key);
+    if (selfGenre) {
+      try {
+        const response = await fetch(`/api/search?genre=${encodeURIComponent(selfGenre)}&type=${encodeURIComponent(type)}&limit=30`);
+        const payload = await response.json();
+        const candidates = payload.results || payload.movies || payload.series || [];
+        similarItems = candidates.filter(item => {
+          const key = keyFor(item);
+          if (!key || seen.has(key) || String(item._id) === selfId) return false;
+          if (isRegional) {
+            const itemLanguage = String(item.language || '').toLowerCase();
+            if (!REGIONAL_LANGS.some(language =>
+              itemLanguage.includes(language.toLowerCase()) &&
+              selfLang.toLowerCase().includes(language.toLowerCase())
+            )) return false;
+          }
+          seen.add(key);
           return true;
-        })
-        .filter(i => {
-          if (!isRegional) return true;
-          const itemLang = (i.language || '').toLowerCase();
-          return REGIONAL_LANGS.some(l =>
-            itemLang.includes(l.toLowerCase()) && selfLang.toLowerCase().includes(l.toLowerCase())
-          );
         });
-    } catch(_) {}
+      } catch (error) {
+        console.warn('[XLOOP recommendations] Similar titles unavailable:', error.message);
+      }
+    }
 
-    let latestItems = [];
+    let freshItems = [];
     try {
-      const latUrl  = `/api/search?type=${encodeURIComponent(type)}&limit=20`;
-      const latRes  = await fetch(latUrl);
-      const latData = await latRes.json();
-      const latArr  = latData.results || latData.movies || latData.series || [];
-      const seenIds = new Set(similarItems.map(i => i.tmdbId ? String(i.tmdbId) : (i.title || '').toLowerCase()));
-      
-      latestItems   = latArr.filter(i => {
-        if (String(i._id) === String(currentId)) return false;
-        const key = i.tmdbId ? String(i.tmdbId) : (i.title || '').toLowerCase();
-        if (seenIds.has(key)) return false;
-        seenIds.add(key);
+      const response = await fetch(`/api/search?type=${encodeURIComponent(type)}&limit=30`);
+      const payload = await response.json();
+      const candidates = payload.results || payload.movies || payload.series || [];
+      freshItems = candidates.filter(item => {
+        const key = keyFor(item);
+        if (!key || seen.has(key) || String(item._id) === selfId) return false;
+        seen.add(key);
         return true;
       });
-    } catch(_) {}
-
-    function makeCard(item, index) {
-      if (typeof createCard === 'function') return createCard(item, item.type || type, index || 0);
-      const href = '/watch.html?id=' + encodeURIComponent(item._id) + '&type=' + encodeURIComponent(item.type || type);
-      return '<a class="card" href="' + href + '"><img class="card-img" src="' + (item.poster || '') + '" alt="' + (item.title || '') + '" loading="lazy"><div class="card-info"><div class="card-title">' + (item.title || '') + '</div><div class="card-sub">' + (item.year || '') + ' · ' + (item.rating || 'N/A') + '</div></div></a>';
+    } catch (error) {
+      console.warn('[XLOOP recommendations] New titles unavailable:', error.message);
     }
 
-    const grid = document.getElementById('similarGrid');
-    let html = '';
+    const renderItems = (target, items, emptyMessage) => {
+      if (!target) return;
+      target.innerHTML = items.length
+        ? items.slice(0, 18).map((item, index) =>
+            typeof createCard === 'function'
+              ? createCard(item, item.type || type, index)
+              : '<a class="card" href="/watch.html?id=' + encodeURIComponent(item._id) +
+                '&type=' + encodeURIComponent(item.type || type) + '">' +
+                '<img class="card-img" src="' + (item.poster || '') + '" alt="">' +
+                '<div class="card-info"><div class="card-title">' + (item.title || '') +
+                '</div><div class="card-sub">' + (item.year || '') + ' · ' +
+                (item.rating || 'N/A') + '</div></div></a>'
+          ).join('')
+        : '<div class="empty-state">' + emptyMessage + '</div>';
+    };
 
-    // Section 1: Genre-Similar
-    if (similarItems.length > 0) {
-      html += similarItems.map((item, index) => makeCard(item, index)).join('');
-    }
-    // Section 2: Latest (as a fallback filler)
-    if (latestItems.length > 0) {
-      if (similarItems.length > 0) {
-        html += `<div class="similar-divider"><span>Latest Added</span></div>`;
-      }
-      html += latestItems.slice(0, 12).map((item, index) => makeCard(item, index)).join('');
-    }
-
-    grid.innerHTML = html || '<p style="padding:20px;color:var(--text2);">No similar content found.</p>';
+    renderItems(similarGrid, similarItems, 'No close matches are available yet.');
+    renderItems(freshGrid, freshItems, 'More titles will appear here soon.');
+    if (freshSection) freshSection.hidden = freshItems.length === 0;
     if (typeof activateLazyImages === 'function') activateLazyImages();
-  } catch (e) { console.error(e); }
+  } catch (error) {
+    console.error('[XLOOP recommendations]', error);
+    if (similarGrid) similarGrid.innerHTML = '<div class="empty-state">Recommendations are temporarily unavailable.</div>';
+    if (freshSection) freshSection.hidden = true;
+  }
 }

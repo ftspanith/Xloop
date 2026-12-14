@@ -8,9 +8,14 @@
   <meta name="theme-color" content="#08090c"/>
   <meta property="og:type" content="video.movie"/>
   <meta property="og:site_name" content="XLOOP"/>
-  <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
-  <link rel="stylesheet" href="/css/watch.css?v=20261214-copy-all-links1">
-  <link rel="stylesheet" href="/css/experience.css?v=xloop-experience-1">
+  <meta property="og:title" content="Movie details and direct download links — XLOOP"/>
+  <meta property="og:description" content="Explore movie details, available formats and individual download links on XLOOP."/>
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Movie details — XLOOP"/>
+  <meta name="twitter:description" content="Explore movie details and individual download links on XLOOP."/>
+  <link rel="stylesheet" href="/css/style.css?v=xloop-cinejoy-ui-2">
+  <link rel="stylesheet" href="/css/watch.css?v=xloop-cinejoy-ui-2">
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-cinejoy-ui-2">
 </head>
 <body class="watch-body">
 
@@ -78,17 +83,35 @@
     <div id="episodeGrid" class="ep-button-grid"></div>
   </div>
 
-  <!-- SIMILAR CONTENT -->
-  <section class="section" style="padding-bottom: 60px;">
+  <!-- CURATED RECOMMENDATIONS -->
+  <section class="section wp-recommendation-section" aria-labelledby="similarHeading">
     <div class="section-header">
-      <h2 class="section-title">Similar Content</h2>
+      <div class="wp-section-heading">
+        <span class="wp-section-kicker">FROM THE SAME WORLD</span>
+        <h2 class="section-title" id="similarHeading">More Like This</h2>
+      </div>
       <div class="slider-nav-arrows">
-        <button class="slider-btn prev" onclick="scrollSlider('similarGrid',-1)">&#8249;</button>
-        <button class="slider-btn next" onclick="scrollSlider('similarGrid',1)">&#8250;</button>
+        <button class="slider-btn prev" onclick="scrollSlider('similarGrid',-1)" aria-label="Previous similar titles">&#8249;</button>
+        <button class="slider-btn next" onclick="scrollSlider('similarGrid',1)" aria-label="Next similar titles">&#8250;</button>
       </div>
     </div>
     <div class="slider-wrap">
       <div class="slider" id="similarGrid"><div class="spinner"></div></div>
+    </div>
+  </section>
+  <section class="section wp-recommendation-section wp-fresh-suggestions" id="freshSuggestionsSection" aria-labelledby="freshSuggestionsHeading" hidden>
+    <div class="section-header">
+      <div class="wp-section-heading">
+        <span class="wp-section-kicker">KEEP EXPLORING</span>
+        <h2 class="section-title" id="freshSuggestionsHeading">New on XLOOP</h2>
+      </div>
+      <div class="slider-nav-arrows">
+        <button class="slider-btn prev" onclick="scrollSlider('freshSuggestionsGrid',-1)" aria-label="Previous new titles">&#8249;</button>
+        <button class="slider-btn next" onclick="scrollSlider('freshSuggestionsGrid',1)" aria-label="Next new titles">&#8250;</button>
+      </div>
+    </div>
+    <div class="slider-wrap">
+      <div class="slider" id="freshSuggestionsGrid"></div>
     </div>
   </section>
 </div>
@@ -113,7 +136,7 @@
 </div>
 
 <script src="/js/app.js"></script>
-<script src="/js/watch.js?v=20261214-copy-all-links1"></script>
+<script src="/js/watch.js?v=xloop-cinejoy-ui-2"></script>
 <script>
   document.getElementById("dlResolveCopyLink")?.addEventListener("click", async () => {
     const link = document.getElementById("dlResolveOpenLink");

@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@500;600;700;800;900&display=swap');
 :root{--x-bg:#08090c;--x-surface:#101216;--x-border:rgba(255,255,255,.085);--x-red:#e50914}
 html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h,64px) + 18px)}
 body{font-family:'DM Sans','Inter',system-ui,sans-serif;color:#f7f8fa;background:radial-gradient(ellipse at 50% -18%,rgba(104,24,32,.16),transparent 46%),linear-gradient(180deg,#090a0d,#07080a 52%,#090a0d);background-attachment:fixed}
@@ -42,3 +42,155 @@ a,button,input,select{-webkit-tap-highlight-color:transparent}:focus-visible{out
 
 /* Browse grids sit inside padded sections; let the grid own the page gutters. */
 .section:has(> .content-grid){padding-left:0;padding-right:0}
+
+
+/* ── XLOOP discovery system: Inter + Montserrat, responsive editorial shelves ── */
+:root{
+  --x-bg:#090a0d;
+  --x-surface:#121419;
+  --x-surface-raised:#181b22;
+  --x-border:rgba(255,255,255,.09);
+  --x-red:#e50914;
+}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h,64px) + 16px)}
+body,body.watch-body,body.collections-body{
+  width:100%;
+  max-width:100%;
+  overflow-x:clip;
+  color:#f4f5f7;
+  background:
+    radial-gradient(ellipse at 50% -18%,rgba(112,24,34,.19),transparent 47%),
+    radial-gradient(ellipse at 100% 48%,rgba(35,38,48,.12),transparent 36%),
+    linear-gradient(180deg,#0b0c10 0%,#08090c 55%,#0a0b0f 100%);
+  background-attachment:fixed;
+  font-family:'Inter',system-ui,sans-serif!important;
+}
+body :is(input,button,select,textarea){font-family:'Inter',system-ui,sans-serif}
+body :is(h1,h2,h3,h4,h5,h6,.nav-logo,.page-title,.section-title,.hero-title,.wp-title,
+.collections-hero h1,.profile-banner-copy h1,.collections-section-head h2,
+.hero-card-default h3,.card-title,.rank-number,.collections-promo h2,.wp-dl-title){
+  font-family:'Montserrat','Inter',sans-serif!important;
+}
+.navbar{
+  background:rgba(8,9,12,.84);
+  border-bottom:1px solid rgba(255,255,255,.075);
+  backdrop-filter:blur(24px) saturate(150%);
+  -webkit-backdrop-filter:blur(24px) saturate(150%);
+}
+.navbar.scrolled{background:rgba(8,9,12,.96);box-shadow:0 12px 34px rgba(0,0,0,.32)}
+.nav-logo{font-weight:900;letter-spacing:-.07em}
+.hero{
+  width:100%;
+  min-height:560px;
+  height:clamp(590px,79vh,830px);
+  border-bottom:1px solid rgba(255,255,255,.045);
+}
+.hero-bg{background-size:cover;background-position:center 22%;filter:saturate(.92) contrast(1.025)}
+.hero-content{max-width:1540px}
+.hero-title{font-weight:850;letter-spacing:-.055em;line-height:1.02}
+.hero-desc{max-width:620px}
+.section{
+  width:100%;
+  padding:clamp(23px,2.4vw,36px) clamp(16px,3.45vw,50px);
+}
+.section-header{max-width:1540px;margin:0 auto 17px;align-items:flex-end}
+.section-title{
+  font-size:clamp(1.12rem,1.7vw,1.48rem);
+  line-height:1.18;
+  font-weight:800;
+  letter-spacing:-.035em;
+}
+.see-all{white-space:nowrap}
+.slider-wrap{max-width:1540px}
+.slider{gap:clamp(11px,1.15vw,17px);padding:4px 2px 15px;scroll-snap-type:x mandatory;scrollbar-width:none}
+.card{
+  flex:0 0 clamp(150px,13.3vw,190px);
+  width:clamp(150px,13.3vw,190px);
+  min-width:0;
+  overflow:hidden;
+  border:1px solid rgba(255,255,255,.075);
+  border-radius:13px;
+  background:linear-gradient(180deg,#191b21,#111318);
+  box-shadow:0 12px 27px rgba(0,0,0,.25);
+  scroll-snap-align:start;
+}
+.card:hover{border-color:rgba(255,255,255,.2);box-shadow:0 22px 40px rgba(0,0,0,.48)}
+.card-img{width:100%;aspect-ratio:2/3;object-fit:cover}
+.card-info{padding:10px 10px 12px}
+.card-title{font-size:.79rem;font-weight:750;letter-spacing:-.018em;line-height:1.35}
+.card-sub{font-size:.66rem;line-height:1.4;color:#a5aab4}
+.card-badges-row{gap:4px}
+.rank-card{scroll-snap-align:start}
+.rank-number{font-weight:900;letter-spacing:-.1em}
+.discovery-strip{padding:clamp(18px,2vw,26px) clamp(16px,3.45vw,50px) 10px}
+.discovery-inner{
+  max-width:1540px;margin:0 auto;
+  padding:18px clamp(14px,2vw,22px);
+  border:1px solid rgba(255,255,255,.075);
+  border-radius:15px;
+  background:linear-gradient(110deg,rgba(255,255,255,.045),rgba(255,255,255,.016));
+  box-shadow:0 12px 30px rgba(0,0,0,.12);
+}
+.discovery-head strong{font-family:'Montserrat','Inter',sans-serif;font-size:.88rem;font-weight:750}
+.discovery-head span{font-size:.61rem;letter-spacing:.14em}
+.discovery-chips{gap:8px}
+.discovery-chip{
+  min-height:36px;
+  padding:8px 13px;
+  border-color:rgba(255,255,255,.1);
+  background:rgba(7,8,11,.36);
+  color:#d3d6dc;
+  font-size:.72rem;
+}
+.discovery-chip:hover{background:rgba(229,9,20,.13);border-color:rgba(229,9,20,.42)}
+.genre-discovery-strip{padding-top:12px}
+.genre-discovery-strip .discovery-chip i{background:#747c8a}
+.collections-promo{
+  width:calc(100% - clamp(32px,6.9vw,100px));
+  max-width:1440px;
+  margin:28px auto 32px;
+  border-color:rgba(255,255,255,.1);
+  background:
+    radial-gradient(ellipse at 90% 50%,rgba(229,9,20,.18),transparent 34%),
+    linear-gradient(110deg,#171116,#101116 60%,#160e11);
+}
+.collections-promo h2{font-weight:800;letter-spacing:-.045em}
+.collections-promo-link{white-space:nowrap}
+.page-header{background:radial-gradient(ellipse at 8% 0%,rgba(229,9,20,.12),transparent 44%),linear-gradient(180deg,rgba(255,255,255,.018),transparent)}
+.watch-body{background-color:#08090c}
+.collections-body{background-color:#08090c}
+.collections-main{max-width:1540px}
+.collections-hero h1,.profile-banner-copy h1,.collections-section-head h2{font-weight:850;letter-spacing:-.055em}
+.hero-collection-card{border-color:rgba(255,255,255,.09)}
+@media(max-width:900px){
+  .navbar{padding-inline:16px}
+  .section{padding-inline:22px}
+}
+@media(max-width:680px){
+  .hero{height:72vh;min-height:550px;max-height:720px}
+  .hero-title{font-size:clamp(2.1rem,8.6vw,3.35rem)}
+  .section{padding:21px 14px}
+  .section-header{margin-bottom:13px}
+  .section-title{font-size:1.04rem}
+  .slider{gap:10px;padding-bottom:12px}
+  .card{flex-basis:148px;width:148px;border-radius:11px}
+  .card-info{padding:8px 8px 10px}
+  .card-title{font-size:.73rem}
+  .discovery-strip{padding:16px 14px 8px}
+  .discovery-inner{padding:14px;border-radius:13px}
+  .discovery-head strong{font-size:.8rem}
+  .discovery-head span{font-size:.53rem}
+  .discovery-chip{min-height:33px;padding:7px 10px;font-size:.66rem}
+  .genre-discovery-strip .discovery-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:3px;scrollbar-width:none}
+  .genre-discovery-strip .discovery-chip{flex:0 0 auto}
+  .collections-promo{width:calc(100% - 28px);margin:20px auto 24px;padding:20px 16px;align-items:flex-start;flex-direction:column}
+  .collections-promo-link{width:100%;justify-content:center}
+}
+@media(max-width:390px){
+  .card{flex-basis:140px;width:140px}
+  .section{padding-inline:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .card,.discovery-chip,.collections-promo-link{transition:none!important}
+}

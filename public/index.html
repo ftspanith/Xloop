@@ -3,14 +3,18 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, viewport-fit=cover"/>
-  <title>XLOOP — Stream & Download Movies, Series</title>
-  <meta name="description" content="Discover trending movies, Telugu cinema, TV series and anime on XLOOP. Explore rich film metadata and direct download links in one place."/>
-  <meta name="theme-color" content="#08090c"/>
+  <title>XLOOP — Discover Movies, Series & Anime</title>
+  <meta name="description" content="Discover trending movies, Telugu cinema, TV series and anime on XLOOP. Browse curated picks, explore rich movie details and find individual download links."/>
+  <meta name="theme-color" content="#090a0d"/>
+  <meta property="og:site_name" content="XLOOP"/>
   <meta property="og:title" content="XLOOP — Discover Your Next Story"/>
-  <meta property="og:description" content="Trending movies, TV series, anime and direct download links."/>
+  <meta property="og:description" content="Explore trending movies, series, anime and curated cinema collections on XLOOP."/>
   <meta property="og:type" content="website"/>
-  <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1"/>
-  <link rel="stylesheet" href="/css/experience.css?v=xloop-experience-1"/>
+  <meta name="twitter:card" content="summary"/>
+  <meta name="twitter:title" content="XLOOP — Discover Your Next Story"/>
+  <meta name="twitter:description" content="Explore trending movies, series, anime and curated cinema collections on XLOOP."/>
+  <link rel="stylesheet" href="/css/style.css?v=xloop-cinejoy-ui-2"/>
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-cinejoy-ui-2"/>
 
 <!-- Vercel Web Analytics -->
 <script type="module">
@@ -69,10 +73,25 @@
     <a class="discovery-chip" href="/movies.html?lang=Telugu"><i></i> Telugu</a><a class="discovery-chip" href="/movies.html?lang=Tamil"><i></i> Tamil</a><a class="discovery-chip" href="/movies.html?lang=Hindi"><i></i> Hindi</a><a class="discovery-chip" href="/movies.html?lang=Malayalam"><i></i> Malayalam</a><a class="discovery-chip" href="/movies.html?lang=English"><i></i> English</a><a class="discovery-chip" href="/anime.html"><i></i> Anime</a>
   </div>
 </div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Top 10 in XLOOP Today</h2><a href="/movies.html?sort=views" class="see-all">Explore all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('rankSlider',-1)" aria-label="Previous Top 10">&#8249;</button><div class="slider" id="rankSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('rankSlider',1)" aria-label="Next Top 10">&#8250;</button></div></section>
+<!-- GENRE DISCOVERY -->
+<section class="discovery-strip genre-discovery-strip">
+  <div class="discovery-inner">
+    <div class="discovery-head"><strong>Browse by genre</strong><span>FIND YOUR NEXT WATCH</span></div>
+    <div class="discovery-chips">
+      <a class="discovery-chip" href="/movies.html?genre=Action"><i></i> Action</a>
+      <a class="discovery-chip" href="/movies.html?genre=Thriller"><i></i> Thriller</a>
+      <a class="discovery-chip" href="/movies.html?genre=Drama"><i></i> Drama</a>
+      <a class="discovery-chip" href="/movies.html?genre=Comedy"><i></i> Comedy</a>
+      <a class="discovery-chip" href="/movies.html?genre=Romance"><i></i> Romance</a>
+      <a class="discovery-chip" href="/movies.html?genre=Horror"><i></i> Horror</a>
+      <a class="discovery-chip" href="/movies.html?genre=Science%20Fiction"><i></i> Sci-Fi</a>
+    </div>
+  </div>
+</section>
+<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Top 10 on XLOOP Today</h2><a href="/movies.html?sort=views" class="see-all">Explore all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('rankSlider',-1)" aria-label="Previous Top 10">&#8249;</button><div class="slider" id="rankSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('rankSlider',1)" aria-label="Next Top 10">&#8250;</button></div></section>
 <section class="section"><div class="section-header"><h2 class="section-title"><span></span> Trending Movies</h2><a href="/movies.html?sort=views" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('trendingMovieSlider',-1)" aria-label="Previous trending movies">&#8249;</button><div class="slider" id="trendingMovieSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('trendingMovieSlider',1)" aria-label="Next trending movies">&#8250;</button></div></section>
 <section class="section"><div class="section-header"><h2 class="section-title"><span></span> Trending Series</h2><a href="/shows.html?sort=views" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('trendingSeriesSlider',-1)" aria-label="Previous trending series">&#8249;</button><div class="slider" id="trendingSeriesSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('trendingSeriesSlider',1)" aria-label="Next trending series">&#8250;</button></div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Recently Added</h2><a href="/movies.html" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('latestSlider',-1)" aria-label="Previous latest movies">&#8249;</button><div class="slider" id="latestSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('latestSlider',1)" aria-label="Next latest movies">&#8250;</button></div></section>
+<section class="section"><div class="section-header"><h2 class="section-title"><span></span> New on XLOOP</h2><a href="/movies.html" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('latestSlider',-1)" aria-label="Previous latest movies">&#8249;</button><div class="slider" id="latestSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('latestSlider',1)" aria-label="Next latest movies">&#8250;</button></div></section>
 <section class="section"><div class="section-header"><h2 class="section-title"><span></span> Top Rated Movies</h2><a href="/movies.html?sort=rating" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('topRatedSlider',-1)" aria-label="Previous top rated movies">&#8249;</button><div class="slider" id="topRatedSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('topRatedSlider',1)" aria-label="Next top rated movies">&#8250;</button></div></section>
 <section class="section"><div class="section-header"><h2 class="section-title"><span></span> Telugu Picks</h2><a href="/movies.html?lang=Telugu" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('teluguSlider',-1)" aria-label="Previous Telugu picks">&#8249;</button><div class="slider" id="teluguSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('teluguSlider',1)" aria-label="Next Telugu picks">&#8250;</button></div></section>
 <section class="section"><div class="section-header"><h2 class="section-title"><span></span> Hollywood & English</h2><a href="/movies.html?lang=English" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('englishSlider',-1)" aria-label="Previous English picks">&#8249;</button><div class="slider" id="englishSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('englishSlider',1)" aria-label="Next English picks">&#8250;</button></div></section>

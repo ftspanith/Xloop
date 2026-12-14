@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&display=swap');
+/* Shared Inter and Montserrat fonts are loaded by experience.css. */
 /* XLOOP COLLECTIONS */
 .collections-body{background:#050506}
 .collections-main{width:100%;max-width:1440px;margin:0 auto;padding-top:var(--nav-h)}
