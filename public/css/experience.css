@@ -1263,3 +1263,8 @@ body .nav-links a.active{color:#fff;background:rgba(229,9,20,.12);border-radius:
 .pagination-wrap .pagination-arrow-btn:hover{border-color:rgba(229,9,20,.42);background:rgba(229,9,20,.12)}
 .pagination-arrow-icon{display:block;width:16px;height:16px;flex:0 0 16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media(prefers-reduced-motion:reduce){body .section-title::after,body .nav-links a.active::after{animation:none!important;transition:none!important}}
+
+
+/* Keep the mobile menu out of layout until opened. */
+#mobileNavOverlay:not(.open){display:none!important;pointer-events:none!important}
+#mobileNavOverlay.open{display:flex!important;pointer-events:auto!important}
