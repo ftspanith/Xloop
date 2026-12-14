@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Telugu Stars — XLOOP Collections</title>
+<meta name="description" content="Explore Telugu heroes and their filmographies from the XLOOP movie library.">
+<link rel="stylesheet" href="/css/style.css?v=collections-1">
+<link rel="stylesheet" href="/css/collections.css?v=collections-1">
+</head>
+<body class="collections-body">
+<nav class="navbar" id="navbar">
+  <div class="nav-inner">
+    <a href="/" class="nav-logo">XLOOP</a>
+    <ul class="nav-links">
+      <li><a href="/">Home</a></li><li><a href="/movies.html">Movies</a></li>
+      <li><a href="/collections.html" class="active">Collections</a></li>
+      <li><a href="/shows.html">TV Shows</a></li><li><a href="/anime.html">Anime</a></li>
+    </ul>
+    <div class="nav-right">
+      <a href="/search.html" class="nav-search-icon" aria-label="Search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg></a>
+      <button class="nav-hamburger" onclick="openMobileNav()" aria-label="Open menu">☰</button>
+    </div>
+  </div>
+</nav>
+<main class="collections-main">
+  <section class="collections-intro">
+    <div class="collections-kicker"><span></span> XLOOP ORIGINAL COLLECTION</div>
+    <h1>Telugu <em>Stars.</em></h1>
+    <p>One library. Every chapter. Explore the people behind the films already in XLOOP.</p>
+    <div class="collections-stats" id="collectionsStats"><div><strong>18</strong><span>HEROES</span></div><i></i><div><strong>—</strong><span>FILMS IN LIBRARY</span></div></div>
+    <div class="collections-orbit collections-orbit-one"></div><div class="collections-orbit collections-orbit-two"></div>
+  </section>
+  <section class="hero-index-view" id="heroIndexView">
+    <div class="collections-section-head"><div><span class="collections-eyebrow">THE LINE-UP</span><h2>Meet the heroes</h2><p>Choose a name to explore the filmography available in XLOOP.</p></div><span class="collections-result-count" id="heroResultCount">18 heroes</span></div>
+    <div class="hero-tools">
+      <label class="hero-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"></circle><path d="m16.5 16.5 4 4"></path></svg><input id="heroSearch" type="search" placeholder="Find a hero..." autocomplete="off"><kbd>/</kbd></label>
+      <select id="heroSort" class="collections-select" aria-label="Sort heroes"><option value="featured">Curated order</option><option value="name">Name A–Z</option><option value="movies">Most movies</option></select>
+    </div>
+    <div class="hero-collection-grid" id="heroCollectionGrid"><div class="collections-loading"><span></span><span></span><span></span></div></div>
+    <div class="collections-note" id="collectionsNote">Only movie records already present in the XLOOP database are included.</div>
+  </section>
+  <section class="hero-profile-view" id="heroProfileView" hidden>
+    <button class="profile-back" id="profileBack" type="button">← All heroes</button>
+    <div class="profile-banner"><div class="profile-banner-image" id="profileBannerImage"></div><div class="profile-banner-shade"></div>
+      <div class="profile-banner-copy"><span class="collections-kicker"><span></span> XLOOP FILMOGRAPHY</span><h1 id="profileName">Hero</h1><p id="profileBio">Loading profile...</p><div class="profile-facts" id="profileFacts"></div></div>
+    </div>
+    <div class="profile-filmography">
+      <div class="collections-section-head"><div><span class="collections-eyebrow">THE COMPLETE LIBRARY MATCH</span><h2>Filmography</h2><p id="filmographySub">Movies available in XLOOP.</p></div><span class="collections-result-count" id="filmographyCount">0 movies</span></div>
+      <div class="filmography-tools">
+        <label class="hero-search film-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"></circle><path d="m16.5 16.5 4 4"></path></svg><input id="filmSearch" type="search" placeholder="Search this filmography..." autocomplete="off"></label>
+        <select id="filmYear" class="collections-select" aria-label="Filter by year"><option value="">All years</option></select>
+        <select id="filmGenre" class="collections-select" aria-label="Filter by genre"><option value="">All genres</option></select>
+        <select id="filmQuality" class="collections-select" aria-label="Filter by quality"><option value="">All qualities</option><option value="4K">4K</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="480p">480p</option></select>
+        <select id="filmSort" class="collections-select" aria-label="Sort filmography"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="rating">Top rated</option><option value="title">Title A–Z</option></select>
+      </div>
+      <div class="filmography-grid" id="filmographyGrid"></div>
+      <div class="filmography-empty" id="filmographyEmpty" hidden>No matching movies from this hero are currently in the XLOOP database.</div>
+    </div>
+  </section>
+</main>
+<footer class="footer collections-footer">
+  <div class="collections-footer-line"><a href="/" class="nav-logo">XLOOP</a><span>Every Story has a Home.</span></div>
+  <div class="collections-footer-links"><a href="/movies.html">Movies</a><a href="/collections.html">Collections</a><a href="/search.html">Search</a><a href="/admin/login.html">Admin</a></div>
+  <div class="collections-footer-mark">XLOOP</div>
+</footer>
+<div class="mobile-nav-overlay" id="mobileNavOverlay">
+  <button class="mobile-nav-close" onclick="closeMobileNav()" aria-label="Close menu">×</button><a href="/" class="nav-logo">XLOOP</a>
+  <a href="/">Home</a><a href="/movies.html">Movies</a><a href="/collections.html">Collections</a><a href="/shows.html">TV Shows</a><a href="/anime.html">Anime</a><a href="/search.html">Search</a>
+</div>
+<script src="/js/app.js?v=collections-1"></script>
+<script src="/js/collections.js?v=collections-1"></script>
+</body>
+</html>

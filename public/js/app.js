@@ -533,6 +533,7 @@ function openMobileNav() {
       <a href="/" class="nav-logo" style="font-size:2rem;letter-spacing:-1px;margin-bottom:16px;">XLOOP</a>
       <a href="/" onclick="closeMobileNav()">Home</a>
       <a href="/movies.html" onclick="closeMobileNav()">Movies</a>
+      <a href="/collections.html" onclick="closeMobileNav()">Collections</a>
       <a href="/shows.html" onclick="closeMobileNav()">TV Shows</a>
       <a href="/anime.html" onclick="closeMobileNav()">Anime</a>
       <a href="/search.html" onclick="closeMobileNav()">Search</a>

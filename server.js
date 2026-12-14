@@ -157,6 +157,7 @@ app.use(async (req, res, next) => {
 app.use('/api/auth',         require('./routes/auth'));
 app.use('/api/downloads',     require('./routes/downloads'));
 app.use('/api/movies',       require('./routes/movies'));
+app.use('/api/collections',  require('./routes/collections'));
 app.use('/api/series',       require('./routes/series'));
 app.use('/api/search',       require('./routes/search'));
 app.use('/api/import',       require('./routes/import'));
