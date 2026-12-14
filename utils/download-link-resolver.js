@@ -1094,8 +1094,13 @@ function createDownloadLinkResolver(options = {}) {
       }
 
       const attempts = await Promise.allSettled(optionJobs.map(async run => {
+        const optionStartedAt = Date.now();
         try {
-          return await run();
+          const result = await run();
+          return result ? {
+            ...result,
+            optionDurationMs: Math.max(0, Date.now() - optionStartedAt),
+          } : null;
         } catch (error) {
           if (error && error.code === 'REQUEST_ABORTED') throw error;
           return null;
@@ -1109,12 +1114,12 @@ function createDownloadLinkResolver(options = {}) {
           : null)
         .filter(Boolean)
         .sort((a, b) =>
-          (Number(a.result.probeDurationMs) || 0) - (Number(b.result.probeDurationMs) || 0)
+          (Number(a.result.optionDurationMs) || 0) - (Number(b.result.optionDurationMs) || 0)
           || a.index - b.index
         );
 
       if (successful.length) {
-        const { probeDurationMs, ...winner } = successful[0].result;
+        const { probeDurationMs, optionDurationMs, ...winner } = successful[0].result;
         return winner;
       }
 
