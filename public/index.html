@@ -224,16 +224,6 @@
     if (q) window.location.href = `/search.html?q=${encodeURIComponent(q)}`;
   });
   // Mobile nav
-  const backTop = document.getElementById('mobileBackTop');
-  const updateBackTop = () => backTop && backTop.classList.toggle('visible', window.scrollY > 520);
-  window.addEventListener('scroll', updateBackTop, { passive: true });
-  updateBackTop();
-  backTop && backTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
-  document.querySelectorAll('.dock-link').forEach(link => {
-    if (link.getAttribute('href') === window.location.pathname || (window.location.pathname === '/' && link.getAttribute('href') === '/')) {
-      link.classList.add('active');
-    } else link.classList.remove('active');
-  });
 </script>
 </body>
 </html>

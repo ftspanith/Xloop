@@ -555,3 +555,50 @@ if(event.target===active||active.contains(event.target)){reset(active);active=nu
 });
 window.addEventListener('blur',function(){reset(active);active=null;});
 })();
+
+
+
+/* Shared Cinejoy-style compact mobile chrome, available on every XLOOP public page. */
+(function(){
+  function installMobileChrome(){
+    if(!document.querySelector('.mobile-brandbar')){
+      const header=document.createElement('div');
+      header.className='mobile-brandbar';
+      header.setAttribute('aria-label','XLOOP quick header');
+      header.innerHTML='<a href="/" class="mobile-brandmark" aria-label="XLOOP home"><span class="mobile-brand-symbol">X</span><span class="mobile-brand-word">XLOOP</span></a><a href="/search.html" class="mobile-chat-control" aria-label="Search and discover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/></svg></a>';
+      document.body.appendChild(header);
+    }
+    if(!document.querySelector('.mobile-dock')){
+      const dock=document.createElement('nav');
+      dock.className='mobile-dock';
+      dock.setAttribute('aria-label','Quick navigation');
+      dock.innerHTML='<a href="/" class="dock-link" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></a><a href="/movies.html" class="dock-link" aria-label="Movies" title="Movies"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="m4 9 16-5M4 15l16-5M8 4l4 5M16 4l4 5M8 15l4 5M16 15l4 5"/></svg></a><a href="/shows.html" class="dock-link" aria-label="TV Shows" title="TV Shows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="m8 3 4 3 4-3"/></svg></a><a href="/collections.html" class="dock-link" aria-label="Collections" title="Collections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.8A1.8 1.8 0 0 1 7.8 2h8.4A1.8 1.8 0 0 1 18 3.8V22l-6-4-6 4z"/></svg></a><a href="/search.html" class="dock-link" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.5 4.5"/></svg></a><a href="/admin/login.html" class="dock-link" aria-label="Admin" title="Admin"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.3 1-1.4 2.4-1.6-.6a8 8 0 0 1-1.6.9l-.3 1.7h-2.8l-.3-1.7a8 8 0 0 1-1.6-.9l-1.6.6-1.4-2.4 1.3-1a7 7 0 0 1 0-1.9l-1.3-1 1.4-2.4 1.6.6a8 8 0 0 1 1.6-.9l.3-1.7h2.8l.3 1.7a8 8 0 0 1 1.6.9l1.6-.6 1.4 2.4-1.3 1a7 7 0 0 1-.1 1.9z"/></svg></a>';
+      document.body.appendChild(dock);
+    }
+    let backTop=document.querySelector('.mobile-back-top');
+    if(!backTop){
+      backTop=document.createElement('button');
+      backTop.className='mobile-back-top';
+      backTop.type='button';
+      backTop.setAttribute('aria-label','Back to top');
+      backTop.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 14 7-7 7 7M12 7v13"/></svg>';
+      document.body.appendChild(backTop);
+    }
+    const path=window.location.pathname.replace(/\/$/,'')||'/';
+    document.querySelectorAll('.dock-link').forEach(link=>{
+      const href=link.getAttribute('href');
+      const active=(path==='/'&&href==='/')||
+        (href==='/movies.html'&&(path==='/movies.html'||path==='/anime.html'))||
+        (href==='/shows.html'&&path==='/shows.html')||
+        (href==='/collections.html'&&path==='/collections.html')||
+        (href==='/search.html'&&(path==='/search.html'||path==='/watch.html'));
+      link.classList.toggle('active',active);
+    });
+    const update=()=>backTop.classList.toggle('visible',window.scrollY>520);
+    window.addEventListener('scroll',update,{passive:true});
+    backTop.addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
+    update();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installMobileChrome,{once:true});
+  else installMobileChrome();
+})();
