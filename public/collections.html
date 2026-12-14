@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Telugu Stars — XLOOP Collections</title>
 <meta name="description" content="Explore Telugu heroes and their filmographies from the XLOOP movie library.">
-<link rel="stylesheet" href="/css/style.css?v=collections-1">
-<link rel="stylesheet" href="/css/collections.css?v=collections-1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="/css/style.css?v=collections-2">
+<link rel="stylesheet" href="/css/collections.css?v=collections-2">
 </head>
 <body class="collections-body">
 <nav class="navbar" id="navbar">
@@ -24,22 +26,22 @@
   </div>
 </nav>
 <main class="collections-main">
-  <section class="collections-intro">
-    <div class="collections-kicker"><span></span> XLOOP ORIGINAL COLLECTION</div>
-    <h1>Telugu <em>Stars.</em></h1>
-    <p>One library. Every chapter. Explore the people behind the films already in XLOOP.</p>
-    <div class="collections-stats" id="collectionsStats"><div><strong>18</strong><span>HEROES</span></div><i></i><div><strong>—</strong><span>FILMS IN LIBRARY</span></div></div>
-    <div class="collections-orbit collections-orbit-one"></div><div class="collections-orbit collections-orbit-two"></div>
-  </section>
+  <section class="collections-hero">
+<div class="collections-hero-glow collections-glow-a"></div><div class="collections-hero-glow collections-glow-b"></div>
+<div class="collections-hero-inner"><div class="collections-kicker"><span class="kicker-pulse"></span> THE PEOPLE BEHIND THE FRAME</div>
+<h1>Telugu cinema.<br><em>By the people.</em></h1><p>A living archive of the faces that shape the stories. Explore their journeys through the movies already in XLOOP.</p>
+<div class="collections-hero-foot"><div class="collections-stats" id="collectionsStats"><div><strong>18</strong><span>HEROES</span></div><i></i><div><strong>—</strong><span>LIBRARY FILMS</span></div></div><span class="collections-edition">XLOOP <b>COLLECTIONS</b> <i>·</i> VOL. 01</span></div></div>
+<div class="collections-hero-art" aria-hidden="true"><span>18</span><i></i><b>STORIES<br>IN FRAME</b></div>
+</section>
   <section class="hero-index-view" id="heroIndexView">
-    <div class="collections-section-head"><div><span class="collections-eyebrow">THE LINE-UP</span><h2>Meet the heroes</h2><p>Choose a name to explore the filmography available in XLOOP.</p></div><span class="collections-result-count" id="heroResultCount">18 heroes</span></div>
-    <div class="hero-tools">
-      <label class="hero-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"></circle><path d="m16.5 16.5 4 4"></path></svg><input id="heroSearch" type="search" placeholder="Find a hero..." autocomplete="off"><kbd>/</kbd></label>
-      <select id="heroSort" class="collections-select" aria-label="Sort heroes"><option value="featured">Curated order</option><option value="name">Name A–Z</option><option value="movies">Most movies</option></select>
-    </div>
-    <div class="hero-collection-grid" id="heroCollectionGrid"><div class="collections-loading"><span></span><span></span><span></span></div></div>
-    <div class="collections-note" id="collectionsNote">Only movie records already present in the XLOOP database are included.</div>
-  </section>
+<div class="collections-section-head"><div><span class="collections-eyebrow">THE LINE-UP <i></i> 01 / HEROES</span><h2>Meet the <em>leading men.</em></h2><p>Move across a portrait to get a closer look. Open a card for the full filmography.</p></div>
+<div class="collections-live-count"><span class="live-dot"></span><strong id="heroResultCount">18</strong><span>PROFILES</span></div></div>
+<div class="hero-toolbar">
+<label class="hero-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5"></circle><path d="m16.5 16.5 4 4"></path></svg><input id="heroSearch" type="search" placeholder="Search a hero..." autocomplete="off" aria-label="Search heroes"><kbd>/</kbd><button class="search-clear" id="heroSearchClear" type="button" aria-label="Clear search" hidden>×</button></label>
+<div class="hero-sort"><span class="sort-label">SORT BY</span><div class="sort-pills" role="group" aria-label="Sort heroes"><button type="button" class="sort-pill active" data-sort="featured" aria-pressed="true">Featured</button><button type="button" class="sort-pill" data-sort="movies" aria-pressed="false">Most films</button><button type="button" class="sort-pill" data-sort="name" aria-pressed="false">A–Z</button></div></div></div>
+<div class="hero-collection-grid" id="heroCollectionGrid"><div class="collections-loading"><span></span><span></span><span></span></div></div>
+<div class="collections-grid-foot"><span>18 NAMES. ONE CINEMA.</span><span id="collectionsNote">Only films already in the XLOOP library are shown.</span></div>
+</section>
   <section class="hero-profile-view" id="heroProfileView" hidden>
     <button class="profile-back" id="profileBack" type="button">← All heroes</button>
     <div class="profile-banner"><div class="profile-banner-image" id="profileBannerImage"></div><div class="profile-banner-shade"></div>
@@ -47,13 +49,13 @@
     </div>
     <div class="profile-filmography">
       <div class="collections-section-head"><div><span class="collections-eyebrow">THE COMPLETE LIBRARY MATCH</span><h2>Filmography</h2><p id="filmographySub">Movies available in XLOOP.</p></div><span class="collections-result-count" id="filmographyCount">0 movies</span></div>
-      <div class="filmography-tools">
-        <label class="hero-search film-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"></circle><path d="m16.5 16.5 4 4"></path></svg><input id="filmSearch" type="search" placeholder="Search this filmography..." autocomplete="off"></label>
-        <select id="filmYear" class="collections-select" aria-label="Filter by year"><option value="">All years</option></select>
-        <select id="filmGenre" class="collections-select" aria-label="Filter by genre"><option value="">All genres</option></select>
-        <select id="filmQuality" class="collections-select" aria-label="Filter by quality"><option value="">All qualities</option><option value="4K">4K</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="480p">480p</option></select>
-        <select id="filmSort" class="collections-select" aria-label="Sort filmography"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="rating">Top rated</option><option value="title">Title A–Z</option></select>
-      </div>
+      <div class="filmography-toolbar">
+<label class="hero-search film-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5"></circle><path d="m16.5 16.5 4 4"></path></svg><input id="filmSearch" type="search" placeholder="Find a title in this filmography..." autocomplete="off" aria-label="Search this filmography"></label>
+<label class="filter-field"><span>YEAR</span><select id="filmYear" class="collections-select"><option value="">All years</option></select></label>
+<label class="filter-field"><span>GENRE</span><select id="filmGenre" class="collections-select"><option value="">All genres</option></select></label>
+<label class="filter-field"><span>QUALITY</span><select id="filmQuality" class="collections-select"><option value="">All quality</option><option value="4K">4K</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="480p">480p</option></select></label>
+<label class="filter-field"><span>SORT</span><select id="filmSort" class="collections-select"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="rating">Top rated</option><option value="title">Title A–Z</option></select></label>
+</div>
       <div class="filmography-grid" id="filmographyGrid"></div>
       <div class="filmography-empty" id="filmographyEmpty" hidden>No matching movies from this hero are currently in the XLOOP database.</div>
     </div>
@@ -62,13 +64,13 @@
 <footer class="footer collections-footer">
   <div class="collections-footer-line"><a href="/" class="nav-logo">XLOOP</a><span>Every Story has a Home.</span></div>
   <div class="collections-footer-links"><a href="/movies.html">Movies</a><a href="/collections.html">Collections</a><a href="/search.html">Search</a><a href="/admin/login.html">Admin</a></div>
-  <div class="collections-footer-mark">XLOOP</div>
+  <div class="collections-footer-bottom"><span>BUILT FOR THE LOVE OF CINEMA</span><span>© XLOOP</span></div>
 </footer>
 <div class="mobile-nav-overlay" id="mobileNavOverlay">
   <button class="mobile-nav-close" onclick="closeMobileNav()" aria-label="Close menu">×</button><a href="/" class="nav-logo">XLOOP</a>
   <a href="/">Home</a><a href="/movies.html">Movies</a><a href="/collections.html">Collections</a><a href="/shows.html">TV Shows</a><a href="/anime.html">Anime</a><a href="/search.html">Search</a>
 </div>
-<script src="/js/app.js?v=collections-1"></script>
-<script src="/js/collections.js?v=collections-1"></script>
+<script src="/js/app.js?v=collections-2"></script>
+<script src="/js/collections.js?v=collections-2"></script>
 </body>
 </html>
