@@ -57,7 +57,7 @@
     "disable-sharing": "node scripts/disable-sharing.js",
     "enable-sharing": "node scripts/enable-sharing.js",
     "test": "node --test tests/*.test.js test/*.test.js",
-    "test:all": "npm run test:pipeline-safety && npm run test:scraper-intelligence && npm run test:video-formats && npm run test:importer-metadata && npm run test:telegram-ingestion && npm run test:metadata-search && npm run test:media-ui && npm run test:search-ui && npm run test:quickpaste && npm run test:telegram-sync && npm run test:extracted-link-merge && npm run test:analytics-html",
+    "test:all": "npm test",
     "test:unit": "node --test tests/*.test.js",
     "test:integration": "node --test test/*.test.js",
     "test:watch": "nodemon --exec 'node --test tests/*.test.js test/*.test.js' --watch tests --watch test --watch utils --watch routes --watch public/js",
