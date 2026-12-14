@@ -98,10 +98,18 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
   }
 
   let browser;
+  let page;
+  let ownsBrowser = false;
   let prompt;
   try {
-    browser = await puppeteer.launch(buildLaunchOptions(env));
-    const page = await browser.newPage();
+    const browserUrl = String(env.PUPPETEER_BROWSER_URL || '').trim();
+    if (browserUrl) {
+      browser = await puppeteer.connect({ browserURL: validateBrowserUrl(browserUrl) });
+    } else {
+      browser = await puppeteer.launch(buildLaunchOptions(env));
+      ownsBrowser = true;
+    }
+    page = await browser.newPage();
     page.setDefaultNavigationTimeout(60_000);
     const response = await page.goto(normalizedSource, {
       waitUntil: 'domcontentloaded',
@@ -112,10 +120,6 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
     output.write('Complete any normal verification manually in that window.\n');
     output.write('When the page is accessible, return here and press Enter.\n');
     output.write('No CAPTCHA solver, stealth plugin, proxy rotation, or access-control bypass is used.\n\n');
-
-    if (!input.isTTY && !dependencies.allowNonTtyPrompt) {
-      throw new Error('Manual browser mode needs an interactive terminal (TTY).');
-    }
 
     prompt = readline.createInterface({ input, output });
     await prompt.question('Press Enter after manual verification: ');
@@ -153,7 +157,11 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
     return result;
   } finally {
     if (prompt) prompt.close();
-    if (browser) await browser.close().catch(() => {});
+    if (page) await page.close().catch(() => {});
+    if (browser) {
+      if (ownsBrowser) await browser.close().catch(() => {});
+      else if (typeof browser.disconnect === 'function') browser.disconnect();
+    }
   }
 }
 
@@ -173,6 +181,7 @@ if (require.main === module) {
 module.exports = {
   validateSourceUrl,
   validateNavigatedUrl,
+  validateBrowserUrl,
   buildLaunchOptions,
   runManualBrowser,
 };
