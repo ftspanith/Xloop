@@ -161,11 +161,11 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
       }
     }
 
-    output.write('\\nNamed provider control diagnostics (no values or signed query data):\\n');
+    output.write('\nNamed provider control diagnostics (no values or signed query data):\n');
     if (!providerControls.length) {
-      output.write('No exact Cloud Download R2 / FSL V2 R2 / Direct Server MGT controls were found in the accessible DOM.\\n');
+      output.write('No exact Cloud Download R2 / FSL V2 R2 / Direct Server MGT controls were found in the accessible DOM.\n');
     } else {
-      output.write(JSON.stringify(providerControls, null, 2) + '\\n');
+      output.write(JSON.stringify(providerControls, null, 2) + '\n');
     }
 
     return result;
