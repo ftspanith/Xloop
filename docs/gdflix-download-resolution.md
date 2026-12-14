@@ -1,38 +1,41 @@
 # GDFlix on-demand download resolution
 
-Xloop keeps the original GDFlix file page as the durable source URL. It does not save a generated Fast DL, Instant DL or Cloud URL in MongoDB.
+Xloop keeps the original GDFlix file page as the durable source URL. It does not save generated Fast DL, Instant DL, Cloud or Index destination URLs in MongoDB.
 
 ## Click flow
 
-1. A Telegram scrape stores the GDFlix source URL exactly as supplied. Rotating hostnames are not rewritten on the download record.
-2. Only when a user clicks that file's Download button, Xloop fetches that one GDFlix page.
-3. The resolver extracts only links whose visible/accessible label identifies **Cloud**, **Fast DL**, or **Instant DL**. Generic index, mirror and unrelated links are ignored.
-4. Candidates are tried in the configured order (default: Cloud, Fast DL, Instant DL).
-5. Each candidate is checked with a bounded HTTP Range GET (\`bytes=0-1023\`). The resolver follows a limited HTTPS redirect chain, verifies public DNS addresses and rejects HTML/JSON error, login or challenge pages. It does not fetch the complete media file.
-6. A verified destination is returned to the browser for that click only. If none verifies, the API responds with \`NO_WORKING_DOWNLOAD_LINK\` and the watch page opens the original saved GDFlix page.
+1. A Telegram scrape stores the original GDFlix source URL. Rotating source hostnames are followed at click time and are not rewritten on the download record.
+2. Only when a user clicks that file's Download button, Xloop fetches that one GDFlix page with a fresh request.
+3. The resolver extracts Instant DL, Fast DL, FAST CLOUD / ZIPDISK and GD Index Links options from the page.
+4. A direct Fast/Instant URL is checked with a small HTTP Range request.
+5. A Cloud option that points to the provider's `/cloud/` page is opened once. When the page exposes its own `taskaction` request and fresh `key`/ `action_token` values, Xloop submits that page's Cloud action using the same page session cookies and host header. The resulting `visit_url`/`url` is then checked.
+6. An Index option that points to `/wfile/` is opened once. Xloop extracts file-like/download anchors from that listing and verifies each candidate in a bounded set.
+7. If the static Instant URL is unavailable or fails, Xloop may submit the page's own Instant action to the matching `/mfile/` path using the fresh `key` and `action_token` from that same page response.
+8. Each resulting candidate is checked using `Range: bytes=0-1023`. The resolver follows a limited HTTPS redirect chain, verifies public DNS addresses and rejects HTML/JSON error, login or challenge responses. It never downloads the full media file.
+9. A verified destination is returned to the browser for that click only. If nothing verifies, the API responds with `NO_WORKING_DOWNLOAD_LINK` and the watch page keeps its original-page fallback.
 
-There is no generated-link cache and no generated URL is written back to the database. A later click repeats the scrape and verification, so expired links are not reused.
+All provider page data, cookies, action tokens and generated URLs remain in request memory only. They are not cached or written to MongoDB. A later click repeats the entire flow, so expired URLs and tokens are not reused.
 
-## Observed GDFlix page variants
+## Concurrency
 
-Some GDFlix file pages expose a static **Instant DL** URL directly in the page HTML, while **FAST CLOUD / ZIPDISK** points to a Cloud generator route. The latter may return an HTML page whose button submits a separate POST using page/session challenge state. Xloop classifies that label as Cloud, but it does not replay interactive generator POSTs or manufacture/submit Cloudflare challenge tokens. If the Cloud route does not return a verifiable file response, the resolver continues to the static Instant DL candidate. Login, index, Telegram and external mirror links remain outside this resolver flow.
+The API uses an in-memory FIFO limiter per serverless instance: at most 10 upstream resolutions run at once and up to 50 additional requests wait. The queue is intentionally transient and is not written to MongoDB. The API accepts up to 60 resolver requests per minute per client IP to allow a 50-member burst from a shared network. Browser requests wait up to 75 seconds for their slot and cancel the upstream work if the visitor closes the request.
 
-Signed CDN URLs are treated as click-time candidates only. They are verified with a bounded Range request and are never written to MongoDB or cached for later clicks.
+Vercel may run multiple isolated instances. Their in-memory queues are independent; this is a per-instance concurrency guard, not a globally coordinated queue. Real throughput still depends on Vercel's available function concurrency and GDFlix's upstream limits. A 50-request burst can be queued, but that does not guarantee that the provider will successfully serve 50 links.
 
 ## Configuration
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| \`GDFLIX_BASE_DOMAINS\` | Comma-separated exact GDFlix base domains, including permitted rotating subdomains | Built-in known domains, including \`gdflix.vip\` and \`gdflix.io\` |
-| \`GDFLIX_BASE_DOMAIN\` | Backwards-compatible single-base-domain setting | Not required |
-| \`GDFLIX_INTERMEDIATE_DOMAINS\` | Permitted provider interstitial domains | Known HubCloud/DriveHub/TMBCloud domains |
-| \`GDFLIX_REDIRECT_DOMAINS\` | Optional comma-separated allowlist for destination hosts behind the three supported option types | Empty |
-| \`GDFLIX_DOWNLOAD_PREFERENCE\` | Option order, using \`cloud,fast,instant\` | \`cloud,fast,instant\` |
+| `GDFLIX_BASE_DOMAINS` | Comma-separated GDFlix base domains, including permitted rotating subdomains | Built-in known domains, including `gdflix.vip` and `gdflix.io` |
+| `GDFLIX_BASE_DOMAIN` | Backwards-compatible single base-domain setting | Not required |
+| `GDFLIX_INTERMEDIATE_DOMAINS` | Permitted provider interstitial domains | Known HubCloud/DriveHub/TMBCloud domains |
+| `GDFLIX_REDIRECT_DOMAINS` | Optional comma-separated destination-host allowlist | Empty |
+| `GDFLIX_DOWNLOAD_PREFERENCE` | Option order, for example `cloud,fast,instant,index` | `cloud,fast,instant,index` |
 
-\`GDFLIX_REDIRECT_DOMAINS\` takes hostnames, not button labels. When configured, each option URL and every redirect in its download chain must stay within that allowlist. If it is empty, candidates still must originate from a recognized Cloud/Fast/Instant option on the GDFlix page, use HTTPS, resolve only to public IP addresses and pass the file-response probe.
+`GDFLIX_REDIRECT_DOMAINS` takes hostnames, not button labels. When configured, each option URL and every redirect in its download chain must stay within that allowlist. With the default empty setting, candidates must still originate from a recognized provider option, use HTTPS, resolve only to public IP addresses and pass the file-response probe.
 
-The resolver explicitly rejects Google Drive, Gofile and PixelDrain as final destinations for this flow. There are no default generic Drive/Gofile/PixelDrain destination entries.
+Google Drive, Gofile and PixelDrain remain explicitly rejected as final destinations for this flow.
 
 ## Boundaries
 
-The resolver reads public page HTML and normal HTTP redirects only. It does not execute provider JavaScript, submit login forms, solve CAPTCHAs, bypass authentication or evade access controls. If a provider changes its markup or requires an interactive session, Xloop falls back to the original GDFlix page rather than guessing a destination.
+Xloop does not run a stealth browser, solve CAPTCHAs, generate missing tokens or defeat an interactive Cloudflare challenge. It only reads page HTML that the provider normally returns and submits the provider page's own documented-in-page POST action when the current response contains the required values. If the page is blocked, requires interactive verification, omits the action token, or changes its markup, resolution stops and the original GDFlix page remains available.
