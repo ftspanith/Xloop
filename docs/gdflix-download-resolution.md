@@ -44,7 +44,7 @@ Xloop does not run a stealth browser, solve CAPTCHAs, generate missing tokens or
 
 For a page that requires an interactive browser check, run this optional local command:
 
-`npm run gdflix:manual-browser -- https://gdflix.example/file/ID`
+`npm run gdflix:manual-browser -- https://gdflix.vip/file/ID`
 
 It reuses the repository's existing Puppeteer dependency and loads it only when the command is run. It opens an installed Chrome/Chromium window, pauses for the user to complete any normal verification, then inspects the accessible page using the existing Cloud/Fast/Instant/Index label parser. It does not solve challenges, modify browser fingerprints, rotate proxies, reuse saved browser profiles, or bypass access controls.
 
@@ -60,7 +60,7 @@ The current hosted resolver has no verified contract for **Cloud Download R2**, 
 
 To inspect a page that is already accessible in a normal local browser session, run:
 
-`npm run gdflix:manual-browser -- https://gdflix.example/file/ID`
+`npm run gdflix:manual-browser -- https://gdflix.vip/file/ID`
 
 After completing any normal verification manually, the helper prints structural diagnostics for those exact labels when present: element attributes, form action route, method, encoding type, field names/types, and referenced inline handler names. Within the diagnostic block, input values and URL query values are redacted. The helper does not execute page JavaScript or submit the forms.
 
