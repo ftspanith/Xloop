@@ -89,24 +89,88 @@ function createWideCard(item, type, index = 0) {
   `;
 }
 
-// Lazy image loader using IntersectionObserver
-function activateLazyImages() {
-  const images = document.querySelectorAll('img.lazy-img');
-  if ('IntersectionObserver' in window) {
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          const img = entry.target;
-          img.src = img.dataset.src;
-          observer.unobserve(img);
-        }
-      });
-    }, { rootMargin: '100px' });
-    images.forEach(img => observer.observe(img));
-  } else {
-    // Fallback for old browsers
-    images.forEach(img => { img.src = img.dataset.src; });
+// Shared skeletons keep content geometry stable while API requests are in flight.
+function buildCardSkeletons(count = 8) {
+  const total = Math.max(1, Math.min(12, Number(count) || 8));
+  return Array.from({ length: total }, () =>
+    '<div class="card-skeleton" aria-hidden="true">' +
+      '<div class="skeleton-poster"></div>' +
+      '<div class="skeleton-meta"><span class="skeleton-line"></span><span class="skeleton-line short"></span></div>' +
+    '</div>'
+  ).join('');
+}
+
+function showCardSkeletons(container, count = 8) {
+  if (!container) return;
+  container.innerHTML = buildCardSkeletons(count);
+  container.setAttribute('aria-busy', 'true');
+}
+
+// Reuse one observer per page instead of creating a new observer after every render.
+let xloopLazyImageObserver = null;
+let xloopCardRevealObserver = null;
+
+function activateCardReveals(root = document) {
+  const cards = root.querySelectorAll('.card:not(.is-revealed):not(.reveal-pending)');
+  if (!cards.length) return;
+
+  if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    cards.forEach(card => card.classList.add('is-revealed'));
+    return;
   }
+
+  if (!xloopCardRevealObserver) {
+    xloopCardRevealObserver = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.remove('reveal-pending');
+        entry.target.classList.add('is-revealed');
+        xloopCardRevealObserver.unobserve(entry.target);
+      });
+    }, { rootMargin: '0px 0px -36px 0px', threshold: 0.04 });
+  }
+
+  cards.forEach((card, index) => {
+    card.style.setProperty('--reveal-index', String(index % 8));
+    card.classList.add('reveal-pending');
+    xloopCardRevealObserver.observe(card);
+  });
+}
+
+function activateLazyImages(root = document) {
+  const images = root.querySelectorAll('img.lazy-img[data-src]:not([data-lazy-observed])');
+
+  if ('IntersectionObserver' in window) {
+    if (!xloopLazyImageObserver) {
+      xloopLazyImageObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          if (!entry.isIntersecting) return;
+          const img = entry.target;
+          const source = img.dataset.src;
+          if (source) {
+            img.decoding = 'async';
+            img.fetchPriority = 'low';
+            img.src = source;
+          }
+          img.removeAttribute('data-src');
+          xloopLazyImageObserver.unobserve(img);
+        });
+      }, { rootMargin: '220px 0px', threshold: 0.01 });
+    }
+
+    images.forEach(img => {
+      img.dataset.lazyObserved = 'true';
+      xloopLazyImageObserver.observe(img);
+    });
+  } else {
+    images.forEach(img => {
+      img.decoding = 'async';
+      if (img.dataset.src) img.src = img.dataset.src;
+      img.removeAttribute('data-src');
+    });
+  }
+
+  activateCardReveals(root);
 }
 
 // Slider logic
@@ -152,6 +216,12 @@ async function loadGrid(url, containerId, options = {}) {
 // Homepage specific loads
 async function loadHomepage() {
   if (!document.getElementById('heroBg')) return;
+
+  // Paint lightweight placeholders immediately; shelves fill in independently.
+  document.querySelectorAll('.xloop-home .slider').forEach(slider => {
+    showCardSkeletons(slider, slider.id === 'rankSlider' ? 5 : 6);
+  });
+
   const asArray = payload => Array.isArray(payload) ? payload : Array.isArray(payload?.movies) ? payload.movies : Array.isArray(payload?.series) ? payload.series : Array.isArray(payload?.results) ? payload.results : [];
   async function fetchItems(url) {
     const response = await fetch(url, { cache: 'no-store' });
@@ -163,13 +233,19 @@ async function loadHomepage() {
     if (!target) return [];
     try {
       const items = await fetchItems(url);
-      if (!items.length) { target.innerHTML = '<div class="empty-state">Nothing to show here yet.</div>'; return []; }
+      if (!items.length) {
+        target.innerHTML = '<div class="empty-state">Nothing to show here yet.</div>';
+        target.setAttribute('aria-busy', 'false');
+        return [];
+      }
       target.innerHTML = items.map((item, index) => createCard(item, item.type || type, index)).join('');
-      activateLazyImages();
+      target.setAttribute('aria-busy', 'false');
+      activateLazyImages(target);
       return items;
     } catch (error) {
       console.warn('[XLOOP shelf]', id, error.message);
       target.innerHTML = '<div class="empty-state">Could not load this shelf.</div>';
+      target.setAttribute('aria-busy', 'false');
       return [];
     }
   }
@@ -537,6 +613,36 @@ document.addEventListener('click', function (event) {
         (href==='/search.html'&&(path==='/search.html'||path==='/watch.html'));
       link.classList.toggle('active',active);
     });
+    const dock = document.querySelector('.mobile-dock');
+    if (dock && !dock.dataset.liquidGlassReady) {
+      dock.dataset.liquidGlassReady = 'true';
+
+      const moveGlass = event => {
+        const point = event.touches && event.touches[0] ? event.touches[0] : event;
+        const rect = dock.getBoundingClientRect();
+        dock.style.setProperty('--dock-glow-x', Math.max(0, Math.min(rect.width, point.clientX - rect.left)) + 'px');
+        dock.style.setProperty('--dock-glow-y', Math.max(0, Math.min(rect.height, point.clientY - rect.top)) + 'px');
+      };
+      const resetGlass = () => {
+        dock.style.setProperty('--dock-glow-x', '50%');
+        dock.style.setProperty('--dock-glow-y', '0%');
+      };
+      const positionActiveGlass = () => {
+        const active = dock.querySelector('.dock-link.active');
+        if (!active) return;
+        const dockRect = dock.getBoundingClientRect();
+        const linkRect = active.getBoundingClientRect();
+        dock.style.setProperty('--dock-active-left', (linkRect.left - dockRect.left - 3) + 'px');
+        dock.style.setProperty('--dock-active-width', (linkRect.width + 6) + 'px');
+      };
+
+      dock.addEventListener('pointermove', moveGlass, { passive: true });
+      dock.addEventListener('pointerdown', moveGlass, { passive: true });
+      dock.addEventListener('pointerleave', resetGlass, { passive: true });
+      window.addEventListener('resize', positionActiveGlass, { passive: true });
+      requestAnimationFrame(positionActiveGlass);
+    }
+
     const update=()=>backTop.classList.toggle('visible',window.scrollY>520);
     window.addEventListener('scroll',update,{passive:true});
     backTop.addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
