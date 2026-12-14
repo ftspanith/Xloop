@@ -1087,8 +1087,8 @@ function createDownloadLinkResolver(options = {}) {
       }
 
       // Check all discovered direct options concurrently. Each check requests only
-      // a bounded 64 KiB range; the fastest successful file response wins.
-      // The configured preference is used only as a deterministic tie-breaker.
+      // a bounded 64 KiB range. If an Index option exists, a verified Instant DL
+      // result is preferred; otherwise the fastest successful file response wins.
       const optionJobs = [];
       for (const optionType of preference) {
         for (const candidate of (byType.get(optionType) || [])) {
@@ -1140,7 +1140,15 @@ function createDownloadLinkResolver(options = {}) {
         );
 
       if (successful.length) {
-        const { probeDurationMs, optionDurationMs, ...winner } = successful[0].result;
+        // An Index link is the slower listing-page route. Prefer a verified
+        // Instant DL result whenever both are available, even if the Index
+        // file probe happened to finish first. If Instant DL failed, keep the
+        // existing fastest-verified fallback behavior.
+        const preferredInstant = byType.has('index')
+          ? successful.find(item => item.result.option === 'instant')
+          : null;
+        const selected = preferredInstant || successful[0];
+        const { probeDurationMs, optionDurationMs, ...winner } = selected.result;
         return winner;
       }
 
