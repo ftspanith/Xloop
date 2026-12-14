@@ -55,8 +55,8 @@ jobs:
       - name: Media UI (audio codecs, responsive viewport, download display)
         run: npm run test:media-ui
 
-      - name: Download link resolver safety + UI
-        run: node --test tests/download-link-resolver.test.js tests/download-resolver-ui.test.js tests/downloads-route.test.js tests/gdflix-source-url.test.js tests/resolver-queue.test.js tests/gdflix-manual-browser.test.js
+      - name: Download link resolver safety + UI + provider-control diagnostics
+        run: node --test tests/download-link-resolver.test.js tests/download-resolver-ui.test.js tests/downloads-route.test.js tests/gdflix-source-url.test.js tests/resolver-queue.test.js tests/gdflix-manual-browser.test.js tests/gdflix-provider-control-diagnostics.test.js
 
       - name: Watch page download sort
         run: node --test test/watch-download-sort.test.js
@@ -73,3 +73,7 @@ jobs:
 
       - name: Analytics HTML (Vercel analytics on all pages)
         run: npm run test:analytics-html
+
+      # Catch every unit and integration regression, including tests not grouped above.
+      - name: Complete repository regression suite
+        run: npm test
