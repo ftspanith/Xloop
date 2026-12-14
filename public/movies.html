@@ -7,7 +7,7 @@
   <meta name="description" content="Browse XLOOP movies by language, genre, year, quality and popularity."/>
   <meta name="theme-color" content="#08090c"/>
   <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
-  <link rel="stylesheet" href="/css/experience.css?v=xloop-experience-1">
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-depth-ui-3">
 
 </head>
 <body>
@@ -138,7 +138,24 @@
       if (q) window.location.href = `/search.html?q=${encodeURIComponent(q)}`;
     });
 let currentPage = 1;
-    
+    const params = new URLSearchParams(window.location.search);
+    const provider = (params.get('provider') || '').toLowerCase();
+    const providerLabels = {
+      netflix: 'Netflix',
+      'prime-video': 'Prime Video',
+      'disney-plus': 'Disney+',
+      'apple-tv': 'Apple TV+',
+      max: 'Max',
+      jiohotstar: 'JioHotstar',
+      aha: 'Aha',
+      zee5: 'ZEE5',
+      'sony-liv': 'Sony LIV'
+    };
+    if (providerLabels[provider]) {
+      document.querySelector('.page-title').textContent = providerLabels[provider] + ' on XLOOP';
+      document.querySelector('.page-sub').textContent = 'Movies with a matching ' + providerLabels[provider] + ' tag in their release-file metadata.';
+    }
+
     async function loadMovies(page = 1) {
       currentPage = page;
       const genre   = document.getElementById('genreFilter').value;
@@ -154,6 +171,7 @@ let currentPage = 1;
       if (quality) url += `&quality=${quality}`;
       if (lang)    url += `&language=${encodeURIComponent(lang)}`;
       if (search)  url += `&search=${encodeURIComponent(search)}`;
+      if (providerLabels[provider]) url += `&provider=${encodeURIComponent(provider)}`;
       
       const container = document.getElementById('moviesGrid');
       
@@ -227,7 +245,6 @@ let currentPage = 1;
 
     // ── Upgrade all <select class="filter-select"> to custom pill dropdowns ──
     // Uses shared initCustomSelects() from /js/app.js
-    const params = new URLSearchParams(window.location.search);
     if (params.get('lang')) document.getElementById('langFilter').value = params.get('lang');
     if (params.get('genre')) document.getElementById('genreFilter').value = params.get('genre');
     if (params.get('year')) document.getElementById('yearFilter').value = params.get('year');

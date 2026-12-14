@@ -292,9 +292,29 @@ router.get('/scan-all', auth, async (req, res) => {
 router.get('/', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
-    const { genre, year, quality, type, language, search, sort = 'createdAt', page = 1, limit = 20 } = req.query;
+    const { genre, year, quality, type, language, search, provider, sort = 'createdAt', page = 1, limit = 20 } = req.query;
     const isAdmin = !!req.headers['authorization'];
     const filter = {};
+
+    // Provider discovery uses platform tokens already present in release filenames.
+    // Keep this allow-listed; never accept an arbitrary user-supplied Mongo regex.
+    const providerFilenamePatterns = {
+      netflix: '(?:^|[\\s._-])(?:NF|NETFLIX)(?=$|[\\s._-])',
+      'prime-video': '(?:^|[\\s._-])(?:AMZN|AMAZON|PRIME[._ -]?VIDEO)(?=$|[\\s._-])',
+      'disney-plus': '(?:^|[\\s._-])(?:DSNP|DISNEY[._ -]?(?:PLUS|\\+)?|HOTSTAR|JIOHOTSTAR)(?=$|[\\s._-])',
+      'apple-tv': '(?:^|[\\s._-])(?:ATV|APPLE[._ -]?TV\\+?)(?=$|[\\s._-])',
+      max: '(?:^|[\\s._-])(?:MAX|HMAX|HBO[._ -]?MAX)(?=$|[\\s._-])',
+      jiohotstar: '(?:^|[\\s._-])(?:JIOHOTSTAR|HOTSTAR|DSNP)(?=$|[\\s._-])',
+      aha: '(?:^|[\\s._-])AHA(?=$|[\\s._-])',
+      zee5: '(?:^|[\\s._-])ZEE5?(?=$|[\\s._-])',
+      'sony-liv': '(?:^|[\\s._-])(?:SNY|SONYLIV|SONY[._ -]?LIV)(?=$|[\\s._-])'
+    };
+    if (provider) {
+      const providerKey = String(provider).toLowerCase().slice(0, 32);
+      const providerPattern = providerFilenamePatterns[providerKey];
+      if (!providerPattern) return res.status(400).json({ message: 'Unsupported provider filter' });
+      filter['downloads.filename'] = { $regex: providerPattern, $options: 'i' };
+    }
 
     // type filter: 'all' returns everything, otherwise default to 'movie'
     if (type === 'all') { /* no type filter */ }

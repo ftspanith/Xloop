@@ -14,7 +14,7 @@
   <meta name="twitter:title" content="XLOOP — Discover Your Next Story"/>
   <meta name="twitter:description" content="Explore trending movies, series, anime and curated cinema collections on XLOOP."/>
   <link rel="stylesheet" href="/css/style.css?v=xloop-cinejoy-ui-2"/>
-  <link rel="stylesheet" href="/css/experience.css?v=xloop-cinejoy-ui-2"/>
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-depth-ui-3"/>
 
 <!-- Vercel Web Analytics -->
 <script type="module">
@@ -64,6 +64,30 @@
     <div class="spinner"></div>
   </div>
   <div class="hero-dots" id="heroDots"></div>
+</section>
+
+<!-- OTT PROVIDER DISCOVERY -->
+<section class="provider-discovery" aria-labelledby="providerHeading">
+  <div class="provider-discovery-head">
+    <div>
+      <span class="provider-kicker">EXPLORE THE LIBRARY</span>
+      <h2 id="providerHeading">Browse by Provider</h2>
+      <p>Find titles carrying a matching platform tag in their release details.</p>
+    </div>
+    <a class="provider-see-all" href="/movies.html">All movies <span aria-hidden="true">↗</span></a>
+  </div>
+  <div class="provider-rail" id="providerShelf">
+    <a class="provider-card" href="/movies.html?provider=netflix" aria-label="Browse Netflix-tagged titles"><span class="provider-mark provider-netflix">N</span><span class="provider-name">Netflix</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=prime-video" aria-label="Browse Prime Video-tagged titles"><span class="provider-mark provider-prime"><b>prime</b><small>video</small><i></i></span><span class="provider-name">Prime Video</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=disney-plus" aria-label="Browse Disney Plus-tagged titles"><span class="provider-mark provider-disney"><b>Disney</b><small>+</small></span><span class="provider-name">Disney+</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=apple-tv" aria-label="Browse Apple TV-tagged titles"><span class="provider-mark provider-apple"><b>●</b><small>tv+</small></span><span class="provider-name">Apple TV+</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=max" aria-label="Browse Max-tagged titles"><span class="provider-mark provider-max">max</span><span class="provider-name">Max</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=jiohotstar" aria-label="Browse JioHotstar-tagged titles"><span class="provider-mark provider-hotstar"><b>Jio</b><small>Hotstar</small></span><span class="provider-name">JioHotstar</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=aha" aria-label="Browse Aha-tagged titles"><span class="provider-mark provider-aha">aha</span><span class="provider-name">Aha</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=zee5" aria-label="Browse ZEE5-tagged titles"><span class="provider-mark provider-zee5">ZEE5</span><span class="provider-name">ZEE5</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=sony-liv" aria-label="Browse Sony LIV-tagged titles"><span class="provider-mark provider-sony"><b>SONY</b><small>LIV</small></span><span class="provider-name">Sony LIV</span><span class="provider-caption">Browse titles</span></a>
+  </div>
+  <p class="provider-disclaimer">Provider groups are matched from release-file tags in the XLOOP library; they do not indicate live streaming availability.</p>
 </section>
 
 <!-- LANGUAGE DISCOVERY -->
@@ -149,7 +173,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=xloop-experience-1"></script>
+<script src="/js/app.js?v=xloop-depth-ui-3"></script>
 <script>
   // Navbar scroll effect
   window.addEventListener('scroll', () => {
