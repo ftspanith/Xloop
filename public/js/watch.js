@@ -802,7 +802,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
 
     return `
       ${groupStart}
-      <div class="dl-row" data-quality="${safeQuality}">
+      <div class="dl-row" data-quality="${safeQuality}" data-size-mb="${toMB(row.size).toFixed(2)}">
         <div class="dl-row-info">
           <div class="dl-row-primary">
             ${seBadge}${sourceBadge}${hdrBadge}${audioBadge}${imaxBadge}${repackBadge}
@@ -827,6 +827,15 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   const isSeriesDownloadList = ['series', 'anime', 'tv'].includes(String(mediaType || '').toLowerCase());
   const copyAllButtonHtml = isSeriesDownloadList ? '' :
     '<button class="wp-copy-all-btn dl-copy-all-btn" type="button" onclick="copyAllDownloadLinks(this)">Copy All</button>';
+  const sizeSortHtml = `
+    <div class="dl-size-sort-controls" role="group" aria-label="Sort download links by file size">
+      <button class="dl-size-sort-btn" type="button" data-size-sort="largest" aria-pressed="false" onclick="dlSortBySize(this,'largest')" title="Largest files first">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M3.5 9.5 8 14l4.5-4.5"/></svg><span>Largest</span>
+      </button>
+      <button class="dl-size-sort-btn" type="button" data-size-sort="smallest" aria-pressed="false" onclick="dlSortBySize(this,'smallest')" title="Smallest files first">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V2M3.5 6.5 8 2l4.5 4.5"/></svg><span>Smallest</span>
+      </button>
+    </div>`;
 
   return `
     <div class="dl-list-wrap">
@@ -834,6 +843,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
         <span class="dl-found-count"><span class="dl-found-label">AVAILABLE DOWNLOADS</span><strong>${rows.length}</strong><span>${rows.length !== 1 ? 'links' : 'link'}</span></span>
         <div class="dl-list-toolbar-actions">
           ${copyAllButtonHtml}
+          ${sizeSortHtml}
           ${pillsHtml}
         </div>
       </div>
@@ -853,16 +863,83 @@ window.toggleAccordion = (i) => {
 
 // ── Quality filter for flat download list ─────────────────────────
 window.dlFilter = (btn, quality) => {
-  btn.closest('.dl-filter-pills').querySelectorAll('.dl-pill').forEach(p => p.classList.remove('active'));
-  btn.classList.add('active');
-  // Filter only within the modal body
-  const scope = btn.closest('.dl-modal-body') || document;
-  scope.querySelectorAll('.dl-row').forEach(row => {
-    row.style.display = (quality === 'all' || row.dataset.quality === quality) ? '' : 'none';
+  const list = btn.closest('.dl-list-wrap');
+  if (!list) return;
+
+  btn.closest('.dl-filter-pills').querySelectorAll('.dl-pill').forEach(p => {
+    const active = p === btn;
+    p.classList.toggle('active', active);
+    p.setAttribute('aria-pressed', String(active));
   });
-  scope.querySelectorAll('.dl-quality-group').forEach(group => {
-    const hasVisibleRows = [...group.querySelectorAll('.dl-row')].some(row => row.style.display !== 'none');
-    group.hidden = !hasVisibleRows;
+
+  list.querySelectorAll('.dl-quality-group').forEach(group => {
+    if (group._dlQualityTimer) {
+      clearTimeout(group._dlQualityTimer);
+      group._dlQualityTimer = null;
+    }
+
+    const shouldShow = quality === 'all' || group.dataset.qualityGroup === quality;
+    if (shouldShow) {
+      const wasHidden = group.hidden;
+      group.hidden = false;
+      group.classList.remove('is-filtering-out');
+      if (wasHidden) {
+        group.classList.remove('is-filtering-in');
+        void group.offsetWidth;
+        group.classList.add('is-filtering-in');
+        group._dlQualityTimer = setTimeout(() => {
+          group.classList.remove('is-filtering-in');
+          group._dlQualityTimer = null;
+        }, 420);
+      }
+    } else if (!group.hidden) {
+      group.classList.remove('is-filtering-in');
+      group.classList.add('is-filtering-out');
+      group._dlQualityTimer = setTimeout(() => {
+        group.hidden = true;
+        group.classList.remove('is-filtering-out');
+        group._dlQualityTimer = null;
+      }, 210);
+    }
+  });
+};
+
+// Sort files by size inside each resolution group while keeping 4K / 1080p / 720p sections.
+window.dlSortBySize = (btn, direction) => {
+  const list = btn.closest('.dl-list-wrap');
+  if (!list) return;
+
+  list.querySelectorAll('.dl-size-sort-btn').forEach(button => {
+    const active = button === btn;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+
+  const descending = direction === 'largest';
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  list.querySelectorAll('.dl-quality-group > .dl-rows-list').forEach(rowsList => {
+    const rows = Array.from(rowsList.querySelectorAll(':scope > .dl-row'));
+    const firstPositions = new Map(rows.map(row => [row, row.getBoundingClientRect()]));
+
+    rows.sort((a, b) => {
+      const sizeA = Number(a.dataset.sizeMb) || 0;
+      const sizeB = Number(b.dataset.sizeMb) || 0;
+      return descending ? sizeB - sizeA : sizeA - sizeB;
+    });
+    rows.forEach(row => rowsList.appendChild(row));
+
+    if (reduceMotion || typeof Element.prototype.animate !== 'function') return;
+    rows.forEach((row, index) => {
+      const before = firstPositions.get(row);
+      const after = row.getBoundingClientRect();
+      const offset = before ? before.top - after.top : 0;
+      if (Math.abs(offset) < 1) return;
+      row.animate(
+        [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }],
+        { duration: 440, delay: Math.min(index, 9) * 14, easing: 'cubic-bezier(.22,.8,.24,1)' }
+      );
+    });
   });
 };
 
