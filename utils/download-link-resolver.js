@@ -1082,7 +1082,7 @@ function createDownloadLinkResolver(options = {}) {
       }
 
       // Use a fresh provider-generated Instant link only when a slot remains.
-      if ((byType.get('instant') || []).length && optionJobs.length < MAX_PARALLEL_CANDIDATES) {
+      if (optionJobs.length < MAX_PARALLEL_CANDIDATES) {
         optionJobs.push(async () => {
           const generated = await submitProviderAction({
             url: current.href,
