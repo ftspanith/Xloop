@@ -908,7 +908,10 @@ document.addEventListener('click', async event => {
 
     // Navigate this tab only to the verified binary/attachment URL. If the
     // provider fails verification, the catch path keeps the watch page intact.
-    window.location.assign(resolvedUrl);
+    setDownloadResolveAction('dlResolveOpenLink', resolvedUrl, 'Open verified direct download');
+    const copyButton = document.getElementById('dlResolveCopyLink');
+    if (copyButton) copyButton.hidden = false;
+    updateDownloadResolveOverlay('Verified ' + (payload.optionLabel || 'download') + ' link is ready. You can open it or copy it to share.', true);
   } catch (error) {
     const message = error && error.name === 'AbortError'
       ? 'Resolution timed out. Please retry this file.'
