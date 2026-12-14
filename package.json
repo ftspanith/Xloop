@@ -74,6 +74,7 @@
     "test:unit": "node --test tests/*.test.js",
     "test:integration": "node --test test/*.test.js",
     "test:watch": "nodemon --exec 'node --test tests/*.test.js test/*.test.js' --watch tests --watch test --watch utils --watch routes --watch public/js",
+    "gdflix:manual-browser": "node scripts/gdflix-manual-browser.js",
 
     "test:pipeline-safety": "node --test tests/pipeline-scope.test.js tests/orchestrator-safety.test.js",
     "test:scraper-intelligence": "node --test tests/scraper-intelligence.test.js test/variant-intelligence.test.js",
