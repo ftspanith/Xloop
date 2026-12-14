@@ -178,8 +178,9 @@
       .search-status { max-width: 100%; line-height: 1.45; }
     }
   </style>
+  <link rel="stylesheet" href="/css/catalogue.css?v=cinejoy-catalogue-1">
 </head>
-<body>
+<body class="search-page">
 
   <!-- NAVBAR -->
   <nav class="navbar" id="navbar">
@@ -206,7 +207,7 @@
 
   <!-- SEARCH HERO -->
   <div class="search-hero">
-    <div class="search-title"> Search XLOOP</div>
+    <div class="search-title">Find your next favorite story</div>
 
     <div class="search-input-outer">
       <form class="search-input-wrap" id="mainSearchForm" autocomplete="off">
@@ -233,6 +234,12 @@
 
   <!-- RESULTS -->
   <section class="section" style="padding-top:8px; flex:1;">
+    <div class="search-results-head">
+      <div>
+        <span>DISCOVER</span>
+        <h2 id="searchResultsTitle">Trending Today</h2>
+      </div>
+    </div>
     <div class="content-grid" id="searchResults" aria-busy="false"></div>
     <div class="search-pagination" id="searchPagination" aria-label="Search result pages"></div>
   </section>
@@ -505,6 +512,8 @@
       clearTimeout(suggestTimer);
       currentQuery = q;
       currentPage = page;
+      const resultsHeading = document.getElementById('searchResultsTitle');
+      if (resultsHeading) resultsHeading.textContent = q ? 'Results for “' + q + '”' : 'Trending Today';
 
       if (q && q.length < 2) {
         if (searchAbortController) searchAbortController.abort();
