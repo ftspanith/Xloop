@@ -30,7 +30,7 @@ Vercel may run multiple isolated instances. Their in-memory queues are independe
 | `GDFLIX_BASE_DOMAIN` | Backwards-compatible single base-domain setting | Not required |
 | `GDFLIX_INTERMEDIATE_DOMAINS` | Permitted provider interstitial domains | Known HubCloud/DriveHub/TMBCloud domains |
 | `GDFLIX_REDIRECT_DOMAINS` | Optional comma-separated destination-host allowlist | Empty |
-| `GDFLIX_DOWNLOAD_PREFERENCE` | Tie-break order when verified candidates have equal probe times, for example `cloud,fast,instant,index` | `cloud,fast,instant,index` |
+| `GDFLIX_DOWNLOAD_PREFERENCE` | Tie-break order when verified candidates have equal probe times | `cloud-r2,fsl-v2-r2,direct-server-mgt,cloud,fast,instant,index` |
 
 `GDFLIX_REDIRECT_DOMAINS` takes hostnames, not button labels. When configured, each option URL and every redirect in its download chain must stay within that allowlist. With the default empty setting, candidates must still originate from a recognized provider option, use HTTPS, resolve only to public IP addresses and pass the file-response probe.
 
@@ -56,7 +56,7 @@ This helper is intentionally local and interactive. It is not called by the Verc
 
 ## Capturing the three additional provider controls
 
-The 14 December 2026 sample capture shows a `Cloud Resume Download` anchor on the `/cloud/` page, plus a `generate(action = "cloud")` script. Its `cf_token` variable is initially an empty literal and the page references Cloudflare Turnstile. A plain HTTP fetch therefore does not provide the runtime verification token; Xloop does not synthesize or bypass that token. The separately named controls **Cloud Download R2**, **FSL V2 R2**, and **Direct Server MGT** were not present in the inspected file, cloud, or index HTML, so their provider contracts remain unverified. GitHub-hosted requests to the sample file page returned HTTP 403, so this repository does not treat guessed form names, endpoint paths, JavaScript actions, or hidden fields as provider facts.
+The 14 December 2026 sample capture shows a `Cloud Resume Download` anchor on the `/cloud/` page, plus a `generate(action = "cloud")` script. Its `cf_token` variable is initially an empty literal and the page references Cloudflare Turnstile. A plain HTTP fetch therefore does not provide the runtime verification token; Xloop does not synthesize or bypass that token. The separately named controls **Cloud Download R2**, **FSL V2 R2**, and **Direct Server MGT** were not present in the inspected sample file, cloud, or index HTML, so their provider form contracts remain unverified. When a future accessible page exposes one of these labels with a literal `href`, `data-href`, `data-url`, `data-download-url`, `data-link`, or static `onclick` URL, the resolver recognizes it as a candidate and applies the same direct-file probe. Form-only controls without a literal destination remain unsupported until their real action contract is captured. GitHub-hosted requests to the sample file page returned HTTP 403, so this repository does not treat guessed form names, endpoint paths, JavaScript actions, or hidden fields as provider facts.
 
 To inspect a page that is already accessible in a normal local browser session, run:
 
@@ -64,4 +64,4 @@ To inspect a page that is already accessible in a normal local browser session, 
 
 After completing any normal verification manually, the helper prints structural diagnostics for those exact labels when present: element attributes, form action route, method, encoding type, field names/types, and referenced inline handler names. Within the diagnostic block, input values and URL query values are redacted. The helper does not execute page JavaScript or submit the forms.
 
-The checked-in `provider-controls.synthetic.html` file is explicitly a parser test fixture, not a captured GDFlix page. Its tests prove only that the diagnostic parser reports form structure safely. Do not implement or enable an option handler from that synthetic fixture. The production handlers and provider-specific fixtures must be based on a real accessible page capture with the actual fields and action semantics confirmed.
+The checked-in `provider-controls.synthetic.html` file is explicitly a parser test fixture, not a captured GDFlix page. Its tests prove only that the diagnostic parser reports form structure safely. Do not implement or enable a form-submission handler from that synthetic fixture. Any form-based production handler must be based on a real accessible page capture with the actual fields and action semantics confirmed.

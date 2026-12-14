@@ -560,13 +560,13 @@ test('live GDFlix file-page markup classifies FAST CLOUD correctly and falls thr
 test('resolver checks up to seven discovered options concurrently and redirects to the fastest verified file', async () => {
   const pageUrl = 'https://new11.gdflix.io/file/sample-fastest';
   const options = [
-    { label: 'Cloud Download', href: 'https://cloud.example/file/a', delay: 190 },
-    { label: 'Fast DL', href: 'https://fast.example/file/b', delay: 145 },
-    { label: 'Quick Download', href: 'https://quick.example/file/c', delay: 105 },
-    { label: 'Instant DL', href: 'https://instant.example/file/d', delay: 165 },
-    { label: 'Insta Download', href: 'https://insta.example/file/e', delay: 65 },
+    { label: 'Cloud Download R2', href: 'https://cloud-r2.example/file/a', delay: 190 },
+    { label: 'FSL V2 R2', href: 'https://fsl-r2.example/file/b', delay: 145 },
+    { label: 'Direct Server MGT', href: 'https://direct-mgt.example/file/c', delay: 105 },
+    { label: 'Fast DL', href: 'https://fast.example/file/d', delay: 165 },
+    { label: 'Instant DL', href: 'https://instant.example/file/e', delay: 65 },
     { label: 'GD Index Links', href: 'https://index.example/file/f', delay: 125 },
-    { label: 'Cloud Server', href: 'https://cloud2.example/file/g', delay: 85 },
+    { label: 'Cloud Download', href: 'https://cloud.example/file/g', delay: 85 },
   ];
   const html = options.map(item =>
     '<a href="' + item.href + '">' + item.label + '</a>'

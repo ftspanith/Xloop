@@ -29,7 +29,7 @@ const BLOCKED_FINAL_DOMAINS = [
   'drive.google.com', 'drive.usercontent.google.com', 'docs.google.com',
   'gofile.io', 'pixeldrain.com',
 ];
-const DEFAULT_OPTION_PREFERENCE = ['cloud', 'fast', 'instant', 'index'];
+const DEFAULT_OPTION_PREFERENCE = ['cloud-r2', 'fsl-v2-r2', 'direct-server-mgt', 'cloud', 'fast', 'instant', 'index'];
 const MAX_REDIRECTS = 8;
 const MAX_HTML_BYTES = 1_500_000;
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -179,6 +179,9 @@ function isAllowedHost(hostname, baseDomain, intermediateDomains, finalDomains) 
 function classifyDownloadOption(value) {
   const label = String(value || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!label) return '';
+  if (/\bcloud\s+download\s+r2\b/.test(label)) return 'cloud-r2';
+  if (/\bfsl\s+v2\s+r2\b/.test(label)) return 'fsl-v2-r2';
+  if (/\bdirect\s+server\s+mgt\b/.test(label)) return 'direct-server-mgt';
   if (/\bindex\b/.test(label)) return 'index';
   // FAST CLOUD / ZIPDISK is the Cloud generator route, not the Fast DL option.
   if (/\b(?:quick\s+)?cloud(?:\s*(?:dl|download|server|link))?\b|\bcloud\s+resume\b/.test(label)) return 'cloud';
@@ -748,7 +751,7 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
 }
 
 function normalizePreference(value) {
-  const allowed = new Set(['cloud', 'fast', 'instant', 'index']);
+  const allowed = new Set(['cloud', 'fast', 'instant', 'index', 'cloud-r2', 'fsl-v2-r2', 'direct-server-mgt']);
   const parsed = String(value || '').split(',').map(item => item.trim().toLowerCase()).filter(item => allowed.has(item));
   return [...new Set(parsed.length ? parsed : DEFAULT_OPTION_PREFERENCE)];
 }
