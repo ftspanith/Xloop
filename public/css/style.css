@@ -3071,3 +3071,61 @@ body {
     transition: none !important;
   }
 }
+
+
+/* XLOOP FINAL FULL-BLEED LAYOUT FIX — keep top-level page regions viewport-wide at reduced browser zoom.
+   Earlier rules clipped overflow but left fixed max-width caps on page shells.
+   This override widens only page-level layout containers; cards/forms retain
+   their own intended sizing and horizontal sliders remain scrollable. */
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+body {
+  align-items: stretch;
+}
+
+body > *:not(script):not(style) {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+/* Full-bleed top-level regions used by every public and admin page. */
+body > nav,
+body > header,
+body > main,
+body > section,
+body > footer,
+body > .page-header,
+body > .filters,
+body > .wp-hero,
+body > .wp-below,
+body > .content-wrap,
+body > .admin-layout,
+body > .login-page,
+body > .search-hero {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin-left: 0;
+  margin-right: 0;
+  box-sizing: border-box;
+}
+
+/* Remove desktop max-width caps that become visible as side gutters on zoom-out. */
+.hero-content,
+.wp-hero-content,
+.wp-inline-downloads,
+.watch-layout,
+.content-grid {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
