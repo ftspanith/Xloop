@@ -82,6 +82,9 @@ async function runManualBrowser(sourceUrl, dependencies = {}) {
   const env = dependencies.env || process.env;
   const input = dependencies.input || process.stdin;
   const output = dependencies.output || process.stdout;
+  if (!input.isTTY && !dependencies.allowNonTtyPrompt) {
+    throw new Error('Manual browser mode needs an interactive terminal (TTY).');
+  }
 
   let puppeteer = dependencies.puppeteer;
   if (!puppeteer) {
