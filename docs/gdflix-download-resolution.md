@@ -30,3 +30,15 @@ The resolver explicitly rejects Google Drive, Gofile and PixelDrain as final des
 ## Boundaries
 
 The resolver reads public page HTML and normal HTTP redirects only. It does not execute provider JavaScript, submit login forms, solve CAPTCHAs, bypass authentication or evade access controls. If a provider changes its markup or requires an interactive session, Xloop falls back to the original GDFlix page rather than guessing a destination.
+
+## Lightweight manual browser handoff
+
+For a page that requires an interactive browser check, run this optional local command:
+
+`npm run gdflix:manual-browser -- https://gdflix.example/file/ID`
+
+It reuses the repository's existing Puppeteer dependency and loads it only when the command is run. It opens an installed Chrome/Chromium window, pauses for the user to complete any normal verification, then inspects the accessible page using the existing Cloud/Fast DL/Instant DL label parser. It does not solve challenges, modify browser fingerprints, rotate proxies, reuse saved browser profiles, or bypass access controls.
+
+To reuse an already-installed browser without downloading another browser build, set `PUPPETEER_EXECUTABLE_PATH` to its executable path. Keep Chromium sandboxing enabled where supported; `PUPPETEER_NO_SANDBOX=1` is an explicit local-only fallback for environments that cannot start sandboxed Chromium.
+
+This helper is intentionally local and interactive. It is not called by the Vercel/API resolver: a hosted server cannot display a browser window to the user, and its HTTP session does not inherit cookies from the user's Chrome. On a Termux installation without a graphical display and installed Chromium, this helper will not run; do not install a large browser stack just for this feature.
