@@ -446,7 +446,7 @@ async function validatePoster(url) {
 
 function recomputeAggregates(doc) {
   const dls = doc.downloads || [];
-  const QUALITY_ORDER = ['8K', '4K', '1440p', '1080p', '720p', '576p', '540p', '480p', '360p', '240p', 'SD', 'HD'];
+  const QUALITY_ORDER = ['8K', 'BluRay REMUX', '4K BluRay REMUX', '4K BluRay', '4K', 'BluRay', '1440p', '1080p', '720p', '576p', '540p', '480p', '360p', '240p', 'SD', 'HD'];
 
   // Preserve the catalogue's quality-first order. Inside each quality group,
   // use cross-account variant intelligence to rank close-size encodes by
@@ -506,10 +506,18 @@ function recomputeAggregates(doc) {
 // PHASE 2: IMPORT TO MONGODB
 // ═══════════════════════════════════════════════════════════════════════════
 async function phaseImport(allEntries, RESUME = false, isStopRequested = () => false) {
-  // Accept: direct links OR shortlinks that were successfully bypassed
-  const valid = allEntries.filter(e => {
+  // Normalize and validate direct links and successfully bypassed shortlinks.
+  // Missing size remains valid; only host-only, image and stream-manifest URLs are rejected.
+  const normalizedEntries = (Array.isArray(allEntries) ? allEntries : []).map(entry => ({
+    ...entry,
+    url: normalizeDownloadUrl(entry && entry.url),
+    bypassedUrl: entry && entry.bypassedUrl ? normalizeDownloadUrl(entry.bypassedUrl) : '',
+  }));
+  const valid = normalizedEntries.filter(e => {
+    const finalUrl = e.bypassedUrl || e.url;
+    if (!finalUrl || isBareDomainUrl(finalUrl) || isJunkDownloadUrl(finalUrl)) return false;
     if (e.host !== 'Shortlink') return true;
-    return e.bypassedUrl && DIRECT_HOST_RE.test(e.bypassedUrl);
+    return !!(e.bypassedUrl && DIRECT_HOST_RE.test(e.bypassedUrl));
   });
   const stillShort = allEntries.length - valid.length;
 
@@ -518,9 +526,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
   // entry both exist in the list — they'd produce identical finalUrls and cause duplicates.
   const seenFinalUrls = new Set();
   const deduped = valid.filter(e => {
-    const resolved = normalizeUrl(
-      (e.bypassedUrl || e.url || '').replace(/^http:\/\//i,'https://').replace(/\/$/, '')
-    );
+    const resolved = normalizeDownloadUrl(e.bypassedUrl || e.url || '');
     if (!resolved || seenFinalUrls.has(resolved)) return false;
     seenFinalUrls.add(resolved);
     return true;

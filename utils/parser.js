@@ -37,9 +37,17 @@ function stripEmojis(str) {
 function normalizeQuality(str) {
   if (!str) return 'HD';
   const s = String(str).toUpperCase();
-  // Highest resolution first; avoid matching digits embedded in release-group names.
-  if (/(?:4320P|7680X4320|(?<![A-Z0-9])8K\b)/.test(s)) return '8K';
-  if (/(?:2160P|3840X2160|(?<![A-Z0-9])4K\b|\bUHD\b)/.test(s)) return '4K';
+  // Keep optical-disc source tiers distinct from WEB-DL resolution-only tiers.
+  const isRemux = /\bREMUX\b/.test(s);
+  const isBluRay = /\b(?:BLU[.\s_-]?RAY|BD[.\s_-]?(?:25|50|RIP)|BRRIP)\b/.test(s) || isRemux;
+  const is8K = /(?:4320P|7680X4320|(?<![A-Z0-9])8K\b)/.test(s);
+  const is4K = /(?:2160P|3840X2160|(?<![A-Z0-9])4K\b|\bUHD\b)/.test(s);
+  if (isBluRay) {
+    const resolution = is8K ? '8K ' : is4K ? '4K ' : '';
+    return resolution + (isRemux ? 'BluRay REMUX' : 'BluRay');
+  }
+  if (is8K) return '8K';
+  if (is4K) return '4K';
   if (/(?:1440P|2560X1440|(?<![A-Z0-9])2K\b|\bQHD\b)/.test(s)) return '1440p';
   if (/(?:1080P|1920X1080)/.test(s)) return '1080p';
   if (/(?:720P|1280X720)/.test(s)) return '720p';
@@ -49,13 +57,9 @@ function normalizeQuality(str) {
   if (/(?:360P|640X360)/.test(s)) return '360p';
   if (/(?:240P|426X240)/.test(s)) return '240p';
   if (/\b(?:SD|CAMRip)\b/.test(s)) return 'SD';
-  // v7 FIX: Standard Blu-ray discs (BD50/BD25/BDMV) are 1080p unless 4K/UHD matched above;
-  // source remains 'BluRay' via detectSource().
-  if (/\bBD[._-]?(50|25)\b|\bBDMV\b/.test(s)) return '1080p';
   return 'HD';
 }
 
-// ─── SIZE ────────────────────────────────────────────────────────────────────
 function extractSize(str) {
   if (str == null) return '';
   // Strip URLs before scanning so random link hashes ("9MBoJQsY9M") never look like file sizes.
@@ -282,8 +286,7 @@ const PASTE_RE = [
 const IGNORE_RE = [
   /t\.me\//i,/telegram\.me\//i,
   /youtube\.com/i,/youtu\.be/i,/yt\.be/i,/youtube-nocookie\.com/i,
-  /gofile\.io/i,
-  /drive\.google\.com/i,/image\.tmdb\.org/i,/m\.media-amazon\.com/i,
+  /image\.tmdb\.org/i,/m\.media-amazon\.com/i,
   /hotstar/i,/jiohotstar\./i,/jiocinema\./i,
   /primevideo\./i,/netflix\./i,/play\.google\./i,
   /mxplayer\./i,/etvwin/i,/zee5\./i,
@@ -300,10 +303,23 @@ const IGNORE_RE = [
 
 function classifyUrl(url) {
   if (!url) return 'Ignore';
-  if (IGNORE_RE.some(r=>r.test(url)))    return 'Ignore';
+  const rawUrl = String(url).trim();
+  // Explicit file evidence must win over generic /assets and /uploads deny rules.
+  // Some CDNs intentionally serve video files from those path prefixes.
+  if (/\.(?:mkv|mp4|avi|zip|rar|m2ts|ts|mov)(?:$|[?#])/i.test(rawUrl)) return 'Direct';
+  const knownProvider = getProviderDomain(rawUrl);
+  if (knownProvider) return knownProvider.category;
+  // These file hosts were previously captured by broad promotional-domain filters.
+  if (/^https?:\/\/(?:www\.)?(?:dtflix\.ink|dotflix\.wtf)(?:[/:?#]|$)/i.test(rawUrl)) return 'DTFlix';
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'gofile.io' && /^\/d\/[a-z0-9]{5,}/i.test(parsed.pathname)) return 'Download';
+    if (host === 'drive.google.com' && parsed.pathname === '/uc' && parsed.searchParams.has('id')) return 'Download';
+    if (/^cdn\./i.test(host) && parsed.pathname !== '/' && parsed.pathname.length > 1) return 'Download';
+  } catch (_) {}
+  if (IGNORE_RE.some(r=>r.test(rawUrl)))    return 'Ignore';
   if (/mediainfo|media\.info|mfinfo/i.test(url)) return 'Ignore';
-  const provider = getProviderDomain(url);
-  if (provider) return provider.category;
   if (PASTE_RE.some(r=>r.test(url)))     return 'Paste';
   if (SHORTLINK_RE.some(r=>r.test(url))) return 'Shortlink';
   if (/gdflix\.|gdlink\.dev/i.test(url))              return 'GDFlix';
@@ -1005,6 +1021,14 @@ function hasExplicitSeriesIndicators(rawText) {
   );
 }
 
+function detectSeasonPack(text) {
+  const value = String(text || '');
+  const range = value.match(/\bseason\s*(\d{1,2})\s*(?:-|–|to)\s*(?:season\s*)?(\d{1,2})\b/i)
+    || value.match(/\bS(\d{1,2})\s*(?:-|–|to)\s*S?(\d{1,2})\b/i);
+  const explicitPack = /\b(?:complete\s+(?:tv\s+)?(?:series|season)|full\s+(?:tv\s+)?(?:series|season)|all\s+seasons?|season\s*\d+\s*(?:complete|pack|collection|boxset)|S\d{1,2}\s*(?:complete|pack|collection|boxset)|(?:series|season)\s+(?:pack|collection|boxset))\b/i.test(value);
+  return { isSeasonPack: !!(range || explicitPack), seasonStart: range ? Number(range[1]) : null, seasonEnd: range ? Number(range[2]) : null };
+}
+
 function detectContentType(text) {
   const t=(text||'').toLowerCase();
   if (
@@ -1014,6 +1038,7 @@ function detectContentType(text) {
     (!/(?:\bby[\s._-]+your[\s._-]+name|\bonce[\s._-]+your[\s._-]+name|\byour[\s._-]+name[\s._-]+(?:is|was|on)\b)/i.test(t) && /\byour[\s._-]?name\b/i.test(t))
   ) return 'anime';
 
+  if (/\b(?:tv\s*show|television\s+series|complete\s+(?:tv\s+)?series|full\s+(?:tv\s+)?series|all\s+seasons?)\b/i.test(t)) return 'series';
   if (hasExplicitSeriesIndicators(text)) return 'series';
 
   return 'movie';
@@ -1090,6 +1115,10 @@ function stripLeadingTitleNoise(raw) {
 function cleanTitleForApi(title, year = null) {
   if (!title) return '';
   let rawClean = stripLeadingTitleNoise(title);
+  rawClean = rawClean.replace(/[._]/g, ' ').replace(/\bBD(?:25|50|RIP)\b/ig, ' ')
+    .replace(/\b(?:complete|full)\s+(?:tv\s+)?(?:series|season)\b/ig, ' ')
+    .replace(/\b(?:tv\s*show|television\s+series|all\s+seasons?|season\s+pack|series\s+pack)\b/ig, ' ')
+    .replace(/\s+/g, ' ').trim();
 
   // Pre-clean dots/underscores like pipeline_full does
   if (/[._]/.test(rawClean)) {
@@ -1264,7 +1293,7 @@ const JUNK_PATTERNS = [
   /^(?:(?:Telugu|Tamil|Hindi|Malayalam|Kannada|Bengali|Marathi|English|Japanese|Korean|Telugu|Punjabi|Odia|Gujarati|Urdu)[,|\s&]+){2,}$/i,
 
   // ── Technical-only titles (codec/quality descriptors with nothing else) ────
-  /^(HDR10\+?|H265|H264|1080P|720P|480P|360P|2160P|4K|8K|HEVC|AVC|BD50|CBR|VBR|ENCODES|AUDIO|VIDEO|TRACKS?|CATALOG|PACK|DUMP|HIGH BITRATE|LOWER BITRATES?|\d+KPBS|\d+MBPS|\d+GB|\d+MB)$/i,
+  /^(HDR10\+?|H265|H264|1080P|720P|480P|360P|2160P|4K|8K|HEVC|AVC|BD(?:25|50)|CBR|VBR|ENCODES|AUDIO|VIDEO|TRACKS?|CATALOG|PACK|DUMP|HIGH BITRATE|LOWER BITRATES?|\d+KPBS|\d+MBPS|\d+GB|\d+MB)$/i,
 
   // ── Channel/bot watermarks that appear as first lines ───────────────────
   /^TG\s*:\s*@/i,                                            // TG : @LiCKW33D
@@ -2093,10 +2122,11 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   const year = messageYear || filenameYear || extractYear([fullText]);
   if (year && !yearCandidates.includes(year)) yearCandidates.push(year);
   const {season,episode}=extractSeasonEpisode(fullText);
+  const seasonPack = detectSeasonPack(fullText);
   const contentType=detectContentType(fullText);
   // Anime movies (e.g. "Your Name", "Spirited Away", "Infinity Castle") stay contentType='anime' with isSeries=false
   // unless explicit season/episode/show signals exist.
-  const isSeries = contentType === 'series' || season !== null || episode !== null || hasExplicitSeriesIndicators(fullText);
+  const isSeries = contentType === 'series' || season !== null || episode !== null || seasonPack.isSeasonPack || hasExplicitSeriesIndicators(fullText);
 
   // ────────────────────────────────────────────────────────────────
   // TITLE CLEAN: The golden rule of filename parsing:
@@ -2107,7 +2137,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   // Step 1: Split at first tech token
   if (/[._]/.test(cleanedTitle)) {
     const spaced = cleanedTitle.replace(/[._]/g, ' ');
-    const TECH_TOKEN_RE = /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4K|UHD|WEB[-\s]?DL|WEBRip|BluRay|BDRip|HDRip|REMUX|HEVC|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|AV1|VP9|VP8|AVC|AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|TK|SS|AHA|ARTL|HMAX|HOTSTAR|CRKL|PCOK|DPLS|DDPd?|AAC|DTS|FLAC|DD5|DD2|HDR|SDR|DV|HLG)\b/i;
+    const TECH_TOKEN_RE = /\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4K|UHD|WEB[-\s]?DL|WEBRip|BluRay|BD[\s._-]?(?:25|50)|BDRip|HDRip|REMUX|HEVC|x265|x264|VP9|VP8|MPEG[ ._-]?[24]|Xvid|DivX|ProRes|Theora|VC[ ._-]?1|AV1|VP9|VP8|AVC|AMZN|NF|DSNP|ZEE5|SUNNXT|JIOHS|TK|SS|AHA|ARTL|HMAX|HOTSTAR|CRKL|PCOK|DPLS|DDPd?|AAC|DTS|FLAC|DD5|DD2|HDR|SDR|DV|HLG)\b/i;
     const techMatch = TECH_TOKEN_RE.exec(spaced);
     if (techMatch && techMatch.index > 3) {
       cleanedTitle = spaced.substring(0, techMatch.index);
@@ -2343,7 +2373,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
       languageType:effectiveLangInfo.languageType, languageCount:effectiveLangInfo.languageCount,
       isRepack:releaseMeta.isRepack, releaseType:releaseMeta.releaseType,
       isIMAX:fileIsIMAX, aspectRatio:fileAspectRatio,
-      season:fs,episode:fe,fileYear,links:[]
+      season:fs,episode:fe,fileYear,isSeasonPack:seasonPack.isSeasonPack,seasonStart:seasonPack.seasonStart,seasonEnd:seasonPack.seasonEnd,links:[]
     };
     if (!fileMap[key].links.find(l=>l.url===pair.url)) {
       const sourceHost = detectHost(pair.url);
@@ -2355,7 +2385,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     }
   }
 
-  const downloads=Object.values(fileMap);
+  const downloads = Object.values(fileMap).map(file => ({ ...file, isSeasonPack: !!(file.isSeasonPack || seasonPack.isSeasonPack), seasonStart: file.seasonStart ?? seasonPack.seasonStart, seasonEnd: file.seasonEnd ?? seasonPack.seasonEnd }));
   if (!downloads.length) return null;
 
   const QO=['8K','4K','1440p','1080p','720p','576p','540p','480p','360p','240p','SD','HD'];
@@ -2383,7 +2413,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   return {
     title:cleanedTitle,rawTitle:masterTitle,year,messageYear,filenameYear,yearCandidates,language,languages:allLanguages,
     languageType:languageInfo.languageType, languageCount:languageInfo.languageCount,
-    quality:bestQuality,contentType,isSeries,season,episode,downloads,messageId,
+    quality:bestQuality,contentType,isSeries,season,episode,isSeasonPack:seasonPack.isSeasonPack,seasonStart:seasonPack.seasonStart,seasonEnd:seasonPack.seasonEnd,downloads,messageId,
     date:msgDate||null,imdbId,tmdbIdHint,_isBatchList,
     isRepack:mediaMetadata.isRepack, releaseType:mediaMetadata.releaseType,
     isIMAX:mediaMetadata.isIMAX, aspectRatio:mediaMetadata.aspectRatio,
@@ -2631,6 +2661,7 @@ module.exports = {
   extractTitleFromStreamingUrl, normalizeGdflixUrl, isKnownProviderHost,
   extractYear, extractYearCandidates,
   parseManualInput,
+  detectSeasonPack,
 };
 
 // ─── MANUAL INPUT PARSER ────────────────────────────────────────────────────
@@ -2654,6 +2685,7 @@ function parseManualInput(line) {
   const variants = extractVideoVariants(raw);
 
   const { season, episode } = extractSeasonEpisode(raw);
+  const seasonPack = detectSeasonPack(raw);
   const langList = detectAllLanguages(raw).filter(l => l && l !== 'Multi');
   const languageInfo = classifyLanguages(langList, raw);
   const language = langList.join(', ') || '';
@@ -2661,7 +2693,7 @@ function parseManualInput(line) {
   const year = extractYear([raw]);
 
   let type = 'movie';
-  if (season != null || /\bS\d{1,2}\b|\bSeason\b|\bEpisode\b|\bE\d{2,}\b/i.test(raw)) type = 'series';
+  if (season != null || seasonPack.isSeasonPack || /\bS\d{1,2}\b|\bSeason\b|\bEpisode\b|\bE\d{2,}\b|\bTV\s*Show\b|\bTelevision\s+Series\b/i.test(raw)) type = 'series';
   if (/\banime\b/i.test(raw)) type = 'anime';
 
   const title = cleanTitleForApi(raw, year) || raw.replace(/\.(?:mkv|mp4|avi|mov|m2ts|ts)$/i, '').trim();
@@ -2685,6 +2717,9 @@ function parseManualInput(line) {
     season,
     episode,
     type,
+    isSeasonPack: seasonPack.isSeasonPack,
+    seasonStart: seasonPack.seasonStart,
+    seasonEnd: seasonPack.seasonEnd,
     isIMAX: variants.isIMAX,
     fps: variants.fps,
     isRepack: variants.isRepack,
