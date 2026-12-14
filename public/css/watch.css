@@ -922,6 +922,67 @@
   padding: 13px 18px;
 }
 
+
+/* Copy-all controls for movie and full-series link collections */
+.wp-copy-all-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.07);
+  color: rgba(255,255,255,0.88);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+.wp-copy-all-btn:hover:not(:disabled) {
+  background: rgba(255,255,255,0.14);
+  border-color: rgba(255,255,255,0.3);
+  transform: translateY(-1px);
+}
+.wp-copy-all-btn:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+.wp-copy-all-btn.is-copied {
+  background: rgba(255,255,255,0.13);
+  border-color: rgba(255,255,255,0.3);
+  color: #fff;
+}
+.wp-copy-all-btn.copy-failed {
+  border-color: rgba(255,255,255,0.28);
+  color: rgba(255,255,255,0.72);
+}
+.dl-list-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+.dl-list-toolbar-actions .dl-filter-pills {
+  justify-content: flex-end;
+}
+#copyAllSeriesLinks[hidden] {
+  display: none;
+}
+@media (max-width: 560px) {
+  .dl-list-toolbar-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .dl-list-toolbar-actions .dl-filter-pills {
+    justify-content: flex-start;
+  }
+}
+
 /* ─── Video Player Modal ──────────────────────────── */
 
 
