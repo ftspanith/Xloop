@@ -25,6 +25,21 @@
   --trans:     0.2s ease;
 }
 
+/* ─── GLOBAL VIEWPORT WIDTH / EDGE-FILL FIX ───────────────────────────────
+   Keep every page rooted to the device viewport at normal and reduced zoom.
+   Clip accidental horizontal overflow without shrinking the page canvas. */
+html, body {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+html {
+  overflow-x: clip;
+}
+body {
+  overflow-x: clip;
+}
+
 html {
   scroll-behavior: smooth;
   /* Prevent mobile browsers from independently inflating text and making
