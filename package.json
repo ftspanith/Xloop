@@ -4,10 +4,8 @@
   "description": "Xloop OTT Streaming & Download Platform",
   "main": "server.js",
   "scripts": {
-
     "start": "node server.js",
     "dev": "nodemon server.js",
-
     "scrape": "node scrape-and-upload.js --mode=4",
     "scrape:full": "node scrape-and-upload.js --mode=1",
     "scrape:daily": "node scrape-and-upload.js --mode=4 --merge",
@@ -24,38 +22,29 @@
     "scrape:both": "node scrape-and-upload.js --mode=4 --account=both",
     "scrape:both:full": "node scrape-and-upload.js --mode=1 --account=both",
     "scrape:both:week": "node scrape-and-upload.js --mode=3 --days=7 --account=both --merge",
-
     "upload": "node scrape-and-upload.js --upload-only",
     "upload:acc2": "node scrape-and-upload.js --upload-only --account=2",
     "upload:merge": "node scrape-and-upload.js --upload-only --merge",
-
     "pipeline:full": "node pipeline_full.js",
     "pipeline:daily": "node pipeline_full.js --scope=daily",
     "pipeline:no-wipe": "node pipeline_full.js --no-wipe",
     "pipeline:no-heal": "node pipeline_full.js --no-heal",
     "pipeline:import-only": "node pipeline_full.js --no-wipe --no-heal",
     "pipeline:resume": "node pipeline_full.js --resume --no-wipe",
-
     "import:db": "node pipeline_full.js --from-mongodb",
     "import:batch": "node pipeline_full.js --from-mongodb --no-wipe",
-
     "fix-db": "node fix_existing_db.js",
     "wipe": "node wipe_db.js",
     "heal": "node heal_db.js",
-
     "health": "node scripts/health-check.js",
     "health:verbose": "node scripts/health-check.js --verbose",
-
     "test:search": "node scripts/test-title-search.js --batch",
     "test:search:one": "node scripts/test-title-search.js",
     "test:search:json": "node scripts/test-title-search.js --batch --json",
-
     "validate:filesize": "node scripts/validate-filesize.js",
     "validate:filesize:fix": "node scripts/validate-filesize.js --fix",
     "validate:filesize:report": "node scripts/validate-filesize.js --report",
-
     "normalize:links": "node scripts/normalize-links.js",
-
     "tg:session": "node scripts/create-telegram-session.js --account=2",
     "tg:session:acc1": "node scripts/create-telegram-session.js --account=1",
     "tg:verify": "node scripts/create-telegram-session.js --verify --account=1",
@@ -64,18 +53,15 @@
     "tg:channels:acc2": "node scripts/manage-telegram-channels.js --account=2",
     "tg:pick": "node scripts/manage-telegram-channels.js --account=1 --pick",
     "tg:pick:acc2": "node scripts/manage-telegram-channels.js --account=2 --pick",
-
     "share": "node share.js",
     "disable-sharing": "node scripts/disable-sharing.js",
     "enable-sharing": "node scripts/enable-sharing.js",
-
     "test": "node --test tests/*.test.js test/*.test.js",
     "test:all": "npm run test:pipeline-safety && npm run test:scraper-intelligence && npm run test:video-formats && npm run test:importer-metadata && npm run test:telegram-ingestion && npm run test:metadata-search && npm run test:media-ui && npm run test:search-ui && npm run test:quickpaste && npm run test:telegram-sync && npm run test:extracted-link-merge && npm run test:analytics-html",
     "test:unit": "node --test tests/*.test.js",
     "test:integration": "node --test test/*.test.js",
     "test:watch": "nodemon --exec 'node --test tests/*.test.js test/*.test.js' --watch tests --watch test --watch utils --watch routes --watch public/js",
     "gdflix:manual-browser": "node scripts/gdflix-manual-browser.js",
-
     "test:pipeline-safety": "node --test tests/pipeline-scope.test.js tests/orchestrator-safety.test.js",
     "test:scraper-intelligence": "node --test tests/scraper-intelligence.test.js test/variant-intelligence.test.js",
     "test:video-formats": "node tests/video-format-detection.test.js",
@@ -89,7 +75,9 @@
     "test:telegram-sync": "node --test test/telegram-sync-contract.test.js",
     "test:extracted-link-merge": "node --test tests/extracted-link-merge.test.js",
     "test:series-grouping": "node --test tests/series-year-grouping.test.js",
-    "test:analytics-html": "node test/analytics-html.test.js"
+    "test:analytics-html": "node test/analytics-html.test.js",
+    "test:gdflix-controls": "node --test tests/gdflix-provider-control-diagnostics.test.js",
+    "test:gdflix": "node --test tests/download-link-resolver.test.js tests/download-resolver-ui.test.js tests/downloads-route.test.js tests/gdflix-source-url.test.js tests/resolver-queue.test.js tests/gdflix-manual-browser.test.js tests/gdflix-provider-control-diagnostics.test.js"
   },
   "dependencies": {
     "axios": "^1.19.0",
