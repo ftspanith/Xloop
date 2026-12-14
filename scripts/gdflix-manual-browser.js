@@ -41,6 +41,28 @@ function validateNavigatedUrl(rawValue, baseDomains, intermediateDomains) {
   return parsed.href;
 }
 
+function validateBrowserUrl(rawValue) {
+  const parsed = parseHttpsUrlForBrowser(rawValue);
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(host)) {
+    throw new Error('PUPPETEER_BROWSER_URL must be a local HTTP debugging endpoint bound to loopback.');
+  }
+  return parsed.origin;
+}
+
+function parseHttpsUrlForBrowser(rawValue) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawValue || '').trim());
+  } catch (_) {
+    throw new Error('PUPPETEER_BROWSER_URL must be a valid local URL.');
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('PUPPETEER_BROWSER_URL must not contain credentials, query parameters, or a fragment.');
+  }
+  return parsed;
+}
+
 function buildLaunchOptions(env = process.env) {
   const launchOptions = {
     headless: false,
