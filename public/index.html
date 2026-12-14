@@ -13,8 +13,8 @@
   <meta name="twitter:card" content="summary"/>
   <meta name="twitter:title" content="XLOOP — Discover Your Next Story"/>
   <meta name="twitter:description" content="Explore trending movies, series, anime and curated cinema collections on XLOOP."/>
-  <link rel="stylesheet" href="/css/style.css?v=xloop-cinejoy-ui-2"/>
-  <link rel="stylesheet" href="/css/experience.css?v=xloop-cinejoy-clone-1"/>
+  <link rel="stylesheet" href="/css/style.css?v=xloop-cinejoy-live-match-2"/>
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-cinejoy-live-match-2"/>
 
 <!-- Vercel Web Analytics -->
 <script type="module">
@@ -75,61 +75,66 @@
   <div class="hero-pixel-lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 </section>
 
-<!-- OTT PROVIDER DISCOVERY -->
+<!-- PROVIDER DISCOVERY -->
 <section class="provider-discovery" aria-labelledby="providerHeading">
-  <div class="provider-discovery-head">
-    <div>
-      <span class="provider-kicker">EXPLORE THE LIBRARY</span>
-      <h2 id="providerHeading">Browse by Provider</h2>
-      <p>Find titles carrying a matching platform tag in their release details.</p>
-    </div>
-    <a class="provider-see-all" href="/movies.html">All movies <span aria-hidden="true">↗</span></a>
-  </div>
+  <div class="provider-discovery-head"><h2 class="section-title" id="providerHeading">Browse by Provider</h2></div>
   <div class="provider-rail" id="providerShelf">
-    <a class="provider-card" href="/movies.html?provider=netflix" aria-label="Browse Netflix-tagged titles"><span class="provider-mark provider-netflix">N</span><span class="provider-name">Netflix</span><span class="provider-caption">Browse titles</span></a>
-    <a class="provider-card" href="/movies.html?provider=prime-video" aria-label="Browse Prime Video-tagged titles"><span class="provider-mark provider-prime"><b>prime</b><small>video</small><i></i></span><span class="provider-name">Prime Video</span><span class="provider-caption">Browse titles</span></a>
-    <a class="provider-card" href="/movies.html?provider=disney-plus" aria-label="Browse Disney Plus-tagged titles"><span class="provider-mark provider-disney"><b>Disney</b><small>+</small></span><span class="provider-name">Disney+</span><span class="provider-caption">Browse titles</span></a>
-    <a class="provider-card" href="/movies.html?provider=apple-tv" aria-label="Browse Apple TV-tagged titles"><span class="provider-mark provider-apple"><b>●</b><small>tv+</small></span><span class="provider-name">Apple TV+</span><span class="provider-caption">Browse titles</span></a>
-    <a class="provider-card" href="/movies.html?provider=max" aria-label="Browse Max-tagged titles"><span class="provider-mark provider-max">max</span><span class="provider-name">Max</span><span class="provider-caption">Browse titles</span></a>
-    <a class="provider-card" href="/movies.html?provider=jiohotstar" aria-label="Browse JioHotstar-tagged titles"><span class="provider-mark provider-hotstar"><b>Jio</b><small>Hotstar</small></span><span class="provider-name">JioHotstar</span><span class="provider-caption">Browse titles</span></a>
-    <a class="provider-card" href="/movies.html?provider=aha" aria-label="Browse Aha-tagged titles"><span class="provider-mark provider-aha">aha</span><span class="provider-name">Aha</span><span class="provider-caption">Browse titles</span></a>
-    <a class="provider-card" href="/movies.html?provider=zee5" aria-label="Browse ZEE5-tagged titles"><span class="provider-mark provider-zee5">ZEE5</span><span class="provider-name">ZEE5</span><span class="provider-caption">Browse titles</span></a>
-    <a class="provider-card" href="/movies.html?provider=sony-liv" aria-label="Browse Sony LIV-tagged titles"><span class="provider-mark provider-sony"><b>SONY</b><small>LIV</small></span><span class="provider-name">Sony LIV</span><span class="provider-caption">Browse titles</span></a>
+    <a class="provider-card" href="/movies.html?provider=netflix" aria-label="Browse Netflix-tagged releases"><span class="provider-mark"><img src="https://image.tmdb.org/t/p/w154/rK1KljqmbvO9HQa1PBFLILWah72.png" alt="Netflix" loading="lazy"></span><span class="provider-name">Netflix</span></a>
+    <a class="provider-card" href="/movies.html?provider=prime-video" aria-label="Browse Prime Video-tagged releases"><span class="provider-mark"><img src="https://image.tmdb.org/t/p/w154/gMZdpavHmxFNnLpMHwVxfqeux2g.png" alt="Amazon Prime Video" loading="lazy"></span><span class="provider-name">Prime Video</span></a>
+    <a class="provider-card" href="/movies.html?provider=disney-plus" aria-label="Browse Disney Plus-tagged releases"><span class="provider-mark"><img src="https://image.tmdb.org/t/p/w154/5eZ872CghnHFLB1j8grszbrx0dx.png" alt="Disney Plus" loading="lazy"></span><span class="provider-name">Disney+</span></a>
+    <a class="provider-card" href="/movies.html?provider=apple-tv" aria-label="Browse Apple TV Plus-tagged releases"><span class="provider-mark"><img src="https://image.tmdb.org/t/p/w154/v9SnyvYt0U3KGgBH3Sbh3z4yODe.png" alt="Apple TV Plus" loading="lazy"></span><span class="provider-name">Apple TV+</span></a>
+    <a class="provider-card" href="/movies.html?provider=max" aria-label="Browse Max-tagged releases"><span class="provider-mark"><img src="https://image.tmdb.org/t/p/w154/skypuy7SXuugIQeYg0IglmzoKaS.png" alt="HBO Max" loading="lazy"></span><span class="provider-name">Max</span></a>
   </div>
-  <p class="provider-disclaimer">Provider groups are matched from release-file tags in the XLOOP library; they do not indicate live streaming availability.</p>
 </section>
 
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Top 10 on XLOOP Today</h2><a href="/movies.html?sort=views" class="see-all">Explore all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('rankSlider',-1)" aria-label="Previous Top 10">&#8249;</button><div class="slider" id="rankSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('rankSlider',1)" aria-label="Next Top 10">&#8250;</button></div></section>
-<section class="section themed-shelf"><div class="section-header"><h2 class="section-title"><span></span> Action &amp; Adventure</h2><a href="/movies.html?genre=Action" class="see-all" aria-label="Explore Action and Adventure">›</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('actionSlider',-1)" aria-label="Previous action titles">&#8249;</button><div class="slider" id="actionSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('actionSlider',1)" aria-label="Next action titles">&#8250;</button></div></section>
-<section class="section themed-shelf"><div class="section-header"><h2 class="section-title"><span></span> Crime &amp; Thriller</h2><a href="/movies.html?genre=Thriller" class="see-all" aria-label="Explore Crime and Thriller">›</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('crimeSlider',-1)" aria-label="Previous crime titles">&#8249;</button><div class="slider" id="crimeSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('crimeSlider',1)" aria-label="Next crime titles">&#8250;</button></div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Trending Movies</h2><a href="/movies.html?sort=views" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('trendingMovieSlider',-1)" aria-label="Previous trending movies">&#8249;</button><div class="slider" id="trendingMovieSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('trendingMovieSlider',1)" aria-label="Next trending movies">&#8250;</button></div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Trending Series</h2><a href="/shows.html?sort=views" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('trendingSeriesSlider',-1)" aria-label="Previous trending series">&#8249;</button><div class="slider" id="trendingSeriesSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('trendingSeriesSlider',1)" aria-label="Next trending series">&#8250;</button></div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> New on XLOOP</h2><a href="/movies.html" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('latestSlider',-1)" aria-label="Previous latest movies">&#8249;</button><div class="slider" id="latestSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('latestSlider',1)" aria-label="Next latest movies">&#8250;</button></div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Top Rated Movies</h2><a href="/movies.html?sort=rating" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('topRatedSlider',-1)" aria-label="Previous top rated movies">&#8249;</button><div class="slider" id="topRatedSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('topRatedSlider',1)" aria-label="Next top rated movies">&#8250;</button></div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Telugu Picks</h2><a href="/movies.html?lang=Telugu" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('teluguSlider',-1)" aria-label="Previous Telugu picks">&#8249;</button><div class="slider" id="teluguSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('teluguSlider',1)" aria-label="Next Telugu picks">&#8250;</button></div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Hollywood & English</h2><a href="/movies.html?lang=English" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('englishSlider',-1)" aria-label="Previous English picks">&#8249;</button><div class="slider" id="englishSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('englishSlider',1)" aria-label="Next English picks">&#8250;</button></div></section>
-<section class="section"><div class="section-header"><h2 class="section-title"><span></span> Anime</h2><a href="/anime.html" class="see-all">See all →</a></div><div class="slider-wrap"><button class="slider-btn prev" onclick="scrollSlider('animeSlider',-1)" aria-label="Previous anime">&#8249;</button><div class="slider" id="animeSlider"><div class="spinner"></div></div><button class="slider-btn next" onclick="scrollSlider('animeSlider',1)" aria-label="Next anime">&#8250;</button></div></section>
-<!-- LANGUAGE DISCOVERY -->
-<section class="discovery-strip"><div class="discovery-inner">
-  <div class="discovery-head"><strong>Find stories by language</strong><span>EXPLORE THE LIBRARY</span></div>
-  <div class="discovery-chips">
-    <a class="discovery-chip" href="/movies.html?lang=Telugu"><i></i> Telugu</a><a class="discovery-chip" href="/movies.html?lang=Tamil"><i></i> Tamil</a><a class="discovery-chip" href="/movies.html?lang=Hindi"><i></i> Hindi</a><a class="discovery-chip" href="/movies.html?lang=Malayalam"><i></i> Malayalam</a><a class="discovery-chip" href="/movies.html?lang=English"><i></i> English</a><a class="discovery-chip" href="/anime.html"><i></i> Anime</a>
-  </div>
-</div></section>
-<!-- GENRE DISCOVERY -->
-<section class="discovery-strip genre-discovery-strip">
-  <div class="discovery-inner">
-    <div class="discovery-head"><strong>Browse by genre</strong><span>FIND YOUR NEXT WATCH</span></div>
-    <div class="discovery-chips">
-      <a class="discovery-chip" href="/movies.html?genre=Action"><i></i> Action</a>
-      <a class="discovery-chip" href="/movies.html?genre=Thriller"><i></i> Thriller</a>
-      <a class="discovery-chip" href="/movies.html?genre=Drama"><i></i> Drama</a>
-      <a class="discovery-chip" href="/movies.html?genre=Comedy"><i></i> Comedy</a>
-      <a class="discovery-chip" href="/movies.html?genre=Romance"><i></i> Romance</a>
-      <a class="discovery-chip" href="/movies.html?genre=Horror"><i></i> Horror</a>
-      <a class="discovery-chip" href="/movies.html?genre=Science%20Fiction"><i></i> Sci-Fi</a>
-    </div>
-  </div>
+<section class="section rank-section">
+  <div class="section-header"><h2 class="section-title rank-heading">Top 10 on XLOOP today</h2></div>
+  <div class="slider rank-row" id="rankSlider"><div class="spinner"></div></div>
+</section>
+
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Christmas Movies</h2><a href="/search.html?q=Christmas" class="see-all" aria-label="Explore Christmas movies">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="christmasSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Trending Movies</h2><a href="/movies.html?sort=views" class="see-all" aria-label="Explore trending movies">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="trendingMovieSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Trending Series</h2><a href="/shows.html?sort=views" class="see-all" aria-label="Explore trending series">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="trendingSeriesSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">New on XLOOP</h2><a href="/movies.html" class="see-all" aria-label="Explore new movies">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="latestSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Top Rated Movies</h2><a href="/movies.html?sort=rating" class="see-all" aria-label="Explore top rated movies">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="topRatedSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Top Rated Series</h2><a href="/shows.html?sort=rating" class="see-all" aria-label="Explore top rated series">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="topRatedSeriesSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Action &amp; Adventure</h2><a href="/movies.html?genre=Action" class="see-all" aria-label="Explore Action and Adventure">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="actionSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Crime &amp; Thriller</h2><a href="/movies.html?genre=Thriller" class="see-all" aria-label="Explore Crime and Thriller">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="crimeSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Telugu Picks</h2><a href="/movies.html?lang=Telugu" class="see-all" aria-label="Explore Telugu movies">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="teluguSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Hollywood &amp; English</h2><a href="/movies.html?lang=English" class="see-all" aria-label="Explore English movies">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="englishSlider"><div class="spinner"></div></div></div>
+</section>
+<section class="section themed-shelf">
+  <div class="section-header"><h2 class="section-title">Anime</h2><a href="/anime.html" class="see-all" aria-label="Explore anime">›</a></div>
+  <div class="slider-wrap"><div class="slider" id="animeSlider"><div class="spinner"></div></div></div>
 </section>
 
 <section class="collections-promo"><div class="collections-promo-copy"><span class="collections-promo-kicker">CURATED BY THE PEOPLE BEHIND THE FRAME</span><h2>Explore cinema through its stars.</h2><p>Discover Telugu heroes, their stories and the films already in the XLOOP library.</p></div><a class="collections-promo-link" href="/collections.html">Explore Collections <span aria-hidden="true">↗</span></a></section>
@@ -212,7 +217,7 @@
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 14 7-7 7 7M12 7v13"/></svg>
 </button>
 
-<script src="/js/app.js?v=xloop-cinejoy-clone-1"></script>
+<script src="/js/app.js?v=xloop-cinejoy-live-match-2"></script>
 <script>
   // Navbar scroll effect
   window.addEventListener('scroll', () => {

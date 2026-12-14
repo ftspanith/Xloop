@@ -14,66 +14,26 @@ function getInitials(title) {
   return title.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '??';
 }
 
+function escapeCardHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
 function createCard(item, type, index = 0) {
-  const isMovie = type === 'movie';
-  const url = `/watch.html?id=${item._id}&type=${type}`;
-  
-  // Top-left main badge — show actual type
-  const actualType = item.type || type;
-  const topBadge = isMovie
-    ? (item.quality === '4K' ? '<div class="card-badge hd">4K</div>' : '<div class="card-badge">HD</div>')
-    : actualType === 'anime'
-      ? '<div class="card-badge" style="background:#8b5cf6">ANIME</div>'
-      : '<div class="card-badge">SERIES</div>';
-  
-  // Bottom info dynamic badges
-  let badgesHtml = '';
-  
-  const visibleCodecs = getVisibleVideoCodecs(item);
-  if (visibleCodecs.length) {
-    badgesHtml += visibleCodecs.map(c => `<span class="c-badge c-badge-glass c-codec">${c}</span>`).join('');
-  }
-  
-  if (item.languages && item.languages.length > 0) {
-    const langs = item.languages.filter(l => l.toLowerCase() !== 'unknown').slice(0, 3);
-    badgesHtml += langs.map(l => `<span class="c-badge c-badge-glass c-lang">${l}</span>`).join('');
-    const validLangsCount = item.languages.filter(l => l.toLowerCase() !== 'unknown').length;
-    if (validLangsCount > 3) badgesHtml += `<span class="c-badge c-badge-glass c-lang">+${validLangsCount-3}</span>`;
-  }
-
+  const itemType = item.type || type || 'movie';
+  const url = `/watch.html?id=${encodeURIComponent(String(item._id || ''))}&type=${encodeURIComponent(itemType)}`;
+  const title = escapeCardHtml(item.title || 'Untitled');
+  const poster = escapeCardHtml(item.poster || item.posterFallback || '');
+  const rating = Number(item.rating) > 0 ? Number(item.rating).toFixed(1) : '';
+  const year = item.year ? escapeCardHtml(item.year) : '';
   const delay = (Math.min(index, 10) * 0.025).toFixed(3);
-  const poster = item.poster || '';
-  const initials = getInitials(item.title);
-
-  const imgOrPlaceholder = poster
-    ? `<img
-        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
-        data-src="${poster}"
-        alt="${item.title}"
-        class="card-img lazy-img"
-        onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"
-        onload="this.classList.add('loaded')"
-      >
-      <div class="card-no-poster" style="display:none">
-        <div class="np-initials">${initials}</div>
-        <div class="np-title">${item.title}</div>
-      </div>`
-    : `<div class="card-no-poster">
-        <div class="np-initials">${initials}</div>
-        <div class="np-title">${item.title}</div>
-      </div>`;
-
-  return `
-    <a href="${url}" class="card" style="animation-delay: ${delay}s">
-      ${topBadge}
-      ${imgOrPlaceholder}
-      <div class="card-info">
-        <div class="card-title">${item.title}</div>
-        <div class="card-sub">${item.year || ''} • ${isMovie ? 'Movie' : (item.type === 'anime' ? 'Anime' : 'Series')}${item.rating ? ' • <span class="card-star">★</span> ' + Number(item.rating).toFixed(1) : ''}</div>
-        <div class="card-badges-row">${badgesHtml}</div>
-      </div>
-    </a>
-  `;
+  const initials = escapeCardHtml(getInitials(String(item.title || 'Untitled')));
+  const posterHtml = poster
+    ? `<div class="card-poster"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="${poster}" alt="${title}" class="card-img lazy-img" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" onload="this.classList.add('loaded')"><div class="card-no-poster" style="display:none"><div class="np-initials">${initials}</div><div class="np-title">${title}</div></div></div>`
+    : `<div class="card-poster"><div class="card-no-poster"><div class="np-initials">${initials}</div><div class="np-title">${title}</div></div></div>`;
+  const facts = [rating ? `<span class="card-rating"><b>★</b> ${rating}</span>` : '', year ? `<span class="card-year">${year}</span>` : ''].filter(Boolean).join('<i class="card-fact-dot" aria-hidden="true">·</i>');
+  return `<a href="${url}" class="card" style="animation-delay:${delay}s" aria-label="${title}">${posterHtml}<div class="card-info"><div class="card-title">${title}</div><div class="card-sub">${facts}</div></div></a>`;
 }
 
 function createWideCard(item, type, index = 0) {
@@ -270,24 +230,30 @@ async function loadHomepage() {
       const top = trending.slice(0, 10);
       rankTarget.innerHTML = top.length ? top.map((item, index) => {
         const href = '/watch.html?id=' + encodeURIComponent(item._id) + '&type=' + encodeURIComponent(item.type || 'movie');
-        const title = esc(item.title), poster = esc(item.poster || item.backdrop || '');
-        const rating = item.rating ? Number(item.rating).toFixed(1) : 'N/A';
-        return '<a class="rank-card" href="' + href + '" aria-label="Rank ' + (index + 1) + ': ' + title + '">' +
-          '<span class="rank-art"><span class="rank-number">' + String(index + 1) + '</span>' +
-          '<span class="rank-poster"><img src="' + poster + '" alt="' + title + '" loading="lazy"></span></span>' +
-          '<span class="rank-copy"><strong>' + title + '</strong><span><b>★</b> ' + rating + ' &nbsp; ' + (item.year || '') + '</span></span></a>';
-      }).join('') : '<div class="empty-state">Top titles will appear here.</div>';
-    }
+        const title = esc(item.title || 'Untitled');
+        const poster = esc(item.poster || item.posterFallback || item.backdrop || '');
+        const rating = Number(item.rating) > 0 ? Number(item.rating).toFixed(1) : '';
+        const year = item.year ? esc(item.year) : '';
+        return '<div class="rank-item"><span class="rank-numeral" aria-hidden="true">' + (index + 1) + '</span>' +
+          '<a class="rank-card" href="' + href + '" aria-label="Rank ' + (index + 1) + ': ' + title + '">' +
+            '<div class="rank-poster"><img src="' + poster + '" alt="' + title + '" loading="lazy"></div>' +
+            '<div class="rank-copy"><strong>' + title + '</strong><span>' +
+              (rating ? '<b>★</b> ' + rating : '') + (rating && year ? ' &nbsp; ' : '') + year +
+            '</span></div>' +
+          '</a></div>';
+      }).join('') : '<div class="empty-state">Top titles will appear here.</div>';   }
     await Promise.all([
+      renderShelf('/api/search?q=Christmas&type=movie&limit=25', 'christmasSlider', 'movie'),
       renderShelf('/api/series/trending', 'trendingSeriesSlider', 'series'),
       renderShelf('/api/movies/latest', 'latestSlider', 'movie'),
       renderShelf('/api/movies/top-rated', 'topRatedSlider', 'movie'),
+      renderShelf('/api/movies?type=series&sort=rating&page=1&limit=15', 'topRatedSeriesSlider', 'series'),
+      renderShelf('/api/movies/by-genre/Action', 'actionSlider', 'movie'),
+      renderShelf('/api/movies/by-genre/Thriller', 'crimeSlider', 'movie'),
       renderShelf('/api/movies/by-language/Telugu', 'teluguSlider', 'movie'),
       renderShelf('/api/movies/by-language/English', 'englishSlider', 'movie'),
-      renderShelf('/api/series/latest?type=anime&limit=20', 'animeSlider', 'anime'),
-      renderShelf('/api/movies/by-genre/Action', 'actionSlider', 'movie'),
-      renderShelf('/api/movies/by-genre/Thriller', 'crimeSlider', 'movie')
-    ]);
+      renderShelf('/api/series/latest?type=anime&limit=20', 'animeSlider', 'anime')
+    ]);;
   } catch (error) { console.error('[XLOOP homepage]', error); }
 }
 document.addEventListener('DOMContentLoaded', loadHomepage);
@@ -532,31 +498,6 @@ document.addEventListener('click', function (event) {
   });
   recoverMobileNavScrollLock();
 })();
-
-/* XLOOP GLOBAL DEPTH INTERACTION — pointer-follow tilt and specular light. */
-(function(){
-if(!(window.matchMedia&&window.matchMedia('(hover:hover) and (pointer:fine)').matches))return;
-let active=null;const selector='.card,.card-wide,.rank-card,.hero-collection-card';
-function reset(card){if(!card)return;card.style.setProperty('--tilt-x','0deg');card.style.setProperty('--tilt-y','0deg');card.style.setProperty('--pointer-x','50%');card.style.setProperty('--pointer-y','50%');}
-document.addEventListener('pointermove',function(event){
-if(event.pointerType==='touch')return;
-const card=event.target&&event.target.closest?event.target.closest(selector):null;
-if(active&&active!==card)reset(active);active=card;if(!card)return;
-const r=card.getBoundingClientRect();if(!r.width||!r.height)return;
-const x=Math.max(0,Math.min(1,(event.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(event.clientY-r.top)/r.height));
-const amount=card.classList.contains('hero-collection-card')?5.5:card.classList.contains('rank-card')?3:4;
-card.style.setProperty('--tilt-x',((x-.5)*amount*2).toFixed(2)+'deg');
-card.style.setProperty('--tilt-y',((.5-y)*amount*2).toFixed(2)+'deg');
-card.style.setProperty('--pointer-x',(x*100).toFixed(1)+'%');card.style.setProperty('--pointer-y',(y*100).toFixed(1)+'%');
-}, {passive:true});
-document.addEventListener('pointerout',function(event){
-if(!active)return;const next=event.relatedTarget;if(next&&active.contains(next))return;
-if(event.target===active||active.contains(event.target)){reset(active);active=null;}
-});
-window.addEventListener('blur',function(){reset(active);active=null;});
-})();
-
-
 
 /* Shared Cinejoy-style compact mobile chrome, available on every XLOOP public page. */
 (function(){
