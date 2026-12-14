@@ -99,6 +99,7 @@
     <p class="dl-resolve-message" id="dlResolveMessage">Checking the latest provider redirect…</p>
     <div class="dl-resolve-actions">
       <a class="dl-resolve-action" id="dlResolveOpenLink" target="_blank" rel="noopener noreferrer" hidden>Open verified direct download</a>
+      <button class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveCopyLink" type="button" hidden>Copy download link</button>
       <a class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveOriginalLink" target="_blank" rel="noopener noreferrer" hidden>Open original GDFlix page manually</a>
       <button class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveDismiss" type="button">Close</button>
     </div>
@@ -106,7 +107,30 @@
 </div>
 
 <script src="/js/app.js"></script>
-<script src="/js/watch.js?v=20261214-gdflix-auto-fallback2"></script>
+<script src="/js/watch.js?v=20261214-copy-final-link1"></script>
+<script>
+  document.getElementById("dlResolveCopyLink")?.addEventListener("click", async () => {
+    const link = document.getElementById("dlResolveOpenLink");
+    const button = document.getElementById("dlResolveCopyLink");
+    const url = link?.href;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      button.textContent = "Copied!";
+    } catch (_) {
+      const field = document.createElement("textarea");
+      field.value = url;
+      field.style.position = "fixed";
+      field.style.opacity = "0";
+      document.body.appendChild(field);
+      field.select();
+      const copied = document.execCommand("copy");
+      field.remove();
+      button.textContent = copied ? "Copied!" : "Copy failed";
+    }
+    setTimeout(() => { button.textContent = "Copy download link"; }, 1800);
+  });
+</script>
 <script>
   window.addEventListener('scroll', () => {
     document.getElementById('navbar').classList.toggle('scrolled', window.scrollY > 10);
