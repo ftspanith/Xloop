@@ -209,8 +209,7 @@ let currentPage = 1;
       }
     }
 
-    // Load movies on page load (script is at bottom of body, DOM is already ready)
-    loadMovies(1);
+    // Initial load occurs after URL filters and custom select options are ready.
 
     // Handle filters
     ['genreFilter', 'yearFilter', 'qualityFilter', 'langFilter', 'sortFilter'].forEach(id => {
@@ -229,7 +228,7 @@ let currentPage = 1;
     // ── Upgrade all <select class="filter-select"> to custom pill dropdowns ──
     // Uses shared initCustomSelects() from /js/app.js
     const params = new URLSearchParams(window.location.search);
-    if (params.get('lang')) yearFilter.closest('.filters')?.querySelector('#langFilter') && (document.getElementById('langFilter').value = params.get('lang'));
+    if (params.get('lang')) document.getElementById('langFilter').value = params.get('lang');
     if (params.get('genre')) document.getElementById('genreFilter').value = params.get('genre');
     if (params.get('year')) document.getElementById('yearFilter').value = params.get('year');
     if (params.get('quality')) document.getElementById('qualityFilter').value = params.get('quality');

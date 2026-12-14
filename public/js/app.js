@@ -308,7 +308,6 @@ window.initCustomSelects = function (opts) {
     genreFilter:    { icon: ICONS.genre,   label: 'Genre' },
     yearFilter:     { icon: ICONS.year,    label: 'Year' },
     qualityFilter:  { icon: ICONS.quality, label: 'Quality' },
-    sortFilter:     { icon: ICONS.sort, label: 'Sort by' },
     langFilter:     { icon: ICONS.lang,    label: 'Language' },
     sortFilter:     { icon: ICONS.sort,    label: 'Sort By' },
   }, opts || {});
