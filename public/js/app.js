@@ -228,14 +228,19 @@ async function loadHomepage() {
         content.style.opacity = '0';
         window.requestAnimationFrame(() => {
           const rating = item.rating ? '<span class="rating">★ ' + esc(Number(item.rating).toFixed(1)) + '</span>' : '';
-          const meta = [item.year, item.quality || 'HD', item.duration].filter(Boolean).map(esc);
-          const genres = (item.genre || []).slice(0, 3).map(g => '<span>' + esc(g) + '</span>').join('');
+          const year = item.year ? '<span class="hero-meta-year">' + esc(item.year) + '</span>' : '';
+          const genre = item.genre && item.genre.length ? '<span class="hero-meta-genre">' + esc(item.genre[0]) + '</span>' : '';
           const type = item.type || 'movie';
           const href = '/watch.html?id=' + encodeURIComponent(item._id) + '&type=' + encodeURIComponent(type);
-          content.innerHTML = '<div class="hero-badge">FEATURED</div><h1 class="hero-title">' + esc(item.title) + '</h1>' +
-            '<div class="hero-meta">' + rating + meta.map((part, i) => (i ? '<i class="hero-meta-dot"></i>' : '') + '<span>' + part + '</span>').join('') + '</div>' +
-            '<div class="hero-genres">' + genres + '</div><p class="hero-desc">' + esc(item.description || 'Discover this title in the XLOOP library.') + '</p>' +
-            '<div class="hero-btns"><a class="btn-watch" href="' + href + '">▶ &nbsp;Get Links</a><a class="btn-info" href="' + href + '">ⓘ &nbsp;More Info</a></div>';
+          const playLabel = item.streamEmbed ? 'Play' : 'Get Links';
+          const description = String(item.description || 'Discover this title in the XLOOP library.').slice(0, 190);
+          content.innerHTML = '<div class="hero-badge">NOW SHOWING ON XLOOP</div><h1 class="hero-title">' + esc(item.title) + '</h1>' +
+            '<div class="hero-meta">' + rating + (year ? '<i class="hero-meta-dot"></i>' + year : '') + (genre ? '<i class="hero-meta-dot"></i>' + genre : '') + '</div>' +
+            '<p class="hero-desc">' + esc(description) + '</p>' +
+            '<div class="hero-btns"><a class="btn-watch" href="' + href + '">' +
+            (item.streamEmbed ? '<span class="hero-play-icon">▶</span>' : '<span class="hero-play-icon">↓</span>') + playLabel + '</a>' +
+            '<div class="hero-secondary-actions"><a class="btn-quick-add" href="' + href + '" aria-label="Open title details">+</a>' +
+            '<a class="btn-info" href="' + href + '" aria-label="More information">ⓘ</a></div></div>';
           content.style.opacity = '1';
           content.classList.add('is-entering');
           if (dots) dots.innerHTML = featured.map((_, i) => '<button class="hero-dot ' + (i === current ? 'active' : '') + '" onclick="setHero(' + i + ')" aria-label="Slide ' + (i + 1) + '"></button>').join('');
@@ -264,13 +269,13 @@ async function loadHomepage() {
     if (rankTarget) {
       const top = trending.slice(0, 10);
       rankTarget.innerHTML = top.length ? top.map((item, index) => {
-        const href = '/watch.html?id=' + encodeURIComponent(item._id) + '&type=movie';
+        const href = '/watch.html?id=' + encodeURIComponent(item._id) + '&type=' + encodeURIComponent(item.type || 'movie');
         const title = esc(item.title), poster = esc(item.poster || item.backdrop || '');
+        const rating = item.rating ? Number(item.rating).toFixed(1) : 'N/A';
         return '<a class="rank-card" href="' + href + '" aria-label="Rank ' + (index + 1) + ': ' + title + '">' +
-          '<span class="rank-number">' + String(index + 1).padStart(2, '0') + '</span>' +
-          '<span class="rank-poster"><img src="' + poster + '" alt="' + title + '" loading="lazy">' +
-          (item.rating ? '<span class="rank-rating">★ ' + Number(item.rating).toFixed(1) + '</span>' : '') +
-          '<span class="rank-copy"><strong>' + title + '</strong><span>' + (item.year || '') + ' · ' + esc((item.genre || [])[0] || 'Movie') + '</span></span></span></a>';
+          '<span class="rank-art"><span class="rank-number">' + String(index + 1).padStart(2, '0') + '</span>' +
+          '<span class="rank-poster"><img src="' + poster + '" alt="' + title + '" loading="lazy"></span></span>' +
+          '<span class="rank-copy"><strong>' + title + '</strong><span><b>★</b> ' + rating + ' &nbsp; ' + (item.year || '') + '</span></span></a>';
       }).join('') : '<div class="empty-state">Top titles will appear here.</div>';
     }
     await Promise.all([
@@ -279,7 +284,9 @@ async function loadHomepage() {
       renderShelf('/api/movies/top-rated', 'topRatedSlider', 'movie'),
       renderShelf('/api/movies/by-language/Telugu', 'teluguSlider', 'movie'),
       renderShelf('/api/movies/by-language/English', 'englishSlider', 'movie'),
-      renderShelf('/api/series/latest?type=anime&limit=20', 'animeSlider', 'anime')
+      renderShelf('/api/series/latest?type=anime&limit=20', 'animeSlider', 'anime'),
+      renderShelf('/api/movies/by-genre/Action', 'actionSlider', 'movie'),
+      renderShelf('/api/movies/by-genre/Thriller', 'crimeSlider', 'movie')
     ]);
   } catch (error) { console.error('[XLOOP homepage]', error); }
 }
