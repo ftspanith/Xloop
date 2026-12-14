@@ -7,7 +7,7 @@
   <meta name="description" content="Browse XLOOP movies by language, genre, year, quality and popularity."/>
   <meta name="theme-color" content="#08090c"/>
   <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
-  <link rel="stylesheet" href="/css/experience.css?v=xloop-red-inter-arrows-2">
+  <link rel="stylesheet" href="/css/experience.css?v=xloop-liquid-glass-3">
 
 </head>
 <body>
@@ -130,7 +130,7 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=xloop-cinejoy-live-match-2"></script>
+  <script src="/js/app.js?v=xloop-liquid-glass-3"></script>
   <script>
     document.getElementById('navSearchForm').addEventListener('submit', e => {
       e.preventDefault();
@@ -175,14 +175,12 @@ let currentPage = 1;
       
       const container = document.getElementById('moviesGrid');
       
-      // Fade out
+      // Keep the grid geometry steady while new results load.
       container.classList.add('loading');
       container.classList.remove('loaded');
-      
-      await new Promise(r => setTimeout(r, 200));
-      container.innerHTML = '<div class="spinner"></div>';
-      container.classList.remove('loading');
-      
+      if (typeof showCardSkeletons === 'function') showCardSkeletons(container, 8);
+      else container.innerHTML = '<div class="spinner"></div>';
+
       try {
         const res = await fetch(url, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -194,6 +192,9 @@ let currentPage = 1;
         
         if (!items.length) {
           container.innerHTML = '<div class="empty-state">No movies found</div>';
+          container.classList.remove('loading');
+          container.classList.add('loaded');
+          container.setAttribute('aria-busy', 'false');
           document.getElementById('moviesPagination').innerHTML = '';
           container.classList.add('loaded');
           return;
@@ -204,8 +205,10 @@ let currentPage = 1;
           html += createCard(item, item.type || 'movie', index);
         });
         container.innerHTML = html;
+        container.classList.remove('loading');
         container.classList.add('loaded');
-        activateLazyImages();
+        container.setAttribute('aria-busy', 'false');
+        activateLazyImages(container);
         
         const totalPages = Math.ceil((Number(data?.total) || items.length) / 20);
         let pagHtml = '';
@@ -222,7 +225,9 @@ let currentPage = 1;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } catch (err) {
         console.error('Content page load failed:', err);
+        container.classList.remove('loading');
         container.innerHTML = '<div class="empty-state">Unable to load content. <button type="button" onclick="loadMovies(currentPage)">Retry</button></div>';
+        container.setAttribute('aria-busy', 'false');
         container.classList.add('loaded');
       }
     }
