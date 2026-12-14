@@ -11,8 +11,8 @@ Xloop keeps the original GDFlix file page as the durable source URL. It does not
 5. A Cloud option that points to the provider's `/cloud/` page is opened once. Xloop first extracts and verifies a published `Cloud Resume Download` link from that page. If no published link verifies, it may submit the page's own `taskaction` or `generate` POST only when fresh, non-empty `key` and `action_token` values are present. The resulting `visit_url`, `url`, or `Quick_url` is then checked.
 6. An Index option that points to `/wfile/` is opened once. Xloop extracts file-like/download anchors from that listing and verifies each candidate in a bounded set.
 7. If the static Instant URL is unavailable or fails, Xloop may submit the page's own Instant action to the matching `/mfile/` path using the fresh `key` and `action_token` from that same page response.
-8. Each resulting candidate is checked using `Range: bytes=0-1023`. The resolver follows a limited HTTPS redirect chain, verifies public DNS addresses and rejects HTML/JSON error, login or challenge responses. It never downloads the full media file.
-9. A verified destination is returned to the browser for that click only. If nothing verifies, the API responds with `NO_WORKING_DOWNLOAD_LINK` and the watch page automatically navigates to the preserved original GDFlix file URL. The user can then use GDFlix's normal page controls and complete any provider verification there; an emergency manual link remains in the overlay if same-tab navigation is unavailable.
+8. Up to seven extracted options are checked concurrently using a bounded `Range: bytes=0-65535` request. The resolver follows a limited HTTPS redirect chain, verifies public DNS addresses and rejects HTML/JSON error, login or challenge responses. It never downloads the full media file.
+9. When multiple candidates verify, the candidate with the shortest measured range-response time wins; the configured option preference breaks ties only. A verified destination is returned to the browser for that click only. If nothing verifies, the API responds with `NO_WORKING_DOWNLOAD_LINK` and the watch page automatically navigates to the preserved original GDFlix file URL. The user can then use GDFlix's normal page controls and complete any provider verification there; an emergency manual link remains in the overlay if same-tab navigation is unavailable.
 
 All provider page data, cookies, action tokens and generated URLs remain in request memory only. They are not cached or written to MongoDB. A later click repeats the entire flow, so expired URLs and tokens are not reused.
 
@@ -30,7 +30,7 @@ Vercel may run multiple isolated instances. Their in-memory queues are independe
 | `GDFLIX_BASE_DOMAIN` | Backwards-compatible single base-domain setting | Not required |
 | `GDFLIX_INTERMEDIATE_DOMAINS` | Permitted provider interstitial domains | Known HubCloud/DriveHub/TMBCloud domains |
 | `GDFLIX_REDIRECT_DOMAINS` | Optional comma-separated destination-host allowlist | Empty |
-| `GDFLIX_DOWNLOAD_PREFERENCE` | Option order, for example `cloud,fast,instant,index` | `cloud,fast,instant,index` |
+| `GDFLIX_DOWNLOAD_PREFERENCE` | Tie-break order when verified candidates have equal probe times, for example `cloud,fast,instant,index` | `cloud,fast,instant,index` |
 
 `GDFLIX_REDIRECT_DOMAINS` takes hostnames, not button labels. When configured, each option URL and every redirect in its download chain must stay within that allowlist. With the default empty setting, candidates must still originate from a recognized provider option, use HTTPS, resolve only to public IP addresses and pass the file-response probe.
 

@@ -555,3 +555,45 @@ test('live GDFlix file-page markup classifies FAST CLOUD correctly and falls thr
   assert.equal(result.resolvedUrl, instantHref);
   assert.deepEqual(probed, [cloudHref, instantHref]);
 });
+
+
+test('resolver checks up to seven discovered options concurrently and redirects to the fastest verified file', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-fastest';
+  const options = [
+    { label: 'Cloud Download', href: 'https://cloud.example/file/a', delay: 190 },
+    { label: 'Fast DL', href: 'https://fast.example/file/b', delay: 145 },
+    { label: 'Quick Download', href: 'https://quick.example/file/c', delay: 105 },
+    { label: 'Instant DL', href: 'https://instant.example/file/d', delay: 165 },
+    { label: 'Insta Download', href: 'https://insta.example/file/e', delay: 65 },
+    { label: 'GD Index Links', href: 'https://index.example/file/f', delay: 125 },
+    { label: 'Cloud Server', href: 'https://cloud2.example/file/g', delay: 85 },
+  ];
+  const html = options.map(item =>
+    '<a href="' + item.href + '">' + item.label + '</a>'
+  ).join('');
+  const started = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(html),
+    probeDownload: async url => {
+      started.push(url);
+      const item = options.find(option => option.href === url);
+      await new Promise(resolve => setTimeout(resolve, item.delay));
+      return {
+        ok: true,
+        resolvedUrl: url,
+        host: new URL(url).hostname,
+        redirects: 0,
+      };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(started.length, 7, 'all seven extracted options should be checked');
+  assert.equal(new Set(started).size, 7, 'each option should be checked once');
+  assert.equal(result.resolvedUrl, 'https://insta.example/file/e');
+  assert.equal(result.option, 'instant');
+  assert.equal(result.verified, true);
+  assert.equal(result.probeDurationMs, undefined, 'internal timing must not leak into the public result');
+});
