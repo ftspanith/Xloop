@@ -10,6 +10,7 @@
   <meta name="description" content="Browse all TV series and anime on XLOOP. Filter by genre, year, and quality.">
   <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
+  <link rel="stylesheet" href="/css/catalogue.css?v=cinejoy-catalogue-1">
   <style>
     /* ── Type tab pills ──────────────────────────────────────────────────── */
     .type-tabs {
@@ -93,7 +94,7 @@
     }
   </style>
 </head>
-<body>
+<body class="catalogue-page">
 
   <!-- NAVBAR -->
   <nav class="navbar" id="navbar">
@@ -131,53 +132,37 @@
   <div class="type-tabs" id="typeTabs" style="display:none"></div>
 
   <!-- FILTERS: Genre / Year / Quality only -->
-  <div class="filters" id="filtersBar">
-    <select class="filter-select" id="genreFilter">
-      <option value="">All Genres</option>
-      <option value="Action">Action</option>
-      <option value="Adventure">Adventure</option>
-      <option value="Comedy">Comedy</option>
-      <option value="Crime">Crime</option>
-      <option value="Drama">Drama</option>
-      <option value="Fantasy">Fantasy</option>
-      <option value="Horror">Horror</option>
-      <option value="Mystery">Mystery</option>
-      <option value="Romance">Romance</option>
-      <option value="Sci-Fi">Sci-Fi</option>
-      <option value="Thriller">Thriller</option>
-    </select>
+  <div class="filters browse-controls" id="filtersBar">
+    <div class="browse-filter-pills">
+      <select class="filter-select" id="genreFilter">
+        <option value="">All Genres</option>
+        <option value="Action">Action</option><option value="Adventure">Adventure</option><option value="Comedy">Comedy</option>
+        <option value="Crime">Crime</option><option value="Drama">Drama</option><option value="Fantasy">Fantasy</option>
+        <option value="Horror">Horror</option><option value="Mystery">Mystery</option><option value="Romance">Romance</option>
+        <option value="Sci-Fi">Sci-Fi</option><option value="Thriller">Thriller</option>
+      </select>
+      <select class="filter-select" id="yearFilter"><option value="">All Years</option></select>
+      <select class="filter-select" id="qualityFilter">
+        <option value="">All Qualities</option><option value="4K">4K</option><option value="1080p">1080p</option>
+        <option value="720p">720p</option><option value="480p">480p</option>
+      </select>
+      <select class="filter-select" id="langFilter"
+        data-icon='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>'
+        data-label="Language">
+        <option value="">All Languages</option>
+        <option value="Telugu">Telugu</option><option value="Tamil">Tamil</option><option value="Hindi">Hindi</option>
+        <option value="Malayalam">Malayalam</option><option value="Kannada">Kannada</option><option value="Bengali">Bengali</option>
+        <option value="English">English</option><option value="Japanese">Japanese</option><option value="Korean">Korean</option>
+        <option value="Chinese">Chinese</option><option value="Spanish">Spanish</option><option value="Turkish">Turkish</option>
+      </select>
+    </div>
+    <div class="browse-search-row">
       <input class="browse-search" id="catalogSearch" type="search" placeholder="Search TV series..." aria-label="Search TV series">
       <select class="filter-select" id="sortFilter" data-label="Sort by">
-        <option value="createdAt">Recently added</option><option value="views">Most viewed</option><option value="rating">Top rated</option><option value="title">Title A–Z</option>
+        <option value="createdAt">Recently added</option><option value="views">Most viewed</option>
+        <option value="rating">Top rated</option><option value="title">Title A–Z</option>
       </select>
-    <select class="filter-select" id="yearFilter">
-      <option value="">All Years</option>
-    </select>
-    <select class="filter-select" id="qualityFilter">
-      <option value="">All Qualities</option>
-      <option value="4K">4K</option>
-      <option value="1080p">1080p</option>
-      <option value="720p">720p</option>
-      <option value="480p">480p</option>
-    </select>
-    <!-- Language filter -->
-    <select class="filter-select" id="langFilter"
-            data-icon='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>'
-            data-label="Language">
-      <option value="">All Languages</option>
-      <option value="Telugu">Telugu</option>
-      <option value="Tamil">Tamil</option>
-      <option value="Hindi">Hindi</option>
-      <option value="Malayalam">Malayalam</option>
-      <option value="Kannada">Kannada</option>
-      <option value="Bengali">Bengali</option>
-      <option value="English">English</option>
-      <option value="Japanese">Japanese</option>
-      <option value="Korean">Korean</option>
-      <option value="Chinese">Chinese</option>
-      <option value="Spanish">Spanish</option>
-      <option value="Turkish">Turkish</option>
-    </select>
+    </div>
   </div>
 
   <!-- SHOWS STATS -->
