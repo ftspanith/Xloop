@@ -946,13 +946,8 @@ document.addEventListener('click', async event => {
     link.removeAttribute('aria-busy');
     if (label) label.textContent = 'Download';
 
-    if (!keepOverlayOpen) {
-      setTimeout(() => {
-        if (activeDownloadResolutions === 0 && thisToken === downloadOverlayToken) {
-          updateDownloadResolveOverlay('', false);
-        }
-      }, 1800);
-    }
+    // Keep the verified-link actions available until the user closes the popup.
+    // This avoids hiding Copy/Open before the user can tap them.
   }
 }, true);
 
