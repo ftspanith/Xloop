@@ -8,6 +8,7 @@ const {
   isHostWithinDomain,
   normalizeHttpsUrl,
   extractDownloadOptions,
+  extractIndexCandidates,
   classifyDownloadOption,
   responseLooksLikeDownload,
   probeFinalDownloadUrl,
@@ -52,7 +53,7 @@ test('HTTP source URLs are upgraded to HTTPS and credentials/non-standard ports 
   assert.throws(() => normalizeHttpsUrl('javascript:alert(1)'));
 });
 
-test('only Instant DL, Fast DL and Cloud anchors are extracted; index links are ignored', () => {
+test('Instant DL, Fast DL, Cloud and Index options are extracted as separate types', () => {
   const html = [
     '<a href="https://index.example/file/1">Index</a>',
     '<a class="btn" href="https://instant.example/file/1">Instant DL</a>',
@@ -61,13 +62,13 @@ test('only Instant DL, Fast DL and Cloud anchors are extracted; index links are 
     '<a class="btn" href="https://drive.google.com/file/1">Google Drive</a>',
   ].join('');
   const found = extractDownloadOptions(html, exampleSource);
-  assert.deepEqual(found.map(item => item.optionType), ['instant', 'fast', 'cloud']);
-  assert.equal(found.some(item => /index|drive\.google/.test(item.href)), false);
+  assert.deepEqual(found.map(item => item.optionType), ['index', 'instant', 'fast', 'cloud']);
+  assert.equal(found.some(item => /drive\.google/.test(item.href)), false);
   assert.equal(classifyDownloadOption('Instant Download'), 'instant');
   assert.equal(classifyDownloadOption('Insta DL'), 'instant');
   assert.equal(classifyDownloadOption('Fast Download'), 'fast');
   assert.equal(classifyDownloadOption('Cloud Download'), 'cloud');
-  assert.equal(classifyDownloadOption('Index Link'), '');
+  assert.equal(classifyDownloadOption('Index Link'), 'index');
 });
 
 test('the sample GDFlix .vip link resolves only a selected, verified page option', async () => {
@@ -104,6 +105,116 @@ test('the sample GDFlix .vip link resolves only a selected, verified page option
     'https://cloud.example/file/movie',
     'https://fast.example/file/movie',
   ]);
+});
+
+
+test('FAST CLOUD generator submits the fresh page key/token and verifies its new result', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-cloud';
+  const cloudUrl = 'https://new11.gdflix.io/cloud/123/sample-cloud';
+  const generatedUrl = 'https://busycdn.instadl.rest/generated-cloud-file';
+  const cloudHtml = `<script>
+    const cf_token = "fresh-cloud-token";
+    async function taskaction(action = "cloud") {
+      const formData = new FormData();
+      formData.append("action", action);
+      formData.append("key", "fresh-cloud-key");
+      formData.append("action_token", cf_token);
+      const response = await fetch("", { method: "POST", body: formData });
+      return response.json();
+    }
+  </script>`;
+  const postRequests = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      if (options.method === 'POST') {
+        postRequests.push({ url, headers: options.headers, body: Buffer.from(options.body).toString('utf8') });
+        return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ visit_url: generatedUrl }) };
+      }
+      if (url === pageUrl) return htmlPage('<a href="' + cloudUrl + '">FAST CLOUD / ZIPDISK</a>');
+      if (url === cloudUrl) return {
+        ...htmlPage(cloudHtml),
+        headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': ['gd_session=fresh; Path=/; Secure'] },
+      };
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => url === generatedUrl
+      ? { ok: true, resolvedUrl: url, host: 'busycdn.instadl.rest', redirects: 0 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.option, 'cloud');
+  assert.equal(result.resolvedUrl, generatedUrl);
+  assert.equal(postRequests.length, 1);
+  assert.equal(postRequests[0].url, cloudUrl);
+  assert.match(postRequests[0].body, /fresh-cloud-key/);
+  assert.match(postRequests[0].body, /fresh-cloud-token/);
+  assert.equal(postRequests[0].headers['x-token'], 'new11.gdflix.io');
+  assert.match(postRequests[0].headers.cookie, /gd_session=fresh/);
+});
+
+test('Instant generator uses a fresh action token and posts to the observed /mfile/ path', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-instant';
+  const generatedUrl = 'https://busycdn.instadl.rest/generated-instant-file';
+  const pageHtml = `<script>
+    var cf_token = "fresh-instant-token";
+    async function taskaction(action = "instant") {
+      const currentPath = window.location.pathname;
+      const newPath = currentPath.replace('file', 'mfile');
+      const formData = new FormData();
+      formData.append("action", action);
+      formData.append("key", "instant-page-key");
+      formData.append("action_token", cf_token);
+      const response = await fetch(newPath, { method: "POST", body: formData });
+      return response.json();
+    }
+  </script>`;
+  let posted = null;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      if (options.method === 'POST') {
+        posted = { url, body: Buffer.from(options.body).toString('utf8') };
+        return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: generatedUrl }) };
+      }
+      return htmlPage(pageHtml);
+    },
+    probeDownload: async url => ({ ok: true, resolvedUrl: url, host: new URL(url).hostname, redirects: 0 }),
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.option, 'instant');
+  assert.equal(result.resolvedUrl, generatedUrl);
+  assert.equal(posted.url, 'https://new11.gdflix.io/mfile/sample-instant');
+  assert.match(posted.body, /fresh-instant-token/);
+});
+
+test('Index link opens its listing page and verifies a file link found there', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-index';
+  const indexUrl = 'https://new11.gdflix.io/wfile/sample-index';
+  const fileUrl = 'https://files.example/downloads/sample.mkv';
+  const requested = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requested.push(url);
+      if (url === pageUrl) return htmlPage('<a href="' + indexUrl + '">GD Index Links</a>');
+      if (url === indexUrl) return htmlPage('<a href="' + fileUrl + '">sample.mkv</a>');
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => url === fileUrl
+      ? { ok: true, resolvedUrl: url, host: 'files.example', redirects: 0 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.option, 'index');
+  assert.equal(result.resolvedUrl, fileUrl);
+  assert.deepEqual(requested, [pageUrl, indexUrl]);
 });
 
 test('a click performs a fresh scrape and probe; generated URLs are never cached', async () => {
@@ -313,6 +424,7 @@ test('live GDFlix file-page markup classifies FAST CLOUD correctly and falls thr
     [
       { optionType: 'instant', href: instantHref },
       { optionType: 'cloud', href: cloudHref },
+      { optionType: 'index', href: 'https://gdflix.vip/wfile/JImtuXAGIbxLjY9' },
     ]
   );
   assert.equal(classifyDownloadOption('FAST CLOUD / ZIPDISK'), 'cloud');
