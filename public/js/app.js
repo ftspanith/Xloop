@@ -273,7 +273,7 @@ async function loadHomepage() {
         const title = esc(item.title), poster = esc(item.poster || item.backdrop || '');
         const rating = item.rating ? Number(item.rating).toFixed(1) : 'N/A';
         return '<a class="rank-card" href="' + href + '" aria-label="Rank ' + (index + 1) + ': ' + title + '">' +
-          '<span class="rank-art"><span class="rank-number">' + String(index + 1).padStart(2, '0') + '</span>' +
+          '<span class="rank-art"><span class="rank-number">' + String(index + 1) + '</span>' +
           '<span class="rank-poster"><img src="' + poster + '" alt="' + title + '" loading="lazy"></span></span>' +
           '<span class="rank-copy"><strong>' + title + '</strong><span><b>★</b> ' + rating + ' &nbsp; ' + (item.year || '') + '</span></span></a>';
       }).join('') : '<div class="empty-state">Top titles will appear here.</div>';
