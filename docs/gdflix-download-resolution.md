@@ -8,7 +8,7 @@ Xloop keeps the original GDFlix file page as the durable source URL. It does not
 2. Only when a user clicks that file's Download button, Xloop fetches that one GDFlix page with a fresh request.
 3. The resolver extracts Instant DL, Fast DL, FAST CLOUD / ZIPDISK and GD Index Links options from the page.
 4. A direct Fast/Instant URL is checked with a small HTTP Range request.
-5. A Cloud option that points to the provider's `/cloud/` page is opened once. When the page exposes its own `taskaction` or `generate` request and fresh `key`/`action_token` values, Xloop submits that page's Cloud action using the same page session cookies and host header. The resulting `visit_url`, `url`, or `Quick_url` is then checked.
+5. A Cloud option that points to the provider's `/cloud/` page is opened once. Xloop first extracts and verifies a published `Cloud Resume Download` link from that page. If no published link verifies, it may submit the page's own `taskaction` or `generate` POST only when fresh, non-empty `key` and `action_token` values are present. The resulting `visit_url`, `url`, or `Quick_url` is then checked.
 6. An Index option that points to `/wfile/` is opened once. Xloop extracts file-like/download anchors from that listing and verifies each candidate in a bounded set.
 7. If the static Instant URL is unavailable or fails, Xloop may submit the page's own Instant action to the matching `/mfile/` path using the fresh `key` and `action_token` from that same page response.
 8. Each resulting candidate is checked using `Range: bytes=0-1023`. The resolver follows a limited HTTPS redirect chain, verifies public DNS addresses and rejects HTML/JSON error, login or challenge responses. It never downloads the full media file.
@@ -56,7 +56,7 @@ This helper is intentionally local and interactive. It is not called by the Verc
 
 ## Capturing the three additional provider controls
 
-The current sample capture confirms the ordinary Cloud page's `generate(action = "cloud")` POST shape and its `Quick_url` result branch. It does **not** expose the separately named controls **Cloud Download R2**, **FSL V2 R2**, or **Direct Server MGT**, so those three provider contracts remain unverified. GitHub-hosted requests to the sample file page returned HTTP 403, so this repository does not treat guessed form names, endpoint paths, JavaScript actions, or hidden fields as provider facts.
+The 14 December 2026 sample capture shows a `Cloud Resume Download` anchor on the `/cloud/` page, plus a `generate(action = "cloud")` script. Its `cf_token` variable is initially an empty literal and the page references Cloudflare Turnstile. A plain HTTP fetch therefore does not provide the runtime verification token; Xloop does not synthesize or bypass that token. The separately named controls **Cloud Download R2**, **FSL V2 R2**, and **Direct Server MGT** were not present in the inspected file, cloud, or index HTML, so their provider contracts remain unverified. GitHub-hosted requests to the sample file page returned HTTP 403, so this repository does not treat guessed form names, endpoint paths, JavaScript actions, or hidden fields as provider facts.
 
 To inspect a page that is already accessible in a normal local browser session, run:
 
