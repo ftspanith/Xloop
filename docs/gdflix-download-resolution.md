@@ -8,7 +8,7 @@ Xloop keeps the original GDFlix file page as the durable source URL. It does not
 2. Only when a user clicks that file's Download button, Xloop fetches that one GDFlix page with a fresh request.
 3. The resolver extracts Instant DL, Fast DL, FAST CLOUD / ZIPDISK and GD Index Links options from the page.
 4. A direct Fast/Instant URL is checked with a small HTTP Range request.
-5. A Cloud option that points to the provider's `/cloud/` page is opened once. When the page exposes its own `taskaction` request and fresh `key`/ `action_token` values, Xloop submits that page's Cloud action using the same page session cookies and host header. The resulting `visit_url`/`url` is then checked.
+5. A Cloud option that points to the provider's `/cloud/` page is opened once. When the page exposes its own `taskaction` or `generate` request and fresh `key`/`action_token` values, Xloop submits that page's Cloud action using the same page session cookies and host header. The resulting `visit_url`, `url`, or `Quick_url` is then checked.
 6. An Index option that points to `/wfile/` is opened once. Xloop extracts file-like/download anchors from that listing and verifies each candidate in a bounded set.
 7. If the static Instant URL is unavailable or fails, Xloop may submit the page's own Instant action to the matching `/mfile/` path using the fresh `key` and `action_token` from that same page response.
 8. Each resulting candidate is checked using `Range: bytes=0-1023`. The resolver follows a limited HTTPS redirect chain, verifies public DNS addresses and rejects HTML/JSON error, login or challenge responses. It never downloads the full media file.
@@ -56,7 +56,7 @@ This helper is intentionally local and interactive. It is not called by the Verc
 
 ## Capturing the three additional provider controls
 
-The current hosted resolver has no verified contract for **Cloud Download R2**, **FSL V2 R2**, or **Direct Server MGT**. GitHub-hosted requests to the sample file page returned HTTP 403, so this repository does not treat guessed form names, endpoint paths, JavaScript actions, or hidden fields as provider facts.
+The current sample capture confirms the ordinary Cloud page's `generate(action = "cloud")` POST shape and its `Quick_url` result branch. It does **not** expose the separately named controls **Cloud Download R2**, **FSL V2 R2**, or **Direct Server MGT**, so those three provider contracts remain unverified. GitHub-hosted requests to the sample file page returned HTTP 403, so this repository does not treat guessed form names, endpoint paths, JavaScript actions, or hidden fields as provider facts.
 
 To inspect a page that is already accessible in a normal local browser session, run:
 
