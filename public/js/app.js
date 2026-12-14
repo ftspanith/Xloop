@@ -241,7 +241,9 @@ async function loadHomepage() {
               (rating ? '<b>★</b> ' + rating : '') + (rating && year ? ' &nbsp; ' : '') + year +
             '</span></div>' +
           '</a></div>';
-      }).join('') : '<div class="empty-state">Top titles will appear here.</div>';   }
+      }).join('') : '<div class="empty-state">Top titles will appear here.</div>';
+    }
+
     await Promise.all([
       renderShelf('/api/search?q=Christmas&type=movie&limit=25', 'christmasSlider', 'movie'),
       renderShelf('/api/series/trending', 'trendingSeriesSlider', 'series'),
@@ -253,7 +255,7 @@ async function loadHomepage() {
       renderShelf('/api/movies/by-language/Telugu', 'teluguSlider', 'movie'),
       renderShelf('/api/movies/by-language/English', 'englishSlider', 'movie'),
       renderShelf('/api/series/latest?type=anime&limit=20', 'animeSlider', 'anime')
-    ]);;
+    ]);
   } catch (error) { console.error('[XLOOP homepage]', error); }
 }
 document.addEventListener('DOMContentLoaded', loadHomepage);

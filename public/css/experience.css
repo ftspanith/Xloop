@@ -848,3 +848,63 @@ body :is(h1,h2,h3,h4,.page-title,.section-title,.nav-logo){font-family:Inter,-ap
  .dock-link{max-width:52px}
 }
 @media(prefers-reduced-motion:reduce){body::before{animation:none}.card,.rank-card,.provider-card,.dock-link,.mobile-back-top{transition:none!important}}
+
+
+/* Final alignment corrections from the live Cinejoy browser comparison. */
+.xloop-home .slider,
+.xloop-home .rank-section .slider{
+  scroll-snap-type:none;
+  scroll-padding-inline:0;
+}
+.xloop-home .card,
+.xloop-home .rank-card,
+.xloop-home .provider-card{scroll-snap-align:none}
+.xloop-home .provider-rail{
+  scroll-snap-type:none;
+  scroll-padding-inline:0;
+  scroll-behavior:smooth;
+}
+.xloop-home .rank-card{height:auto!important}
+.xloop-home .rank-poster{
+  width:100%;
+  height:auto!important;
+  min-height:0;
+  max-height:none;
+  aspect-ratio:2/3;
+  box-sizing:border-box;
+}
+.xloop-home .provider-mark-text{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+  gap:0;
+  color:#fff;
+  font-size:14px;
+  font-weight:850;
+  line-height:1;
+  letter-spacing:-.045em;
+  text-align:center;
+}
+.xloop-home .provider-hotstar{
+  background:linear-gradient(145deg,#071c43,#0a3f75 58%,#081326);
+  color:#dff2ff;
+}
+.xloop-home .provider-hotstar small{font-size:10px;line-height:1.2}
+.xloop-home .provider-aha{
+  background:linear-gradient(145deg,#f04c27,#b81936);
+  color:#fff;
+  font-size:20px;
+  font-style:italic;
+}
+.xloop-home .provider-zee5{
+  background:radial-gradient(circle at 20% 15%,#6c3f98,#14101d 72%);
+  color:#fff;
+  font-size:17px;
+}
+.xloop-home .provider-sony{
+  background:linear-gradient(145deg,#39256f,#08798d);
+  color:#fff;
+}
+.xloop-home .provider-sony b{font-size:10px;letter-spacing:.1em}
+.xloop-home .provider-sony small{font-size:13px;line-height:1.05}
