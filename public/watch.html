@@ -6,7 +6,7 @@
   <title>Watch - XLOOP</title>
   <meta name="description" content="Watch and download movies and series on XLOOP.">
   <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/css/watch.css?v=20261214-download-resolver">
+  <link rel="stylesheet" href="/css/watch.css?v=20261214-download-fix1">
 </head>
 <body class="watch-body">
 
@@ -97,11 +97,16 @@
     <span class="dl-resolve-spinner" aria-hidden="true"></span>
     <p class="dl-resolve-title">Generating download link</p>
     <p class="dl-resolve-message" id="dlResolveMessage">Checking the latest provider redirect…</p>
+    <div class="dl-resolve-actions">
+      <a class="dl-resolve-action" id="dlResolveOpenLink" target="_blank" rel="noopener noreferrer" hidden>Open verified direct download</a>
+      <a class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveOriginalLink" target="_blank" rel="noopener noreferrer" hidden>Open original GDFlix page manually</a>
+      <button class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveDismiss" type="button">Close</button>
+    </div>
   </div>
 </div>
 
 <script src="/js/app.js"></script>
-<script src="/js/watch.js?v=20261214-download-resolver"></script>
+<script src="/js/watch.js?v=20261214-download-fix1"></script>
 <script>
   window.addEventListener('scroll', () => {
     document.getElementById('navbar').classList.toggle('scrolled', window.scrollY > 10);

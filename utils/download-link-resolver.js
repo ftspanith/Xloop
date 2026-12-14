@@ -177,9 +177,9 @@ function isAllowedHost(hostname, baseDomain, intermediateDomains, finalDomains) 
 function classifyDownloadOption(value) {
   const label = String(value || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!label || /\bindex\b/.test(label)) return '';
-  if (/\b(?:fast\s*(?:dl|download)|quick\s*download)\b/.test(label)) return 'fast';
-  if (/\b(?:quick\s+)?cloud\s*(?:dl|download)\b|\bcloud\s+resume\b/.test(label)) return 'cloud';
-  if (/\b(?:instant|insta)\s*(?:dl|download)\b|\b(?:dl|download)\s+(?:instant|insta)\b/.test(label)) return 'instant';
+  if (/\b(?:fast(?:\s*(?:dl|download|server|link))?|quick\s*download)\b/.test(label)) return 'fast';
+  if (/\b(?:quick\s+)?cloud(?:\s*(?:dl|download|server|link))?\b|\bcloud\s+resume\b/.test(label)) return 'cloud';
+  if (/\b(?:instant|insta)(?:\s*(?:dl|download|server|link))?\b|\b(?:dl|download)\s+(?:instant|insta)\b/.test(label)) return 'instant';
   return '';
 }
 
@@ -188,12 +188,20 @@ function extractDownloadOptions(html, currentUrl) {
   const candidates = [];
   const seen = new Set();
 
-  $('[href], [data-href], [data-url], [data-download-url]').each((index, element) => {
+  // Some GDFlix themes use buttons with window.open()/location handlers instead
+  // of anchors. Read their literal URL argument; never execute provider JavaScript.
+  const selector = '[href], [data-href], [data-url], [data-download-url], [data-link], [onclick]';
+  $(selector).each((index, element) => {
     const node = $(element);
+    const onclick = String(node.attr('onclick') || '');
+    const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
+      || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
     const rawHref = node.attr('href')
       || node.attr('data-download-url')
       || node.attr('data-href')
       || node.attr('data-url')
+      || node.attr('data-link')
+      || (jsTarget && jsTarget[1])
       || '';
     if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
 
@@ -416,15 +424,24 @@ function responseLooksLikeDownload(statusCode, headers, body) {
   const disposition = String(headers['content-disposition'] || '').toLowerCase();
   const contentRange = String(headers['content-range'] || '').toLowerCase();
   const contentLength = Number(headers['content-length'] || 0);
-  const prefix = Buffer.from(body || []).subarray(0, 512).toString('utf8').trimStart().toLowerCase();
+  const bodyBytes = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(String(body || ''));
+  const prefix = Buffer.from(body || '').subarray(0, 512).toString('utf8').trimStart().toLowerCase();
   const looksHtml = /^(?:<!doctype\s+html|<html|<head|<body|<script|<\?xml)/i.test(prefix);
   const looksJson = /^[{[]/.test(prefix) && /(?:error|message|captcha|login|not found)/i.test(prefix);
   if (looksHtml || looksJson) return false;
-  if (contentLength === 0 && !contentRange && !/attachment/.test(disposition)) return false;
-  const binaryMime = /^(?:application\/octet-stream|application\/x-[^;]+|application\/vnd\.[^;]+|application\/(?:zip|x-7z-compressed|x-rar-compressed|pdf)|video\/[^;]+|audio\/[^;]+)$/i.test(contentType);
+
   const attachment = /attachment\b/.test(disposition);
   const rangedFile = /^bytes\s+\d+-\d+\/(?:\d+|\*)$/.test(contentRange);
-  return Boolean(attachment || binaryMime || rangedFile);
+  const mediaMime = /^(?:video|audio)\//i.test(contentType);
+  // Inline media responses open a player instead of downloading. Only accept
+  // video/audio when the origin explicitly marks the response as an attachment.
+  if (mediaMime && !attachment) return false;
+
+  const binaryMime = /^(?:application\/octet-stream|application\/x-[^;]+|application\/vnd\.[^;]+|application\/(?:zip|x-7z-compressed|x-rar-compressed|pdf|force-download|download))$/i.test(contentType);
+  if (attachment) return bodyBytes > 0 || contentLength > 0 || rangedFile;
+  // Some file hosts stream chunked binary responses without Content-Length.
+  // A positive binary body is enough; requiring Content-Length rejected valid links.
+  return Boolean(rangedFile || (binaryMime && (bodyBytes > 0 || contentLength > 0)));
 }
 
 async function probeFinalDownloadUrl(rawUrl, options = {}) {
