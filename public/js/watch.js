@@ -318,13 +318,13 @@ function normalizeDownloadHttpUrl(value) {
   }
 }
 
-function isGdflixResolverUrl(value, hostLabel) {
-  const labelMatches = /^gdflix$/i.test(String(hostLabel || '').trim());
+function isGdflixResolverUrl(value) {
   try {
-    const hostname = new URL(value).hostname.toLowerCase().replace(/\.$/, '');
-    const knownGdflixHost = /(?:^|\.)gdflix\.(?:vip|io|dev|to|one|link|net|dad|cfd|life|rest|me)$/.test(hostname)
+    const parsed = new URL(value);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    return /(?:^|\.)gdflix\.(?:vip|io|dev|to|one|link|net|dad|cfd|life|rest|me)$/.test(hostname)
       || /(?:^|\.)gdlink\.dev$/.test(hostname);
-    return labelMatches || knownGdflixHost;
   } catch (_) {
     return false;
   }
@@ -680,7 +680,7 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     const copyText = `${row.displayName}${row.size ? ` - [${row.size}]` : ''}\n${row.url}\n\n~janiXloop`;
     const escapedCopy = escapeDownloadAttribute(copyText);
     const escapedUrl = escapeDownloadAttribute(row.url);
-    const resolverAttrs = isGdflixResolverUrl(row.url, row.host) ? ' data-resolve-download="true"' : '';
+    const resolverAttrs = isGdflixResolverUrl(row.url) ? ' data-resolve-download="true"' : '';
     const safeQuality = escapeDownloadAttribute(row.quality);
     const safeHost = escapeDownloadAttribute(row.host);
     const safeSize = escapeDownloadAttribute(row.size);
@@ -916,7 +916,14 @@ document.addEventListener('click', async event => {
 
     setDownloadResolveAction('dlResolveOriginalLink', originalUrl, 'Open original GDFlix page manually');
     keepOverlayOpen = true;
-    updateDownloadResolveOverlay('Bypass failed: ' + message, true);
+    updateDownloadResolveOverlay(
+      'Direct link could not be verified (' + message + '). Opening the original GDFlix page…',
+      true
+    );
+    // Fall back to the preserved source URL automatically. GDFlix's own page
+    // remains responsible for any normal verification and its download button.
+    // This is a same-tab navigation, so it cannot be blocked as a popup.
+    window.location.assign(originalUrl);
   } finally {
     activeDownloadResolutions = Math.max(0, activeDownloadResolutions - 1);
     delete link.dataset.resolving;
