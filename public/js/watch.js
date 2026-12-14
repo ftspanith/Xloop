@@ -29,6 +29,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
     document.title = `${data.title} — XLOOP`;
+    // Share previews use stored XLOOP metadata; download/render data remains untouched.
+    const actualShareType = dataType => (dataType === 'series' || dataType === 'anime') ? 'video.tv_show' : 'video.movie';
+    const shareDescription = data.description || (data.year ? data.title + ' (' + data.year + ') on XLOOP.' : data.title + ' on XLOOP.');
+    const setShareMeta = (selector, key, keyValue, value) => {
+      let node = document.head.querySelector(selector);
+      if (!node) { node = document.createElement('meta'); node.setAttribute(key, keyValue); document.head.appendChild(node); }
+      node.setAttribute('content', String(value || ''));
+    };
+    setShareMeta('meta[name="description"]', 'name', 'description', shareDescription.slice(0, 300));
+    setShareMeta('meta[property="og:title"]', 'property', 'og:title', data.title + ' — XLOOP');
+    setShareMeta('meta[property="og:description"]', 'property', 'og:description', shareDescription.slice(0, 300));
+    setShareMeta('meta[property="og:image"]', 'property', 'og:image', data.backdrop || data.poster || '');
+    setShareMeta('meta[property="og:type"]', 'property', 'og:type', actualShareType(data.type || type));
 
     // ── Backdrop ─────────────────────────────────────────────────
     const bgUrl = data.backdrop || data.poster || '';
@@ -1328,17 +1341,10 @@ async function loadSimilar(type, currentId) {
       });
     } catch(_) {}
 
-    function makeCard(item) {
-      return `
-        <a href="/watch.html?id=${item._id}&type=${item.type || type}" class="card">
-          <div class="card-img-wrap">
-            <img src="${item.poster || '/images/placeholder.svg'}" alt="${item.title}" loading="lazy">
-          </div>
-          <div class="card-info">
-            <h3 class="card-title">${item.title}</h3>
-            <p class="card-meta">${item.year || ''} • ${item.rating || 'N/A'}</p>
-          </div>
-        </a>`;
+    function makeCard(item, index) {
+      if (typeof createCard === 'function') return createCard(item, item.type || type, index || 0);
+      const href = '/watch.html?id=' + encodeURIComponent(item._id) + '&type=' + encodeURIComponent(item.type || type);
+      return '<a class="card" href="' + href + '"><img class="card-img" src="' + (item.poster || '') + '" alt="' + (item.title || '') + '" loading="lazy"><div class="card-info"><div class="card-title">' + (item.title || '') + '</div><div class="card-sub">' + (item.year || '') + ' · ' + (item.rating || 'N/A') + '</div></div></a>';
     }
 
     const grid = document.getElementById('similarGrid');
@@ -1346,16 +1352,17 @@ async function loadSimilar(type, currentId) {
 
     // Section 1: Genre-Similar
     if (similarItems.length > 0) {
-      html += similarItems.map(makeCard).join('');
+      html += similarItems.map((item, index) => makeCard(item, index)).join('');
     }
     // Section 2: Latest (as a fallback filler)
     if (latestItems.length > 0) {
       if (similarItems.length > 0) {
         html += `<div class="similar-divider"><span>Latest Added</span></div>`;
       }
-      html += latestItems.slice(0, 12).map(makeCard).join('');
+      html += latestItems.slice(0, 12).map((item, index) => makeCard(item, index)).join('');
     }
 
     grid.innerHTML = html || '<p style="padding:20px;color:var(--text2);">No similar content found.</p>';
+    if (typeof activateLazyImages === 'function') activateLazyImages();
   } catch (e) { console.error(e); }
 }
