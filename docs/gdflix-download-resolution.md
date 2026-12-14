@@ -13,6 +13,12 @@ Xloop keeps the original GDFlix file page as the durable source URL. It does not
 
 There is no generated-link cache and no generated URL is written back to the database. A later click repeats the scrape and verification, so expired links are not reused.
 
+## Observed GDFlix page variants
+
+Some GDFlix file pages expose a static **Instant DL** URL directly in the page HTML, while **FAST CLOUD / ZIPDISK** points to a Cloud generator route. The latter may return an HTML page whose button submits a separate POST using page/session challenge state. Xloop classifies that label as Cloud, but it does not replay interactive generator POSTs or manufacture/submit Cloudflare challenge tokens. If the Cloud route does not return a verifiable file response, the resolver continues to the static Instant DL candidate. Login, index, Telegram and external mirror links remain outside this resolver flow.
+
+Signed CDN URLs are treated as click-time candidates only. They are verified with a bounded Range request and are never written to MongoDB or cached for later clicks.
+
 ## Configuration
 
 | Variable | Purpose | Default |
