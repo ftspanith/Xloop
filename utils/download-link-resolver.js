@@ -992,7 +992,7 @@ function createDownloadLinkResolver(options = {}) {
       // response and used only for this click; no token or generated URL is saved.
       async function tryCloudCandidate(candidate) {
         const parsed = new URL(candidate.href);
-        if (isHostWithinAnyDomain(parsed.hostname, baseDomains) && /\\/cloud\\//i.test(parsed.pathname)) {
+        if (isHostWithinAnyDomain(parsed.hostname, baseDomains) && /\/cloud\//i.test(parsed.pathname)) {
           try {
             const cloudPage = await fetchProviderPage(candidate.href);
 
