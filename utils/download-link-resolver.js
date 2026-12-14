@@ -753,7 +753,7 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
 function normalizePreference(value) {
   const allowed = new Set(['cloud', 'fast', 'instant', 'index', 'cloud-r2', 'fsl-v2-r2', 'direct-server-mgt']);
   const parsed = String(value || '').split(',').map(item => item.trim().toLowerCase()).filter(item => allowed.has(item));
-  return [...new Set(parsed.length ? parsed : DEFAULT_OPTION_PREFERENCE)];
+  return [...new Set([...parsed, ...DEFAULT_OPTION_PREFERENCE])];
 }
 
 function fastestVerified(results) {

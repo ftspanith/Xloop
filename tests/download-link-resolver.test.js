@@ -69,6 +69,9 @@ test('Instant DL, Fast DL, Cloud and Index options are extracted as separate typ
   assert.equal(classifyDownloadOption('Fast Download'), 'fast');
   assert.equal(classifyDownloadOption('Cloud Download'), 'cloud');
   assert.equal(classifyDownloadOption('Index Link'), 'index');
+  assert.equal(classifyDownloadOption('Cloud Download R2'), 'cloud-r2');
+  assert.equal(classifyDownloadOption('FSL V2 R2'), 'fsl-v2-r2');
+  assert.equal(classifyDownloadOption('Direct Server MGT'), 'direct-server-mgt');
 });
 
 test('the sample GDFlix .vip link resolves only a selected, verified page option', async () => {
