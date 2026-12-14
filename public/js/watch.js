@@ -872,34 +872,50 @@ window.dlFilter = (btn, quality) => {
     p.setAttribute('aria-pressed', String(active));
   });
 
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canAnimate = !reduceMotion && typeof Element.prototype.animate === 'function';
+
   list.querySelectorAll('.dl-quality-group').forEach(group => {
-    if (group._dlQualityTimer) {
-      clearTimeout(group._dlQualityTimer);
-      group._dlQualityTimer = null;
+    // A fast follow-up tap cancels the old transition before applying the new filter.
+    if (group._dlQualityAnimation) {
+      group._dlQualityAnimation.cancel();
+      group._dlQualityAnimation = null;
     }
 
     const shouldShow = quality === 'all' || group.dataset.qualityGroup === quality;
     if (shouldShow) {
       const wasHidden = group.hidden;
       group.hidden = false;
-      group.classList.remove('is-filtering-out');
-      if (wasHidden) {
-        group.classList.remove('is-filtering-in');
-        void group.offsetWidth;
-        group.classList.add('is-filtering-in');
-        group._dlQualityTimer = setTimeout(() => {
-          group.classList.remove('is-filtering-in');
-          group._dlQualityTimer = null;
-        }, 420);
+      if (wasHidden && canAnimate) {
+        const targetHeight = group.getBoundingClientRect().height;
+        const animation = group.animate(
+          [
+            { height: '0px', opacity: 0, transform: 'translateY(10px)', overflow: 'hidden' },
+            { height: `${targetHeight}px`, opacity: 1, transform: 'translateY(0)', overflow: 'hidden' }
+          ],
+          { duration: 360, easing: 'cubic-bezier(.22,.8,.24,1)' }
+        );
+        group._dlQualityAnimation = animation;
+        animation.onfinish = () => { group._dlQualityAnimation = null; };
       }
     } else if (!group.hidden) {
-      group.classList.remove('is-filtering-in');
-      group.classList.add('is-filtering-out');
-      group._dlQualityTimer = setTimeout(() => {
+      if (canAnimate) {
+        const currentHeight = group.getBoundingClientRect().height;
+        const animation = group.animate(
+          [
+            { height: `${currentHeight}px`, opacity: 1, transform: 'translateY(0)', overflow: 'hidden' },
+            { height: '0px', opacity: 0, transform: 'translateY(-8px)', overflow: 'hidden' }
+          ],
+          { duration: 270, easing: 'cubic-bezier(.4,0,.2,1)' }
+        );
+        group._dlQualityAnimation = animation;
+        animation.onfinish = () => {
+          group.hidden = true;
+          group._dlQualityAnimation = null;
+        };
+      } else {
         group.hidden = true;
-        group.classList.remove('is-filtering-out');
-        group._dlQualityTimer = null;
-      }, 210);
+      }
     }
   });
 };
