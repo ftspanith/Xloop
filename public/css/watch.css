@@ -1471,3 +1471,87 @@
   outline: 2px solid #fff;
   outline-offset: 3px;
 }
+
+
+/* ── Smooth download interaction + resolver modal motion ─────────────── */
+.dl-download-btn {
+  transform-origin: center;
+  transition: transform .22s cubic-bezier(.2,.8,.2,1), filter .22s ease,
+              box-shadow .22s ease, opacity .22s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.dl-download-btn:active {
+  transform: translateY(1px) scale(.96);
+  filter: brightness(1.15);
+}
+.dl-download-btn.dl-resolving {
+  transform: scale(.985);
+}
+.dl-resolve-overlay {
+  display: flex;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .28s ease, visibility .28s ease,
+              background-color .28s ease;
+}
+.dl-resolve-overlay.active {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+.dl-resolve-card {
+  opacity: 0;
+  transform: translateY(18px) scale(.94);
+  transition: transform .38s cubic-bezier(.2,.85,.25,1.15),
+              opacity .28s ease, border-color .25s ease,
+              box-shadow .25s ease;
+  will-change: transform, opacity;
+}
+.dl-resolve-overlay.active .dl-resolve-card {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.dl-resolve-action,
+.dl-resolve-actions button {
+  transition: transform .2s cubic-bezier(.2,.8,.2,1),
+              filter .2s ease, box-shadow .2s ease;
+}
+.dl-resolve-action:hover,
+.dl-resolve-actions button:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.12);
+  box-shadow: 0 7px 20px rgba(0,0,0,.22);
+}
+.dl-resolve-action:active,
+.dl-resolve-actions button:active {
+  transform: scale(.96);
+}
+.dl-resolve-card.is-success .dl-resolve-spinner {
+  animation: none;
+  border: 0;
+  background: rgba(46, 204, 113, .16);
+  position: relative;
+}
+.dl-resolve-card.is-success .dl-resolve-spinner::after {
+  content: '✓';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #55df91;
+  font-size: 25px;
+  font-weight: 800;
+  animation: dlSuccessPop .36s cubic-bezier(.2,.8,.2,1.2) both;
+}
+@keyframes dlSuccessPop {
+  from { opacity: 0; transform: scale(.45) rotate(-18deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-resolve-overlay, .dl-resolve-card, .dl-download-btn,
+  .dl-resolve-action, .dl-resolve-actions button {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
