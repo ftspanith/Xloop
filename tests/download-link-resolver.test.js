@@ -322,6 +322,48 @@ test('Index link opens its listing page and verifies a file link found there', a
   assert.deepEqual(requested, [pageUrl, indexUrl]);
 });
 
+test('verified Instant DL is preferred over a faster Index result and returns its final redirect URL', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-index-instant';
+  const instantUrl = 'https://busycdn.instadl.rest/redirect/sample-token';
+  const indexUrl = 'https://new11.gdflix.io/wfile/sample-index-instant';
+  const indexFileUrl = 'https://files.example/downloads/sample.mkv';
+  const instantFinalUrl = 'https://cdn.example/files/sample-final.mkv';
+  const probed = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) {
+        return htmlPage(
+          '<a href="' + instantUrl + '">Insta DL</a>' +
+          '<a href="' + indexUrl + '">GD Index Links</a>'
+        );
+      }
+      if (url === indexUrl) return htmlPage('<a href="' + indexFileUrl + '">sample.mkv</a>');
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => {
+      probed.push(url);
+      if (url === indexFileUrl) {
+        return { ok: true, resolvedUrl: indexFileUrl, host: 'files.example', redirects: 0 };
+      }
+      if (url === instantUrl) {
+        await new Promise(resolve => setTimeout(resolve, 40));
+        return { ok: true, resolvedUrl: instantFinalUrl, host: 'cdn.example', redirects: 2 };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.option, 'instant');
+  assert.equal(result.resolvedUrl, instantFinalUrl);
+  assert.equal(result.host, 'cdn.example');
+  assert.equal(result.redirects, 2);
+  assert.equal(result.verified, true);
+  assert.deepEqual([...probed].sort(), [instantUrl, indexFileUrl].sort());
+});
+
 test('a click performs a fresh scrape and probe; generated URLs are never cached', async () => {
   let scrapeCount = 0;
   let probeCount = 0;
