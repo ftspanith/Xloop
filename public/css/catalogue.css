@@ -633,3 +633,62 @@ body:not(.admin-body) .mobile-back-top{display:none!important}
     box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 6px 19px rgba(0,0,0,.22),0 0 19px rgba(229,9,20,.15)!important;
   }
 }
+
+
+/* Request shortcut now occupies the sixth dock slot; Search remains centered. */
+@media(max-width:680px){
+  body .mobile-dock{
+    width:min(520px,calc(100vw - 24px))!important;
+    max-width:calc(100vw - 24px)!important;
+    padding-inline:6px!important;
+    gap:0!important;
+    justify-content:space-between!important;
+  }
+  body .mobile-dock .dock-link:not(.dock-search){
+    flex:1 1 0!important;
+    width:auto!important;
+    min-width:0!important;
+    max-width:54px!important;
+    height:46px!important;
+    display:flex!important;
+    align-items:center!important;
+    justify-content:center!important;
+  }
+  body .mobile-dock .dock-link.dock-search{
+    flex:0 0 52px!important;
+    width:52px!important;
+    max-width:52px!important;
+  }
+  body .mobile-dock .dock-request{
+    color:rgba(255,255,255,.72)!important;
+    border-radius:16px!important;
+  }
+  body .mobile-dock .dock-request:active{
+    color:#fff!important;
+    transform:scale(.9)!important;
+  }
+}
+@media(max-width:520px){
+  /* Two compact columns keep posters readable on phones; three columns felt cramped. */
+  body.catalogue-page .content-grid,
+  body.search-page #searchResults.content-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:16px 12px!important;
+    padding:0 16px 24px!important;
+  }
+  body.catalogue-page .content-grid>.card .card-title,
+  body.search-page #searchResults>.card .card-title{
+    font-size:.7rem!important;
+    min-height:2.4em;
+  }
+  body.catalogue-page .content-grid>.card .card-sub,
+  body.search-page #searchResults>.card .card-sub{
+    font-size:.61rem!important;
+  }
+}
+@media(min-width:521px) and (max-width:760px){
+  body.catalogue-page .content-grid,
+  body.search-page #searchResults.content-grid{
+    grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  }
+}
