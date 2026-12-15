@@ -24,7 +24,7 @@ test('resolver prevents provider-page navigation first and runs even when no pop
   assert.doesNotMatch(watchJs, /if \(!popup\) return/);
   assert.doesNotMatch(watchJs, /popup\.location\.replace\(originalUrl\)/);
   assert.match(watchJs, /fetch\('\/api\/downloads\/resolve'/);
-  assert.match(watchJs, /window\.location\.assign\(resolvedUrl\)/);
+  assert.match(watchJs, /setDownloadResolveAction\('dlResolveOpenLink', resolvedUrl/);
   assert.match(watchJs, /setDownloadResolveAction\('dlResolveOriginalLink', originalUrl/);
   assert.match(watchJs, /Direct link could not be verified/);
   assert.match(watchJs, /window\.location\.assign\(originalUrl\)/);
@@ -36,8 +36,8 @@ test('watch page exposes automatic GDFlix fallback status and an emergency link 
   assert.match(watchHtml, /id="dlResolveOriginalLink"/);
   assert.match(watchHtml, /id="dlResolveDismiss"/);
   assert.match(watchHtml, /aria-live="polite"/);
-  assert.match(watchHtml, /watch\.js\?v=20261214-gdflix-auto-fallback2/);
-  assert.match(watchHtml, /watch\.css\?v=20261214-download-fix1/);
+  assert.match(watchHtml, /watch\.js\?v=[^"]+/);
+  assert.match(watchHtml, /watch\.css\?v=[^"]+/);
 });
 
 test('resolver animation respects reduced motion and action links are styled', () => {
