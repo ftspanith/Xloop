@@ -623,7 +623,7 @@ document.addEventListener('click', function (event) {
         (href==='/search.html'&&(path==='/search.html'||path==='/watch.html')&&!link.classList.contains('dock-request'));
       link.classList.toggle('active',active);
     });
-    const dock = document.querySelector('.mobile-dock');
+    dock = document.querySelector('.mobile-dock');
     if (dock && !dock.dataset.liquidGlassReady) {
       dock.dataset.liquidGlassReady = 'true';
 
