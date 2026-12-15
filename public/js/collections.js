@@ -69,7 +69,7 @@ function renderPeople(){
     const countLabel=count?count+' '+(count===1?'FILM':'FILMS'):'PROFILE';
     const placeholder='<div class="hero-card-placeholder" aria-hidden="true">'+escapeHtml(initials(person.name))+'</div>';
     const image=photo?'<img class="hero-card-image" src="'+escapeHtml(photo)+'" alt="'+name+'" loading="'+(index<4?'eager':'lazy')+'" decoding="async" fetchpriority="'+(index<2?'high':'low')+'" onerror="this.remove()">':'';
-    const href='/collections.html?hero='+encodeURIComponent(slug)+'&group='+encodeURIComponent(state.groupId);
+    const href='/collections.html?hero='+encodeURIComponent(slug)+'&region='+encodeURIComponent(state.regionId)+'&group='+encodeURIComponent(state.groupId);
     const ordinal=String(index+1).padStart(2,'0');
     return '<a class="hero-collection-card" data-hero-slug="'+escapeHtml(slug)+'" data-group-id="'+escapeHtml(state.groupId)+'" href="'+href+'" aria-label="Explore '+name+' filmography" style="--card-index:'+Math.min(index,12)+'">'+
       '<div class="hero-card-media">'+placeholder+image+'<span class="hero-card-index">'+ordinal+'</span><span class="hero-card-total">'+countLabel+'</span>'+
@@ -164,7 +164,7 @@ async function loadProfile(slug,groupId=state.groupId,{pushHistory=false}={}){
   $('heroIndexView').hidden=true;$('heroProfileView').hidden=false;$('collectionDiscoveryHero').hidden=true;$('collectionNavigation').hidden=true;
   $('profileName').textContent='Loading...';$('profileBio').textContent='Loading biography and filmography...';
   $('filmographyGrid').innerHTML='<div class="collections-loading"><span></span><span></span><span></span></div>';
-  if(pushHistory){const params=new URLSearchParams({hero:slug});if(state.groupId!=='tfi-heroes')params.set('group',state.groupId);history.pushState({},'','/collections.html?'+params.toString());}
+  if(pushHistory){const params=new URLSearchParams({hero:slug,region:state.regionId});if(state.groupId!=='tfi-heroes')params.set('group',state.groupId);history.pushState({},'','/collections.html?'+params.toString());}
   try{
     const endpoint=state.groupId==='tfi-heroes'?'/api/collections/heroes/'+encodeURIComponent(slug):'/api/collections/groups/'+encodeURIComponent(state.groupId)+'/profile/'+encodeURIComponent(slug);
     const data=await api(endpoint),hero=data.hero||{};state.movies=Array.isArray(data.movies)?data.movies:[];
