@@ -20,8 +20,7 @@
   <link rel="stylesheet" href="/css/style.css?v=xloop-experience-1">
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
   <link rel="stylesheet" href="/css/cinejoy-ui.css?v=cinejoy-nav-cards-1">
-  <link rel="stylesheet" href="/css/collections.css?v=collections-cinejoy-redesign-20261215-2">
-  <link rel="stylesheet" href="/css/collections-profile.css?v=hero-filmography-cinejoy-20261215-1">
+  <link rel="stylesheet" href="/css/collections-premium.css?v=collections-editorial-refresh-20261215-1">
 </head>
 <body class="collections-body">
   <nav class="navbar" id="navbar">
@@ -43,56 +42,73 @@
     </div>
   </nav>
 
-  <main class="collections-main">
-    <section class="collection-discovery-hero">
-      <div class="collection-hero-glow collection-hero-glow-a"></div>
-      <div class="collection-hero-glow collection-hero-glow-b"></div>
+  <main class="collections-main" id="collectionsTop">
+    <section class="collection-discovery-hero" aria-labelledby="collectionsHeadline">
       <div class="collection-hero-inner">
-        <div class="collection-kicker"><span></span> XLOOP ORIGINAL COLLECTIONS</div>
-        <h1>Find your next<br><em>favorite star.</em></h1>
-        <p>Explore the people behind Telugu cinema. Discover their stories and open a filmography built from movies already in XLOOP.</p>
+        <div class="collection-eyebrow">
+          <span class="collection-eyebrow-mark" aria-hidden="true"></span>
+          <span>XLOOP ARCHIVE</span>
+          <span class="collection-eyebrow-divider">/</span>
+          <span>TELUGU CINEMA</span>
+          <span class="collection-edition">VOL. 01 — 2026</span>
+        </div>
+
+        <div class="collection-hero-heading">
+          <div class="collection-heading-copy">
+            <h1 id="collectionsHeadline">The faces behind<br><em>the films.</em></h1>
+            <p>A closer look at the stars of Telugu cinema. Explore their stories, discover every title, and find your next watch.</p>
+          </div>
+          <div class="collection-hero-art" aria-hidden="true">
+            <span class="hero-art-word hero-art-word-top">TELUGU</span>
+            <span class="hero-art-word hero-art-word-bottom">CINEMA</span>
+            <span class="hero-art-orbit hero-art-orbit-one"></span>
+            <span class="hero-art-orbit hero-art-orbit-two"></span>
+            <span class="hero-art-index">18<span>PROFILES</span></span>
+            <span class="hero-art-caption">A living archive<br>of the big screen.</span>
+          </div>
+        </div>
 
         <form class="collection-search-form" id="heroSearchForm" role="search" autocomplete="off">
-          <span class="collection-search-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.5 4.5"/></svg>
-          </span>
-          <input id="heroSearch" type="search" placeholder="Search Telugu stars..." autocomplete="off" aria-label="Search Telugu stars">
+          <label class="collection-search-icon" for="heroSearch" aria-label="Search stars">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7.2"></circle><path d="m16.2 16.2 4.5 4.5"></path></svg>
+          </label>
+          <input id="heroSearch" type="search" placeholder="Find an actor or actress..." autocomplete="off" aria-label="Find an actor or actress">
+          <span class="collection-search-shortcut" aria-hidden="true"><kbd>/</kbd><span>TO SEARCH</span></span>
           <button class="collection-search-clear" id="heroSearchClear" type="button" aria-label="Clear search" hidden>×</button>
-          <button class="collection-search-submit" type="submit">Search</button>
         </form>
 
         <div class="collection-hero-bottom">
           <div class="collection-sort-group">
-            <span class="collection-sort-label">BROWSE</span>
-            <div class="sort-pills" role="group" aria-label="Browse collections">
-              <button type="button" class="sort-pill active" data-sort="featured" aria-pressed="true">All stars</button>
+            <span class="collection-sort-label">EXPLORE BY</span>
+            <div class="sort-pills" role="group" aria-label="Sort actor collections">
+              <button type="button" class="sort-pill active" data-sort="featured" aria-pressed="true">Featured</button>
               <button type="button" class="sort-pill" data-sort="movies" aria-pressed="false">Most films</button>
-              <button type="button" class="sort-pill" data-sort="name" aria-pressed="false">A–Z</button>
+              <button type="button" class="sort-pill" data-sort="name" aria-pressed="false">A—Z</button>
             </div>
           </div>
-          <div class="collections-stats" id="collectionsStats">
+          <div class="collections-stats" id="collectionsStats" aria-live="polite">
             <div><strong>18</strong><span>STARS</span></div>
-            <i></i>
-            <div><strong>—</strong><span>LIBRARY FILMS</span></div>
+            <i aria-hidden="true"></i>
+            <div><strong>—</strong><span>FILMS IN XLOOP</span></div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="hero-index-view" id="heroIndexView">
+    <section class="hero-index-view" id="heroIndexView" aria-labelledby="heroIndexHeading">
       <div class="collection-section-head">
-        <div>
-          <span class="collection-section-kicker">DISCOVER <i></i> TELUGU CINEMA</span>
-          <h2>Featured stars</h2>
-          <p>Pick a portrait to explore the movies available in their XLOOP filmography.</p>
+        <div class="collection-section-title-group">
+          <span class="collection-section-kicker">THE COLLECTION <i></i> 001</span>
+          <h2 id="heroIndexHeading">Meet the stars<span class="heading-period">.</span></h2>
+          <p>Choose a face. Follow the films.</p>
         </div>
-        <div class="collection-result-count">
+        <div class="collection-result-count" aria-live="polite">
           <strong id="heroResultCount">18</strong>
           <span>PROFILES</span>
         </div>
       </div>
 
-      <div class="hero-collection-grid" id="heroCollectionGrid" aria-live="polite">
+      <div class="hero-collection-grid" id="heroCollectionGrid" aria-live="polite" aria-busy="true">
         <div class="collections-loading"><span></span><span></span><span></span></div>
       </div>
 
@@ -102,28 +118,36 @@
       </div>
     </section>
 
-    <section class="hero-profile-view" id="heroProfileView" hidden>
-      <button class="profile-back" id="profileBack" type="button">
-        <span aria-hidden="true">←</span> All stars
-      </button>
+    <section class="hero-profile-view" id="heroProfileView" aria-labelledby="profileName" hidden>
+      <div class="profile-topline">
+        <button class="profile-back" id="profileBack" type="button">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7"></path></svg>
+          <span>All collections</span>
+        </button>
+        <span class="profile-breadcrumb">XLOOP ARCHIVE <i>/</i> FILMOGRAPHY</span>
+      </div>
 
       <div class="profile-banner">
-        <div class="profile-banner-image" id="profileBannerImage"></div>
+        <div class="profile-banner-image" id="profileBannerImage" role="img" aria-label="Actor portrait"></div>
         <div class="profile-banner-shade"></div>
         <div class="profile-banner-copy">
-          <span class="profile-kicker"><i></i> XLOOP FILMOGRAPHY</span>
+          <span class="profile-kicker"><i></i> THE FILMMAKER'S ARCHIVE</span>
           <h1 id="profileName">Star</h1>
           <p id="profileBio">Loading profile...</p>
           <div class="profile-facts" id="profileFacts"></div>
-          <a class="profile-explore-btn" href="#filmographyGrid">Explore filmography <span aria-hidden="true">↓</span></a>
+          <a class="profile-explore-btn" href="#filmographyGrid">
+            <span>Explore filmography</span>
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14m-7-7 7 7 7-7"></path></svg>
+          </a>
         </div>
+        <span class="profile-banner-index" aria-hidden="true">X / 01</span>
       </div>
 
       <div class="profile-filmography">
         <div class="collection-section-head">
-          <div>
-            <span class="collection-section-kicker">THE COMPLETE LIBRARY MATCH</span>
-            <h2>Filmography</h2>
+          <div class="collection-section-title-group">
+            <span class="collection-section-kicker">FROM THE XLOOP LIBRARY <i></i></span>
+            <h2>Filmography<span class="heading-period">.</span></h2>
             <p id="filmographySub">Movies available in XLOOP.</p>
           </div>
           <div class="collection-result-count filmography-count">
@@ -131,18 +155,18 @@
           </div>
         </div>
 
-        <div class="filmography-toolbar">
+        <div class="filmography-toolbar" aria-label="Filter filmography">
           <label class="hero-search film-search">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5"></circle><path d="m16.5 16.5 4 4"></path></svg>
-            <input id="filmSearch" type="search" placeholder="Search this filmography..." autocomplete="off" aria-label="Search this filmography">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7.2"></circle><path d="m16.2 16.2 4.5 4.5"></path></svg>
+            <input id="filmSearch" type="search" placeholder="Search these films..." autocomplete="off" aria-label="Search this filmography">
           </label>
           <label class="filter-field"><span>YEAR</span><select id="filmYear" class="collections-select"><option value="">All years</option></select></label>
           <label class="filter-field"><span>GENRE</span><select id="filmGenre" class="collections-select"><option value="">All genres</option></select></label>
           <label class="filter-field"><span>QUALITY</span><select id="filmQuality" class="collections-select"><option value="">All quality</option><option value="4K">4K</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="480p">480p</option></select></label>
-          <label class="filter-field"><span>SORT</span><select id="filmSort" class="collections-select"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="rating">Top rated</option><option value="title">Title A–Z</option></select></label>
+          <label class="filter-field"><span>SORT BY</span><select id="filmSort" class="collections-select"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="rating">Top rated</option><option value="title">Title A—Z</option></select></label>
         </div>
 
-        <div class="filmography-grid" id="filmographyGrid"></div>
+        <div class="filmography-grid" id="filmographyGrid" aria-live="polite"></div>
         <div class="filmography-load-more-wrap" id="filmographyLoadMoreWrap" hidden>
           <button class="filmography-load-more" id="filmographyLoadMore" type="button">Load more movies</button>
         </div>
