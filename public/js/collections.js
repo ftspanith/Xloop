@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const FILMOGRAPHY_PAGE_SIZE=24;
 const state={heroes:[],movies:[],sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE};
 const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
-const escapeHtml=value=>String(value??'').replace(/[&<>\"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[char]));
+const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 async function api(url){
   const response=await fetch(url,{headers:{Accept:'application/json'}});
   const data=await response.json().catch(()=>({}));
