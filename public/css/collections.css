@@ -454,7 +454,7 @@ body.collections-body .collections-footer-bottom{
   body.collections-body .filmography-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 11px}
   body.collections-body .profile-banner{min-height:320px}
 }
-@media(max-width:600px){
+@media(max-width:680px){
   body.collections-body .collections-main{padding-top:0}
   body.collections-body .collection-discovery-hero{
     padding:calc(env(safe-area-inset-top) + 77px) 18px 20px;
