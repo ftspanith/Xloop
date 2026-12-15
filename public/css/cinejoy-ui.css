@@ -83,183 +83,59 @@ body:not(.admin-body) .mobile-top-pill,body.catalogue-page .content-grid.loaded>
 body.catalogue-page .custom-options,body.catalogue-page .custom-option,body.catalogue-page .content-grid>.card,body.catalogue-page .content-grid>.card .card-img{transition:none!important}
 }
 
-
-
-/* Cinejoy reference navigation: floating top-right menu; no bottom dock. */
-body:not(.admin-body) .mobile-dock,
-body:not(.admin-body) .mobile-top-pill,
-body:not(.admin-body) .mobile-back-top,
-body:not(.admin-body) .mobile-chat-control{display:none!important}
-
-body:not(.admin-body) .cinejoy-top-nav{
-  position:fixed!important;
-  z-index:1600!important;
-  top:calc(12px + env(safe-area-inset-top))!important;
-  right:clamp(12px,2.2vw,26px)!important;
-  left:auto!important;
-  width:max-content!important;
-  max-width:calc(100vw - 126px)!important;
-  min-height:46px;
-  box-sizing:border-box;
-  display:flex!important;
-  align-items:center;
-  justify-content:center;
-  gap:3px;
-  padding:4px 5px;
-  border:1px solid rgba(255,255,255,.16);
-  border-radius:999px;
-  background:rgba(18,12,16,.82);
-  box-shadow:0 9px 30px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.12);
-  -webkit-backdrop-filter:blur(24px) saturate(170%);
-  backdrop-filter:blur(24px) saturate(170%);
-  animation:cjFloatingNavIn .38s cubic-bezier(.2,.8,.2,1) both;
-}
-body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link{
-  flex:0 0 auto;
-  min-width:0;
-  height:36px;
-  display:flex!important;
-  align-items:center;
-  justify-content:center;
-  gap:6px;
-  padding:0 10px;
-  border:0;
-  border-radius:999px;
-  background:transparent;
-  color:rgba(255,255,255,.72);
-  text-decoration:none;
-  white-space:nowrap;
-  font:650 .76rem/1 Inter,Arial,sans-serif;
-  transition:color .2s ease,background .22s ease,transform .24s cubic-bezier(.2,.8,.2,1);
-  -webkit-tap-highlight-color:transparent;
-}
-body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link:hover{
-  color:#fff;
-  background:rgba(255,255,255,.09);
-  transform:translateY(-1px);
-}
-body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link.active{
-  color:#fff;
-  background:rgba(229,9,20,.22);
-  box-shadow:inset 0 0 0 1px rgba(229,9,20,.28);
-}
-body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link svg{
-  display:block;
-  width:18px;
-  height:18px;
-  fill:none;
-  stroke:currentColor;
-  stroke-width:1.8;
-  stroke-linecap:round;
-  stroke-linejoin:round;
-}
-body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-search,
-body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-requests{
-  width:36px;
-  padding:0;
-}
-body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-requests{
-  color:rgba(255,255,255,.78);
-}
-body:not(.admin-body) .navbar.cinejoy-legacy-navbar{
-  background:transparent!important;
-  border:0!important;
-  box-shadow:none!important;
-  -webkit-backdrop-filter:none!important;
-  backdrop-filter:none!important;
-}
-body:not(.admin-body) .navbar.cinejoy-legacy-navbar .nav-links,
-body:not(.admin-body) .navbar.cinejoy-legacy-navbar .nav-right{
-  display:none!important;
-}
-body:not(.admin-body) .navbar.cinejoy-legacy-navbar .nav-inner{
-  display:flex!important;
-  align-items:center;
-  justify-content:flex-start;
-}
-@keyframes cjFloatingNavIn{
-  from{opacity:0;transform:translateY(-7px) scale(.985)}
-  to{opacity:1;transform:translateY(0) scale(1)}
-}
-
+/* Corrected mobile navigation: centered bottom dock, like the supplied Cinejoy reference. */
 @media(max-width:680px){
-  body:not(.admin-body) .navbar{display:none!important}
-  body:not(.admin-body) .mobile-brandbar{
-    position:fixed!important;
-    z-index:1500!important;
-    top:calc(12px + env(safe-area-inset-top))!important;
-    left:14px!important;
-    right:auto!important;
-    width:auto!important;
-    display:flex!important;
-    align-items:center;
-    pointer-events:none;
-  }
-  body:not(.admin-body) .mobile-brandmark{
-    display:flex;
-    align-items:center;
-    gap:6px;
-    color:#fff;
-    text-decoration:none;
-    pointer-events:auto;
-  }
-  body:not(.admin-body) .mobile-brand-symbol{
-    width:34px;
-    height:34px;
-    display:grid;
-    place-items:center;
-    border-radius:10px;
-    background:linear-gradient(145deg,#fff,#e5e6e8);
-    color:#0b080a;
-    font:950 1.18rem/1 Montserrat,Inter,sans-serif;
-    box-shadow:0 4px 14px rgba(0,0,0,.32);
-  }
-  body:not(.admin-body) .mobile-brand-word{
-    color:#fff;
-    font:900 .86rem/1 Montserrat,Inter,sans-serif;
-    letter-spacing:.095em;
-    text-shadow:0 2px 8px rgba(0,0,0,.6);
-  }
-  body:not(.admin-body) .cinejoy-top-nav{
-    top:calc(11px + env(safe-area-inset-top))!important;
-    right:10px!important;
-    max-width:calc(100vw - 112px)!important;
-    min-height:40px;
-    gap:1px;
-    padding:3px 4px;
-  }
-  body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link{
-    height:32px;
-    padding:0 6px;
-    font-size:clamp(.55rem,2.35vw,.68rem);
-    letter-spacing:-.015em;
-  }
-  body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-search,
-  body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-requests{
-    width:28px;
-  }
-  body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link svg{
-    width:16px;
-    height:16px;
-  }
-  body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link.active{
-    box-shadow:none;
-    background:rgba(229,9,20,.28);
-  }
-  body:not(.admin-body) .mobile-dock{display:none!important}
-  body:not(.admin-body){padding-bottom:calc(22px + env(safe-area-inset-bottom))!important}
-  body.catalogue-page .page-header{padding-top:calc(env(safe-area-inset-top) + 76px)!important}
-  body.search-page .search-hero{padding-top:calc(env(safe-area-inset-top) + 82px)!important}
+ body:not(.admin-body) .navbar{display:none!important}
+ body:not(.admin-body) .mobile-brandbar{position:fixed!important;top:calc(10px + env(safe-area-inset-top))!important;left:16px!important;right:auto!important;width:auto!important;z-index:1300!important;pointer-events:none}
+ body:not(.admin-body) .mobile-brandmark{display:flex;align-items:center;gap:7px;color:#fff;text-decoration:none;pointer-events:auto}
+ body:not(.admin-body) .mobile-brand-symbol{width:37px;height:37px;display:grid;place-items:center;border-radius:10px;background:linear-gradient(145deg,#fff,#e5e6e8);color:#0b080a;font:950 1.25rem/1 Montserrat,Inter,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.36)}
+ body:not(.admin-body) .mobile-brand-word{color:#fff;font:900 .91rem/1 Montserrat,Inter,sans-serif;letter-spacing:.1em;text-shadow:0 2px 8px rgba(0,0,0,.65)}
+ body:not(.admin-body) .mobile-top-pill{display:none!important}
+ body:not(.admin-body) .mobile-dock{
+  position:fixed!important;z-index:1500!important;left:50%!important;right:auto!important;
+  bottom:calc(14px + env(safe-area-inset-bottom))!important;
+  width:min(520px,calc(100vw - 30px))!important;max-width:calc(100vw - 30px)!important;
+  height:66px!important;min-height:66px!important;box-sizing:border-box!important;
+  display:flex!important;align-items:center;justify-content:space-around;gap:3px;
+  margin:0!important;padding:0 10px!important;
+  border:1px solid rgba(255,255,255,.23)!important;border-radius:999px!important;
+  background:linear-gradient(110deg,rgba(58,25,32,.88),rgba(37,34,40,.91) 55%,rgba(17,25,30,.92))!important;
+  box-shadow:0 14px 36px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.045)!important;
+  -webkit-backdrop-filter:blur(26px) saturate(175%)!important;backdrop-filter:blur(26px) saturate(175%)!important;
+  transform:translate3d(-50%,0,0)!important;overflow:visible!important;
+  animation:cjBottomDockIn .42s cubic-bezier(.2,.8,.2,1) both;
+ }
+ body:not(.admin-body) .mobile-dock::before{content:none!important;display:none!important}
+ body:not(.admin-body) .mobile-dock::after{content:none!important;display:none!important}
+ body:not(.admin-body) .mobile-dock .dock-link{
+  position:relative!important;z-index:1;flex:1 1 0!important;min-width:0!important;max-width:58px!important;
+  width:auto!important;height:48px!important;display:flex!important;align-items:center;justify-content:center;
+  border:0!important;border-radius:19px!important;background:transparent!important;
+  color:rgba(245,242,245,.66)!important;text-decoration:none;
+  transition:color .22s ease,background .24s ease,transform .32s cubic-bezier(.2,.8,.2,1),filter .22s ease!important;
+  -webkit-tap-highlight-color:transparent;
+ }
+ body:not(.admin-body) .mobile-dock .dock-link svg{width:24px!important;height:24px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.85!important;stroke-linecap:round!important;stroke-linejoin:round!important}
+ body:not(.admin-body) .mobile-dock .dock-link.active:not(.dock-search){background:rgba(255,255,255,.14)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.15)!important}
+ body:not(.admin-body) .mobile-dock .dock-search{
+  flex:0 0 52px!important;width:52px!important;max-width:52px!important;height:52px!important;
+  margin-top:-4px!important;border:1px solid rgba(255,255,255,.28)!important;border-radius:20px!important;
+  color:#fff!important;
+  background:radial-gradient(90% 70% at 50% 0%,rgba(255,255,255,.36),transparent 90%),linear-gradient(150deg,rgba(255,255,255,.25),rgba(255,255,255,.08) 55%,rgba(229,9,20,.12))!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 17px rgba(0,0,0,.22),0 0 16px rgba(229,9,20,.09)!important;
+  -webkit-backdrop-filter:blur(18px) saturate(185%)!important;backdrop-filter:blur(18px) saturate(185%)!important;
+ }
+ body:not(.admin-body) .mobile-dock .dock-search svg{width:27px!important;height:27px!important}
+ body:not(.admin-body) .mobile-dock .dock-link:active{transform:scale(.89)!important}
+ body:not(.admin-body) .mobile-dock .dock-link.active{filter:drop-shadow(0 1px 4px rgba(255,255,255,.12))}
+ body:not(.admin-body) .mobile-back-top{display:none!important}
+ body:not(.admin-body){padding-bottom:calc(104px + env(safe-area-inset-bottom))!important}
 }
-@media(max-width:390px){
-  body:not(.admin-body) .mobile-brand-word{display:none!important}
-  body:not(.admin-body) .cinejoy-top-nav{max-width:calc(100vw - 68px)!important}
-  body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link{padding-inline:5px}
+@keyframes cjBottomDockIn{from{opacity:0;transform:translate3d(-50%,12px,0) scale(.98)}to{opacity:1;transform:translate3d(-50%,0,0) scale(1)}}
+@media(min-width:681px){body:not(.admin-body) .mobile-dock{display:none!important}}
+@media(max-width:370px){
+ body:not(.admin-body) .mobile-dock{width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important;padding:0 5px!important;gap:0}
+ body:not(.admin-body) .mobile-dock .dock-link svg{width:22px!important;height:22px!important}
+ body:not(.admin-body) .mobile-dock .dock-search{flex-basis:48px!important;width:48px!important;max-width:48px!important}
 }
-@media(min-width:681px){
-  body:not(.admin-body) .mobile-brandbar{display:none!important}
-}
-@media(prefers-reduced-motion:reduce){
-  body:not(.admin-body) .cinejoy-top-nav{animation:none!important}
-  body:not(.admin-body) .cinejoy-top-nav .cinejoy-nav-link{transition:none!important}
-}
+@media(prefers-reduced-motion:reduce){body:not(.admin-body) .mobile-dock{animation:none!important}body:not(.admin-body) .mobile-dock .dock-link{transition:none!important}}
