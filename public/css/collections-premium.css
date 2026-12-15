@@ -457,3 +457,111 @@ body.collections-body #collectionDiscoveryHero[hidden]{display:none!important}
   body.collections-body .hero-collection-card{box-shadow:0 10px 23px rgba(0,0,0,.32),inset 0 1px rgba(255,95,109,.08)!important}
   body.collections-body .profile-banner{border-color:rgba(255,52,72,.34)!important}
 }
+
+
+/* ── Regional collections navigation ─────────────────────────────────────── */
+body.collections-body .collection-navigation{
+  width:min(100%,1510px);margin:0 auto;padding:20px clamp(18px,4.2vw,62px) 0;
+  background:transparent;
+}
+body.collections-body .collection-region-tabs{
+  display:flex;align-items:center;gap:8px;overflow-x:auto;padding:0 0 12px;
+  border-bottom:1px solid rgba(255,60,78,.2);scrollbar-width:none;
+}
+body.collections-body .collection-region-tabs::-webkit-scrollbar,
+body.collections-body .collection-group-tabs::-webkit-scrollbar{display:none}
+body.collections-body .collection-region-tab{
+  display:flex;flex:0 0 auto;align-items:center;gap:10px;min-height:43px;padding:0 15px;
+  border:1px solid rgba(255,255,255,.12);border-radius:8px;background:rgba(255,255,255,.035);
+  color:rgba(255,255,255,.66);font:700 .72rem/1 var(--col-font),sans-serif;cursor:pointer;
+  transition:background .18s ease,border-color .18s ease,color .18s ease;
+}
+body.collections-body .collection-region-tab small{
+  color:rgba(255,255,255,.35);font:750 .48rem/1 var(--col-font),sans-serif;letter-spacing:.1em;
+}
+body.collections-body .collection-region-tab.active{
+  border-color:rgba(255,62,82,.62);background:linear-gradient(130deg,rgba(198,13,40,.3),rgba(88,8,24,.2));
+  color:#fff;box-shadow:inset 0 1px rgba(255,255,255,.08),0 5px 15px rgba(160,8,31,.12);
+}
+body.collections-body .collection-region-tab.active small{color:#ff9aa5}
+body.collections-body .collection-group-tabs{
+  display:flex;align-items:center;gap:7px;overflow-x:auto;padding:12px 0 0;scrollbar-width:none;
+}
+body.collections-body .collection-group-tab{
+  display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;min-height:34px;padding:0 11px;
+  border:1px solid rgba(255,255,255,.095);border-radius:6px;background:rgba(255,255,255,.025);
+  color:rgba(255,255,255,.55);font:600 .63rem/1 var(--col-font),sans-serif;white-space:nowrap;cursor:pointer;
+  transition:background .16s ease,border-color .16s ease,color .16s ease;
+}
+body.collections-body .collection-group-tab:hover{border-color:rgba(255,62,82,.35);color:#fff}
+body.collections-body .collection-group-tab.active{
+  border-color:rgba(255,62,82,.62);background:rgba(191,12,39,.2);color:#fff;
+}
+body.collections-body .group-tab-index{color:rgba(255,116,130,.75);font:750 .49rem/1 var(--col-font),sans-serif;letter-spacing:.08em}
+body.collections-body .collection-navigation[hidden]{display:none!important}
+body.collections-body .hero-index-view{padding-top:clamp(28px,3.4vw,48px)}
+
+/* Franchise collections use the same poster treatment as the filmography cards. */
+body.collections-body .hero-collection-grid.franchise-grid{
+  grid-template-columns:repeat(6,minmax(0,1fr));gap:22px 15px;align-items:start;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card{
+  display:flex!important;flex-direction:column!important;width:100%!important;min-width:0!important;
+  overflow:hidden!important;border:1px solid rgba(255,65,84,.14)!important;border-radius:11px!important;
+  background:linear-gradient(180deg,#1a0c12,#10090d)!important;
+  box-shadow:0 10px 24px rgba(0,0,0,.23)!important;transform:none!important;
+  transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card::before,
+body.collections-body .hero-collection-grid.franchise-grid>.card::after{display:none!important;content:none!important}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-poster{
+  position:relative;display:block;width:100%;aspect-ratio:2/3;overflow:hidden;background:#191116;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-img,
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-no-poster{
+  display:block;width:100%;height:100%;aspect-ratio:2/3;object-fit:cover;
+  transform:none!important;filter:none!important;animation:none!important;transition:none!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-info{
+  min-width:0;padding:10px 9px 11px!important;background:linear-gradient(180deg,#1b0e13,#110a0e)!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-title{
+  display:-webkit-box;min-height:2.45em;overflow:hidden;color:#f7f3f3!important;
+  font:700 .73rem/1.28 var(--col-display),sans-serif!important;letter-spacing:-.025em!important;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-sub{
+  display:flex;gap:6px;margin-top:5px;color:rgba(236,226,231,.53)!important;font:550 .59rem/1.3 var(--col-font),sans-serif!important;
+}
+@media(hover:hover){
+ body.collections-body .hero-collection-grid.franchise-grid>.card:hover{
+   transform:translateY(-4px)!important;border-color:rgba(255,65,84,.45)!important;
+   box-shadow:0 17px 34px rgba(0,0,0,.4),0 0 18px rgba(239,35,52,.1)!important;
+ }
+}
+body.collections-body .hero-index-view .collection-section-head{margin-top:0}
+@media(max-width:1180px){
+ body.collections-body .hero-collection-grid.franchise-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media(max-width:900px){
+ body.collections-body .hero-collection-grid.franchise-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:19px 12px}
+}
+@media(max-width:680px){
+ body.collections-body .collection-navigation{padding:12px 14px 0}
+ body.collections-body .collection-region-tabs{gap:6px;padding-bottom:9px}
+ body.collections-body .collection-region-tab{min-height:39px;padding:0 10px;gap:6px;font-size:.62rem}
+ body.collections-body .collection-region-tab small{font-size:.42rem}
+ body.collections-body .collection-group-tabs{gap:6px;padding-top:9px}
+ body.collections-body .collection-group-tab{min-height:32px;padding:0 9px;font-size:.58rem}
+ body.collections-body .hero-index-view{padding-top:27px}
+ body.collections-body .hero-collection-grid.franchise-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 10px}
+ body.collections-body .hero-collection-grid.franchise-grid>.card{border-radius:8px!important}
+ body.collections-body .hero-collection-grid.franchise-grid>.card .card-info{padding:9px 8px 10px!important}
+ body.collections-body .hero-collection-grid.franchise-grid>.card .card-title{font-size:.68rem!important}
+ body.collections-body .hero-collection-grid.franchise-grid>.card .card-sub{font-size:.55rem!important}
+}
+@media(prefers-reduced-motion:reduce){
+ body.collections-body .collection-region-tab,
+ body.collections-body .collection-group-tab,
+ body.collections-body .hero-collection-grid.franchise-grid>.card{animation:none!important;transition:none!important}
+}
