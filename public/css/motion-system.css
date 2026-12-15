@@ -96,3 +96,84 @@ body.collections-body .hero-skeleton-line.short{width:43%;height:8px;opacity:.65
     animation:none!important;transition:none!important;will-change:auto!important;
   }
 }
+
+
+/* Button and filter state changes: tactile press + selected-state spring. */
+body.xloop-motion-ready .xloop-stateful{
+  -webkit-tap-highlight-color:transparent;
+  transform-origin:center;
+}
+body.xloop-motion-ready .xloop-pressing{
+  transform:scale(.965)!important;
+  filter:brightness(1.16)!important;
+  transition:transform .14s cubic-bezier(.2,.8,.2,1),filter .14s ease!important;
+}
+body.xloop-motion-ready .xloop-state-change{
+  animation:xloopButtonStateChange .46s cubic-bezier(.18,.82,.22,1) both!important;
+}
+body.xloop-motion-ready .xloop-state-change[aria-pressed="true"],
+body.xloop-motion-ready .xloop-state-change[aria-selected="true"],
+body.xloop-motion-ready .xloop-state-change.active,
+body.xloop-motion-ready .xloop-state-change.selected{
+  filter:brightness(1.12)!important;
+}
+body.xloop-motion-ready .sort-pill,
+body.xloop-motion-ready .collection-region-tab,
+body.xloop-motion-ready .collection-group-tab,
+body.xloop-motion-ready .dock-link,
+body.xloop-motion-ready .nav-link{
+  transition:
+    color .26s ease,
+    background-color .26s ease,
+    border-color .26s ease,
+    box-shadow .3s ease,
+    transform .22s cubic-bezier(.2,.8,.2,1)!important;
+}
+body.xloop-motion-ready .sort-pill::after,
+body.xloop-motion-ready .collection-region-tab::after,
+body.xloop-motion-ready .collection-group-tab::after{
+  transition:transform .34s cubic-bezier(.2,.8,.2,1),opacity .25s ease!important;
+}
+@keyframes xloopButtonStateChange{
+  0%{transform:scale(.94);filter:brightness(1.2)}
+  52%{transform:scale(1.035);filter:brightness(1.1)}
+  78%{transform:scale(.992);filter:brightness(1.035)}
+  100%{transform:scale(1);filter:none}
+}
+
+/* Subheadings are a distinct motion layer, not just smaller heading text. */
+body.xloop-motion-ready .xloop-motion-subheading{
+  transform-origin:left center;
+  backface-visibility:hidden;
+}
+body.xloop-motion-ready .xloop-motion-subheading:not(.xloop-motion-visible){
+  letter-spacing:-.018em;
+}
+body.xloop-motion-ready .xloop-motion-subheading.xloop-motion-visible{
+  letter-spacing:inherit;
+}
+body.xloop-motion-ready .xloop-motion-copy{
+  transform-origin:left center;
+}
+
+/* A short sheen on labels and copy that are replaced by live filter/search updates. */
+body.xloop-motion-ready .xloop-motion-item.xloop-motion-visible{
+  animation:xloopTextSettle .62s cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes xloopTextSettle{
+  0%{text-shadow:0 0 0 rgba(255,255,255,0);opacity:.7}
+  55%{text-shadow:0 0 16px rgba(255,255,255,.08)}
+  100%{text-shadow:0 0 0 rgba(255,255,255,0);opacity:1}
+}
+@media(prefers-reduced-motion:reduce){
+  body.xloop-motion-ready .xloop-stateful,
+  body.xloop-motion-ready .xloop-pressing,
+  body.xloop-motion-ready .xloop-state-change,
+  body.xloop-motion-ready .xloop-motion-subheading,
+  body.xloop-motion-ready .xloop-motion-copy{
+    animation:none!important;
+    transition:none!important;
+    transform:none!important;
+    filter:none!important;
+  }
+}

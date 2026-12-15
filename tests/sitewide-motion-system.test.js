@@ -42,3 +42,22 @@ test('anime, watch and collections show content-shaped skeletons while loading',
   assert.match(watch,/showCardSkeletons\(target,6\)/);
   assert.match(collections,/hero-card-skeleton/);
 });
+
+
+test('button selection changes and press feedback are animated across shared controls',()=>{
+  assert.match(app,/function stateSignature/);
+  assert.match(app,/function animateStateChange/);
+  assert.match(app,/attributeFilter:\['class','aria-pressed','aria-selected'/);
+  assert.match(app,/pointerdown/);
+  assert.match(app,/xloop-pressing/);
+  assert.match(css,/xloopButtonStateChange/);
+  assert.match(css,/xloop-state-change/);
+});
+
+test('section subtitles and short subheading copy are included in the reveal scan',()=>{
+  assert.match(app,/\.section-header > p/);
+  assert.match(app,/\.section-subtitle/);
+  assert.match(app,/text\.length<8/);
+  assert.match(app,/characterData:true/);
+  assert.match(css,/xloop-motion-subheading/);
+});
