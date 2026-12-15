@@ -186,3 +186,92 @@ body.collections-body .collections-select:focus{
  body.collections-body .filmography-grid>.card,body.collections-body .filmography-grid>.card .card-poster,
  body.collections-body .filmography-grid>.card .card-img{animation:none!important;transition:none!important}
 }
+
+
+/* Collections image framing correction.
+   Keep image proportions intact and use a restrained, consistent corner curve. */
+body.collections-body .hero-card-media{
+  border-radius:12px!important;
+  box-shadow:
+    0 11px 24px -16px rgba(0,0,0,.62),
+    0 3px 8px rgba(0,0,0,.18),
+    inset 0 1px 0 rgba(255,255,255,.11)!important;
+}
+body.collections-body .hero-card-media::before{
+  border-radius:inherit;
+  background:linear-gradient(145deg,rgba(255,255,255,.055),transparent 24%,transparent 76%,rgba(0,0,0,.08))!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09)!important;
+}
+body.collections-body .hero-card-image{
+  object-fit:cover!important;
+  object-position:center 22%!important;
+  transform:none!important;
+  filter:none!important;
+}
+@media(hover:hover){
+  body.collections-body .hero-collection-card:hover .hero-card-media{
+    border-color:rgba(255,255,255,.2)!important;
+    box-shadow:
+      0 14px 28px -16px rgba(0,0,0,.7),
+      0 5px 11px rgba(0,0,0,.2),
+      inset 0 1px 0 rgba(255,255,255,.13)!important;
+    transform:translateY(-1px)!important;
+  }
+  body.collections-body .hero-collection-card:hover .hero-card-image{
+    transform:none!important;
+    filter:none!important;
+  }
+}
+
+/* Film posters: show the complete poster artwork without the extra CSS zoom. */
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-poster,
+body.collections-body .filmography-grid>.card .card-poster{
+  overflow:hidden!important;
+  border-radius:10px!important;
+  border-color:rgba(255,255,255,.11)!important;
+  background:#0f0e11!important;
+  box-shadow:
+    0 10px 24px -17px rgba(0,0,0,.68),
+    0 3px 8px rgba(0,0,0,.17),
+    inset 0 1px 0 rgba(255,255,255,.09)!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-img,
+body.collections-body .filmography-grid>.card .card-img{
+  display:block;
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center center!important;
+  border-radius:0!important;
+  transform:none!important;
+  filter:none!important;
+  transition:none!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-no-poster{
+  border-radius:0!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card:hover .card-poster,
+body.collections-body .filmography-grid>.card:hover .card-poster{
+  border-color:rgba(255,255,255,.18)!important;
+  box-shadow:
+    0 13px 27px -16px rgba(0,0,0,.72),
+    0 5px 11px rgba(0,0,0,.19),
+    inset 0 1px 0 rgba(255,255,255,.12)!important;
+  transform:translateY(-1px)!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card:hover .card-img,
+body.collections-body .filmography-grid>.card:hover .card-img{
+  transform:none!important;
+  filter:none!important;
+}
+
+/* The actor profile portrait follows the same restrained edge treatment. */
+body.collections-body .profile-banner-image{
+  border-radius:12px!important;
+}
+@media(max-width:680px){
+  body.collections-body .hero-card-media{border-radius:10px!important}
+  body.collections-body .hero-collection-grid.franchise-grid>.card .card-poster,
+  body.collections-body .filmography-grid>.card .card-poster{border-radius:9px!important}
+  body.collections-body .profile-banner-image{border-radius:10px!important}
+}
