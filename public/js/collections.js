@@ -12,19 +12,28 @@ async function api(url){
 function notice(element,message){if(element)element.innerHTML='<div class="collections-empty">'+message+'</div>';}
 function renderHeroes(){
   const query=($('heroSearch').value||'').trim().toLowerCase();
-  let items=state.heroes.filter(h=>h.name.toLowerCase().includes(query));
+  let items=state.heroes.filter(h=>String(h.name||'').toLowerCase().includes(query));
   if(state.sort==='name')items=[...items].sort((a,b)=>a.name.localeCompare(b.name));
   if(state.sort==='movies')items=[...items].sort((a,b)=>b.movieCount-a.movieCount||a.name.localeCompare(b.name));
   $('heroResultCount').textContent=String(items.length).padStart(2,'0');
   $('heroSearchClear').hidden=!query;
   if(!items.length)return notice($('heroCollectionGrid'),'No heroes match this search.');
   $('heroCollectionGrid').innerHTML=items.map((hero,index)=>{
-    const photo=hero.portrait?'<img src="'+hero.portrait+'" alt="'+hero.name+'" loading="'+(index<6?'eager':'lazy')+'" onerror="this.remove()">':'<div class="hero-card-placeholder">'+initials(hero.name)+'</div>';
-    const ordinal=String(index+1).padStart(2,'0'),count=hero.movieCount+' '+(hero.movieCount===1?'film':'films');
-    return '<a class="hero-collection-card" data-hero-slug="'+hero.slug+'" href="/collections.html?hero='+encodeURIComponent(hero.slug)+'" aria-label="Explore '+hero.name+' filmography">'+photo+
-      '<span class="hero-card-index">'+ordinal+'</span><span class="hero-card-library">'+count.toUpperCase()+'</span>'+
-      '<div class="hero-card-default"><span class="hero-card-kicker">TELUGU CINEMA</span><h3>'+hero.name+'</h3><div class="hero-card-meta"><span><b>'+hero.movieCount+'</b> films in XLOOP</span><span class="hero-card-arrow">↗</span></div></div>'+
-      '<div class="hero-card-preview"><span class="preview-label">A CLOSER LOOK</span><p class="preview-bio">Move over to discover '+hero.name+'.</p><div class="preview-cta"><span>VIEW FILMOGRAPHY</span><b>↗</b></div></div></a>';
+    const photo=hero.portrait
+      ?'<img src="'+hero.portrait+'" alt="'+hero.name+'" loading="'+(index<4?'eager':'lazy')+'" decoding="async" onerror="this.remove()">'
+      :'<div class="hero-card-placeholder">'+initials(hero.name)+'</div>';
+    const ordinal=String(index+1).padStart(2,'0');
+    const count=hero.movieCount+' '+(hero.movieCount===1?'film':'films');
+    return '<a class="hero-collection-card" data-hero-slug="'+hero.slug+'" href="/collections.html?hero='+encodeURIComponent(hero.slug)+'" aria-label="Explore '+hero.name+' filmography" style="--card-index:'+Math.min(index,16)+'">'+
+      '<div class="hero-card-poster">'+photo+
+        '<span class="hero-card-index">'+ordinal+'</span>'+
+        '<span class="hero-card-library">'+count.toUpperCase()+'</span>'+
+        '<span class="hero-card-open" aria-hidden="true">↗</span>'+
+        '<div class="hero-card-preview"><span class="preview-label">A CLOSER LOOK</span><p class="preview-bio">Discover '+hero.name+'.</p><div class="preview-cta"><span>VIEW FILMOGRAPHY</span><b>↗</b></div></div>'+
+      '</div>'+
+      '<div class="hero-card-info"><span class="hero-card-kicker">TELUGU CINEMA</span><h3>'+hero.name+'</h3>'+
+        '<div class="hero-card-meta"><span><b>'+hero.movieCount+'</b> films in XLOOP</span><span class="hero-card-arrow">↗</span></div>'+
+      '</div></a>';
   }).join('');
 }
 async function loadPreview(card){
@@ -115,6 +124,8 @@ function backToHeroes(){
 }
 function bind(){
   $('heroSearch').addEventListener('input',renderHeroes);
+  const searchForm=$('heroSearchForm');
+  if(searchForm)searchForm.addEventListener('submit',event=>{event.preventDefault();renderHeroes();$('heroSearch').blur();});
   $('heroSearchClear').addEventListener('click',()=>{$('heroSearch').value='';renderHeroes();$('heroSearch').focus();});
   document.querySelectorAll('.sort-pill').forEach(button=>button.addEventListener('click',()=>{
     state.sort=button.dataset.sort;
