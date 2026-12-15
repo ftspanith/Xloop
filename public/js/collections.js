@@ -2,84 +2,139 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const FILMOGRAPHY_PAGE_SIZE=24;
-const state={heroes:[],movies:[],sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE};
+const state={regions:[],groupInfo:null,groupId:'tfi-heroes',regionId:'tfi',heroes:[],movies:[],kind:'people',sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE};
 const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 async function api(url){
   const response=await fetch(url,{headers:{Accept:'application/json'}});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok) throw new Error(data.message||('Request failed ('+response.status+')'));
+  if(!response.ok)throw new Error(data.message||('Request failed ('+response.status+')'));
   return data;
 }
 function notice(element,message){if(element){element.innerHTML='<div class="collections-empty"><strong>'+escapeHtml(message)+'</strong></div>';element.setAttribute('aria-busy','false');}}
-function renderHeroes(){
+function currentRegion(){return state.regions.find(region=>region.id===state.regionId)||state.regions[0]||null;}
+function currentGroup(){return currentRegion()?.groups?.find(group=>group.id===state.groupId)||null;}
+function syncCollectionUrl(){
+  const params=new URLSearchParams();
+  if(state.regionId!=='tfi')params.set('region',state.regionId);
+  if(state.groupId!=='tfi-heroes')params.set('group',state.groupId);
+  const suffix=params.toString();
+  history.replaceState({},'','/collections.html'+(suffix?'?'+suffix:''));
+}
+function renderRegionTabs(){
+  $('collectionRegionTabs').innerHTML=state.regions.map(region=>{
+    const active=region.id===state.regionId;
+    return '<button class="collection-region-tab'+(active?' active':'')+'" type="button" role="tab" aria-selected="'+active+'" data-region="'+escapeHtml(region.id)+'"><span>'+escapeHtml(region.label)+'</span><small>'+region.groups.length+' SETS</small></button>';
+  }).join('');
+}
+function renderGroupTabs(){
+  const region=currentRegion();
+  $('collectionGroupTabs').innerHTML=region?region.groups.map((group,index)=>{
+    const active=group.id===state.groupId;
+    return '<button class="collection-group-tab'+(active?' active':'')+'" type="button" aria-pressed="'+active+'" data-group="'+escapeHtml(group.id)+'"><span class="group-tab-index">'+String(index+1).padStart(2,'0')+'</span><span>'+escapeHtml(group.label)+'</span></button>';
+  }).join(''):'';
+}
+function updateCollectionHeading(group){
+  $('heroIndexHeading').textContent=group?.title||'Meet the stars';
+  $('heroIndexSubtitle').textContent=group?.kind==='films'?'Titles already available in the XLOOP library. Select a poster to open its page.':'Choose a face. Follow the films.';
+  $('heroSearch').placeholder=group?.kind==='films'?'Search collection films...':'Find an actor or actress...';
+  $('collectionDiscoveryHero').querySelector('.collection-eyebrow span:nth-child(4)').textContent=group?.title||'INDIAN & GLOBAL CINEMA';
+  $('collectionsNote').textContent=group?.kind==='films'
+    ?'Only titles already present in the XLOOP movie library are displayed.'
+    :'Artist profiles are matched with TMDB; filmography cards appear only when the movie exists in XLOOP.';
+}
+function renderStats(total,matched){
+  const label=state.kind==='films'?'FILMS':'PROFILES';
+  $('collectionsStats').innerHTML='<div><strong>'+Number(total||0)+'</strong><span>'+label+'</span></div><i></i><div><strong>'+Number(matched||0)+'</strong><span>IN XLOOP</span></div>';
+}
+function renderPeople(){
   const query=($('heroSearch').value||'').trim().toLowerCase();
-  let items=state.heroes.filter(hero=>String(hero.name||'').toLowerCase().includes(query));
+  let items=state.heroes.filter(person=>String(person.name||'').toLowerCase().includes(query));
   if(state.sort==='name')items=[...items].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
   if(state.sort==='movies')items=[...items].sort((a,b)=>(Number(b.movieCount)||0)-(Number(a.movieCount)||0)||String(a.name||'').localeCompare(String(b.name||'')));
-
   const grid=$('heroCollectionGrid');
   $('heroResultCount').textContent=String(items.length).padStart(2,'0');
   $('heroSearchClear').hidden=!query;
+  grid.classList.remove('franchise-grid');
   if(!items.length){
     grid.innerHTML='<div class="collections-empty"><span class="empty-index">00 / NO MATCH</span><strong>No stars found.</strong><p>Try another name or clear your search.</p><button type="button" class="empty-reset" id="emptySearchReset">Clear search</button></div>';
     grid.setAttribute('aria-busy','false');
-    $('emptySearchReset')?.addEventListener('click',()=>{$('heroSearch').value='';renderHeroes();$('heroSearch').focus();});
+    $('emptySearchReset')?.addEventListener('click',()=>{$('heroSearch').value='';renderPeople();$('heroSearch').focus();});
     return;
   }
-
-  grid.innerHTML=items.map((hero,index)=>{
-    const name=escapeHtml(hero.name||'Unknown artist');
-    const slug=String(hero.slug||'');
-    const photo=String(hero.portrait||'');
-    const count=Number(hero.movieCount)||0;
-    const countLabel=count+' '+(count===1?'FILM':'FILMS');
-    const placeholder='<div class="hero-card-placeholder" aria-hidden="true">'+escapeHtml(initials(hero.name))+'</div>';
-    const image=photo
-      ?'<img class="hero-card-image" src="'+escapeHtml(photo)+'" alt="'+name+'" loading="'+(index<4?'eager':'lazy')+'" decoding="async" fetchpriority="'+(index<2?'high':'low')+'" onerror="this.remove()">'
-      :'';
-    const href='/collections.html?hero='+encodeURIComponent(slug);
+  const group=currentGroup();
+  grid.innerHTML=items.map((person,index)=>{
+    const name=escapeHtml(person.name||'Unknown artist'),slug=String(person.slug||''),photo=String(person.portrait||'');
+    const count=Number(person.movieCount)||0,tier=escapeHtml(person.tier||group?.label||'COLLECTION');
+    const countLabel=count?count+' '+(count===1?'FILM':'FILMS'):'PROFILE';
+    const placeholder='<div class="hero-card-placeholder" aria-hidden="true">'+escapeHtml(initials(person.name))+'</div>';
+    const image=photo?'<img class="hero-card-image" src="'+escapeHtml(photo)+'" alt="'+name+'" loading="'+(index<4?'eager':'lazy')+'" decoding="async" fetchpriority="'+(index<2?'high':'low')+'" onerror="this.remove()">':'';
+    const href='/collections.html?hero='+encodeURIComponent(slug)+'&group='+encodeURIComponent(state.groupId);
     const ordinal=String(index+1).padStart(2,'0');
-    return '<a class="hero-collection-card" data-hero-slug="'+escapeHtml(slug)+'" href="'+href+'" aria-label="Explore '+name+' filmography" style="--card-index:'+Math.min(index,12)+'">'+
-      '<div class="hero-card-media">'+placeholder+image+
-        '<span class="hero-card-index">'+ordinal+'</span>'+
-        '<span class="hero-card-total">'+countLabel+'</span>'+
-        '<span class="hero-card-cta"><span>Explore films</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"></path></svg></span>'+
-      '</div>'+
-      '<div class="hero-card-info">'+
-        '<span class="hero-card-kicker">TELUGU CINEMA</span>'+
-        '<h3>'+name+'</h3>'+
-        '<div class="hero-card-meta"><span>FILMOGRAPHY</span><span>'+count+' TITLES</span></div>'+
-      '</div></a>';
+    return '<a class="hero-collection-card" data-hero-slug="'+escapeHtml(slug)+'" data-group-id="'+escapeHtml(state.groupId)+'" href="'+href+'" aria-label="Explore '+name+' filmography" style="--card-index:'+Math.min(index,12)+'">'+
+      '<div class="hero-card-media">'+placeholder+image+'<span class="hero-card-index">'+ordinal+'</span><span class="hero-card-total">'+countLabel+'</span>'+
+      '<span class="hero-card-cta"><span>Explore films</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"></path></svg></span></div>'+
+      '<div class="hero-card-info"><span class="hero-card-kicker">'+tier+'</span><h3>'+name+'</h3><div class="hero-card-meta"><span>FILMOGRAPHY</span><span>'+(count?count+' TITLES':'VIEW PROFILE')+'</span></div></div></a>';
   }).join('');
   grid.setAttribute('aria-busy','false');
 }
-function renderStats(data){
-  $('collectionsStats').innerHTML='<div><strong>'+(data.totalHeroes||18)+'</strong><span>HEROES</span></div><i></i><div><strong>'+
-    (data.totalMatchedMovieCards||0)+'</strong><span>FILMS IN LIBRARY</span></div>';
-  $('collectionsNote').textContent=(data.heroesWithMovies||0)+' of '+(data.totalHeroes||18)+
-    ' heroes currently have matching movie cards in the XLOOP database. No new movie records are created by this collection.';
+function renderMovieCollection(){
+  const query=($('heroSearch').value||'').trim().toLowerCase();
+  let items=state.movies.filter(movie=>String(movie.title||'').toLowerCase().includes(query));
+  if(state.sort==='name')items=[...items].sort((a,b)=>String(a.title||'').localeCompare(String(b.title||'')));
+  else if(state.sort==='movies')items=[...items].sort((a,b)=>(Number(b.year)||0)-(Number(a.year)||0));
+  const grid=$('heroCollectionGrid');
+  $('heroResultCount').textContent=String(items.length).padStart(2,'0');
+  $('heroSearchClear').hidden=!query;
+  grid.classList.add('franchise-grid');
+  if(!items.length){
+    grid.innerHTML='<div class="collections-empty"><span class="empty-index">XLOOP LIBRARY</span><strong>No matching films yet.</strong><p>These collections show only movies already available in XLOOP. No placeholder movie records are created.</p></div>';
+    grid.setAttribute('aria-busy','false');return;
+  }
+  grid.innerHTML=items.map((movie,index)=>typeof window.createCard==='function'
+    ?window.createCard(movie,movie.type||'movie',index)
+    :'<a class="card" href="/watch.html?id='+encodeURIComponent(movie._id)+'&type=movie"><img class="card-img" src="'+escapeHtml(movie.poster||movie.posterFallback||'')+'" alt=""><div class="card-info"><div class="card-title">'+escapeHtml(movie.title)+'</div><div class="card-sub">'+escapeHtml(movie.year||'')+'</div></div></a>'
+  ).join('');
+  grid.setAttribute('aria-busy','false');
+  if(typeof window.activateLazyImages==='function')window.activateLazyImages(grid);
 }
-async function loadHeroIndex(){
+function renderCurrentGroup(){if(state.kind==='films')renderMovieCollection();else renderPeople();}
+async function loadGroup(groupId,{updateUrl=true}={}){
+  const group=currentRegion()?.groups?.find(item=>item.id===groupId);if(!group)return;
+  state.groupId=groupId;state.kind=group.kind||'people';state.sort='featured';$('heroSearch').value='';
+  document.querySelectorAll('.sort-pill').forEach(button=>{const active=button.dataset.sort==='featured';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});
+  renderGroupTabs();updateCollectionHeading(group);
+  $('heroCollectionGrid').innerHTML='<div class="collections-loading"><span></span><span></span><span></span></div>';
+  $('heroCollectionGrid').setAttribute('aria-busy','true');if(updateUrl)syncCollectionUrl();
   try{
-    const data=await api('/api/collections/heroes');
-    state.heroes=Array.isArray(data.heroes)?data.heroes:[];
-    renderStats(data);renderHeroes();
+    const data=await api('/api/collections/groups/'+encodeURIComponent(groupId));state.groupInfo=data.group||group;
+    if(state.kind==='films'){state.movies=Array.isArray(data.movies)?data.movies:[];renderStats(data.total??state.movies.length,state.movies.length);renderMovieCollection();}
+    else{state.heroes=Array.isArray(data.people)?data.people:Array.isArray(data.heroes)?data.heroes:[];renderStats(data.total??state.heroes.length,state.heroes.reduce((sum,item)=>sum+(Number(item.movieCount)||0),0));renderPeople();}
+  }catch(error){notice($('heroCollectionGrid'),error.message+'. Please refresh and try again.');}
+}
+async function loadCatalog(){
+  try{
+    const data=await api('/api/collections/groups');state.regions=Array.isArray(data.regions)?data.regions:[];
+    if(!state.regions.length)throw new Error('No collection regions are configured');
+    const params=new URLSearchParams(location.search),requestedGroup=params.get('group'),requestedRegion=params.get('region');
+    const foundRegion=state.regions.find(region=>region.id===requestedRegion);state.regionId=foundRegion?foundRegion.id:'tfi';
+    const region=currentRegion(),groupExists=region.groups.some(group=>group.id===requestedGroup);
+    state.groupId=groupExists?requestedGroup:(region.groups[0]?.id||'tfi-heroes');
+    renderRegionTabs();await loadGroup(state.groupId,{updateUrl:false});
   }catch(error){notice($('heroCollectionGrid'),error.message+'. Please refresh and try again.');}
 }
 function populateFilters(movies){
-  const years=[...new Set(movies.map(m=>Number(m.year)).filter(Boolean))].sort((a,b)=>b-a);
-  const genres=[...new Set(movies.flatMap(m=>Array.isArray(m.genre)?m.genre:[]).filter(Boolean))].sort();
-  $('filmYear').innerHTML='<option value="">All years</option>'+years.map(y=>'<option value="'+y+'">'+y+'</option>').join('');
-  $('filmGenre').innerHTML='<option value="">All genres</option>'+genres.map(g=>'<option value="'+g+'">'+g+'</option>').join('');
+  const years=[...new Set(movies.map(movie=>Number(movie.year)).filter(Boolean))].sort((a,b)=>b-a);
+  const genres=[...new Set(movies.flatMap(movie=>Array.isArray(movie.genre)?movie.genre:[]).filter(Boolean))].sort();
+  $('filmYear').innerHTML='<option value="">All years</option>'+years.map(year=>'<option value="'+year+'">'+year+'</option>').join('');
+  $('filmGenre').innerHTML='<option value="">All genres</option>'+genres.map(genre=>'<option value="'+escapeHtml(genre)+'">'+escapeHtml(genre)+'</option>').join('');
 }
 function renderFilmography(){
-  const query=$('filmSearch').value.trim().toLowerCase(),year=$('filmYear').value;
-  const genre=$('filmGenre').value,quality=$('filmQuality').value.toLowerCase(),sort=$('filmSort').value;
-  let movies=state.movies.filter(m=>{
-    const text=(m.title||'')+' '+(m.year||'')+' '+(m.genre||[]).join(' ');
-    return (!query||text.toLowerCase().includes(query))&&(!year||String(m.year||'')===year)&&
-      (!genre||(m.genre||[]).includes(genre))&&(!quality||String(m.quality||'').toLowerCase()===quality);
+  const query=$('filmSearch').value.trim().toLowerCase(),year=$('filmYear').value,genre=$('filmGenre').value;
+  const quality=$('filmQuality').value.toLowerCase(),sort=$('filmSort').value;
+  let movies=state.movies.filter(movie=>{
+    const text=(movie.title||'')+' '+(movie.year||'')+' '+(movie.genre||[]).join(' ');
+    return (!query||text.toLowerCase().includes(query))&&(!year||String(movie.year||'')===year)&&(!genre||(movie.genre||[]).includes(genre))&&(!quality||String(movie.quality||'').toLowerCase()===quality);
   });
   movies.sort((a,b)=>{
     if(sort==='oldest')return (Number(a.year)||0)-(Number(b.year)||0);
@@ -89,79 +144,85 @@ function renderFilmography(){
   });
   const visibleMovies=movies.slice(0,state.visibleMovies);
   $('filmographyCount').textContent=movies.length+' '+(movies.length===1?'movie':'movies');
-  $('filmographySub').textContent=state.movies.length+' existing XLOOP movie cards matched to this hero’s TMDB cast credits.';
+  $('filmographySub').textContent=state.movies.length+' existing XLOOP movie cards matched to this collection.';
   $('filmographyEmpty').hidden=movies.length>0;
   $('filmographyGrid').innerHTML=visibleMovies.map((movie,index)=>typeof window.createCard==='function'
     ?window.createCard(movie,'movie',index)
-    :'<a class="card" href="/watch.html?id='+movie._id+'&type=movie"><img class="card-img" src="'+(movie.poster||'')+'" alt=""><div class="card-info"><div class="card-title">'+movie.title+'</div><div class="card-sub">'+(movie.year||'')+' • Movie</div></div></a>'
+    :'<a class="card" href="/watch.html?id='+encodeURIComponent(movie._id)+'&type=movie"><img class="card-img" src="'+escapeHtml(movie.poster||'')+'" alt=""><div class="card-info"><div class="card-title">'+escapeHtml(movie.title)+'</div><div class="card-sub">'+escapeHtml(movie.year||'')+' • Movie</div></div></a>'
   ).join('');
   Array.from($('filmographyGrid').children).forEach((card,index)=>{
-    const role=visibleMovies[index]&&visibleMovies[index].role;
-    const info=card.querySelector('.card-info');
+    const role=visibleMovies[index]&&visibleMovies[index].role,info=card.querySelector('.card-info');
     if(role&&info){const line=document.createElement('div');line.className='film-credit-role';line.textContent='Role: '+role;info.appendChild(line);}
   });
-  const loadMoreWrap=$('filmographyLoadMoreWrap');
-  const loadMoreButton=$('filmographyLoadMore');
-  const remaining=movies.length-visibleMovies.length;
-  if(loadMoreWrap)loadMoreWrap.hidden=remaining<=0;
-  if(loadMoreButton&&remaining>0)loadMoreButton.textContent='Load '+Math.min(FILMOGRAPHY_PAGE_SIZE,remaining)+' more movies · '+remaining+' remaining';
-  if(typeof window.activateLazyImages==='function')window.activateLazyImages();
+  const wrap=$('filmographyLoadMoreWrap'),button=$('filmographyLoadMore'),remaining=movies.length-visibleMovies.length;
+  if(wrap)wrap.hidden=remaining<=0;
+  if(button&&remaining>0)button.textContent='Load '+Math.min(FILMOGRAPHY_PAGE_SIZE,remaining)+' more movies · '+remaining+' remaining';
+  if(typeof window.activateLazyImages==='function')window.activateLazyImages($('filmographyGrid'));
 }
-async function loadProfile(slug){
-  state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;
-  $('heroIndexView').hidden=true;$('heroProfileView').hidden=false;$('collectionDiscoveryHero').hidden=true;
+async function loadProfile(slug,groupId=state.groupId,{pushHistory=false}={}){
+  state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;state.groupId=groupId||'tfi-heroes';
+  $('heroIndexView').hidden=true;$('heroProfileView').hidden=false;$('collectionDiscoveryHero').hidden=true;$('collectionNavigation').hidden=true;
   $('profileName').textContent='Loading...';$('profileBio').textContent='Loading biography and filmography...';
   $('filmographyGrid').innerHTML='<div class="collections-loading"><span></span><span></span><span></span></div>';
+  if(pushHistory){const params=new URLSearchParams({hero:slug});if(state.groupId!=='tfi-heroes')params.set('group',state.groupId);history.pushState({},'','/collections.html?'+params.toString());}
   try{
-    const data=await api('/api/collections/heroes/'+encodeURIComponent(slug));
-    const hero=data.hero||{};state.movies=Array.isArray(data.movies)?data.movies:[];
-    $('profileName').textContent=hero.name||'Hero';
-    $('profileBannerImage').setAttribute('aria-label',(hero.name||'Actor')+' portrait');
-    $('profileBio').textContent=hero.biography||'A biography is not available from TMDB yet. Explore the movie titles already available in the XLOOP library.';
+    const endpoint=state.groupId==='tfi-heroes'?'/api/collections/heroes/'+encodeURIComponent(slug):'/api/collections/groups/'+encodeURIComponent(state.groupId)+'/profile/'+encodeURIComponent(slug);
+    const data=await api(endpoint),hero=data.hero||{};state.movies=Array.isArray(data.movies)?data.movies:[];
+    $('profileName').textContent=hero.name||'Artist';$('profileBannerImage').setAttribute('aria-label',(hero.name||'Artist')+' portrait');
+    $('profileBio').textContent=hero.biography||'A biography is not available yet. Explore the movie titles already available in the XLOOP library.';
     $('profileBannerImage').style.backgroundImage=hero.portrait?'url("'+hero.portrait+'")':'none';
-    const facts=[(hero.movieCount||state.movies.length)+' XLOOP movies'];
-    if(hero.birthday)facts.push('Born '+hero.birthday);
-    if(hero.placeOfBirth)facts.push(hero.placeOfBirth);
-    $('profileFacts').innerHTML=facts.map(x=>'<span>'+x+'</span>').join('');
+    const facts=[(hero.movieCount??state.movies.length)+' XLOOP movies'];if(hero.birthday)facts.push('Born '+hero.birthday);if(hero.placeOfBirth)facts.push(hero.placeOfBirth);
+    $('profileFacts').innerHTML=facts.map(value=>'<span>'+escapeHtml(value)+'</span>').join('');
     $('filmSearch').value='';$('filmYear').value='';$('filmGenre').value='';$('filmQuality').value='';$('filmSort').value='newest';
-    populateFilters(state.movies);renderFilmography();
-    document.title=(hero.name||'Hero')+' Filmography — XLOOP';
-    window.scrollTo({top:0,behavior:'smooth'});
-  }catch(error){
-    $('profileName').textContent='Unable to load profile';$('profileBio').textContent=error.message;
-    $('filmographyGrid').innerHTML='';$('filmographyEmpty').hidden=false;
-  }
+    populateFilters(state.movies);renderFilmography();$('profileBack').querySelector('span').textContent='Back to '+(currentRegion()?.label||'collections');
+    document.title=(hero.name||'Artist')+' Filmography — XLOOP';window.scrollTo({top:0,behavior:'smooth'});
+  }catch(error){$('profileName').textContent='Unable to load profile';$('profileBio').textContent=error.message;$('filmographyGrid').innerHTML='';$('filmographyEmpty').hidden=false;}
 }
-function backToHeroes(){
-  history.pushState({},'','/collections.html');
-  $('heroProfileView').hidden=true;$('heroIndexView').hidden=false;$('collectionDiscoveryHero').hidden=false;
-  document.title='Telugu Stars — XLOOP Collections';window.scrollTo({top:0,behavior:'smooth'});
+function backToCollections({pushHistory=true}={}){
+  if(pushHistory){const params=new URLSearchParams();if(state.regionId!=='tfi')params.set('region',state.regionId);if(state.groupId!=='tfi-heroes')params.set('group',state.groupId);history.pushState({},'','/collections.html'+(params.toString()?'?'+params.toString():''));}
+  $('heroProfileView').hidden=true;$('heroIndexView').hidden=false;$('collectionDiscoveryHero').hidden=false;$('collectionNavigation').hidden=false;
+  document.title='XLOOP Collections — Indian & Global Cinema';window.scrollTo({top:0,behavior:'smooth'});
 }
 function bind(){
-  $('heroSearch').addEventListener('input',renderHeroes);
-  const searchForm=$('heroSearchForm');
-  if(searchForm)searchForm.addEventListener('submit',event=>{event.preventDefault();renderHeroes();$('heroSearch').blur();});
-  $('heroSearchClear').addEventListener('click',()=>{$('heroSearch').value='';renderHeroes();$('heroSearch').focus();});
+  $('heroSearch').addEventListener('input',renderCurrentGroup);
+  $('heroSearchClear').addEventListener('click',()=>{$('heroSearch').value='';renderCurrentGroup();$('heroSearch').focus();});
+  $('collectionRegionTabs').addEventListener('click',event=>{
+    const button=event.target.closest('[data-region]');if(!button)return;
+    const region=state.regions.find(item=>item.id===button.dataset.region);if(!region)return;
+    state.regionId=region.id;state.groupId=region.groups[0]?.id||'';renderRegionTabs();loadGroup(state.groupId);
+  });
+  $('collectionGroupTabs').addEventListener('click',event=>{const button=event.target.closest('[data-group]');if(button)loadGroup(button.dataset.group);});
+  $('heroCollectionGrid').addEventListener('click',event=>{
+    const card=event.target.closest('a[data-hero-slug]');if(!card)return;
+    event.preventDefault();loadProfile(card.dataset.heroSlug,card.dataset.groupId||state.groupId,{pushHistory:true});
+  });
   document.querySelectorAll('.sort-pill').forEach(button=>button.addEventListener('click',()=>{
-    state.sort=button.dataset.sort;
-    document.querySelectorAll('.sort-pill').forEach(item=>{const active=item===button;item.classList.toggle('active',active);item.setAttribute('aria-pressed',active?'true':'false');});
-    renderHeroes();
+    state.sort=button.dataset.sort;document.querySelectorAll('.sort-pill').forEach(item=>{const active=item===button;item.classList.toggle('active',active);item.setAttribute('aria-pressed',String(active));});renderCurrentGroup();
   }));
   ['filmSearch','filmYear','filmGenre','filmQuality','filmSort'].forEach(id=>$(id).addEventListener(id==='filmSearch'?'input':'change',()=>{state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;renderFilmography();}));
   $('filmographyLoadMore')?.addEventListener('click',()=>{state.visibleMovies+=FILMOGRAPHY_PAGE_SIZE;renderFilmography();});
-  $('profileBack').addEventListener('click',backToHeroes);
+  $('profileBack').addEventListener('click',()=>backToCollections());
   document.addEventListener('keydown',event=>{
     if(event.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&$('heroProfileView').hidden){event.preventDefault();$('heroSearch').focus();}
-    if(event.key==='Escape'&&!$('heroProfileView').hidden)backToHeroes();
+    if(event.key==='Escape'&&!$('heroProfileView').hidden)backToCollections();
   });
   window.addEventListener('popstate',()=>{
-    const slug=new URLSearchParams(location.search).get('hero');
-    if(slug)loadProfile(slug);else{$('heroProfileView').hidden=true;$('heroIndexView').hidden=false;$('collectionDiscoveryHero').hidden=false;document.title='Telugu Stars — XLOOP Collections';}
+    const params=new URLSearchParams(location.search),slug=params.get('hero');
+    if(slug)loadProfile(slug,params.get('group')||'tfi-heroes');
+    else{
+      const region=params.get('region')||'tfi',group=params.get('group');
+      state.regionId=state.regions.some(item=>item.id===region)?region:'tfi';renderRegionTabs();
+      const valid=currentRegion()?.groups?.some(item=>item.id===group),nextGroup=valid?group:(currentRegion()?.groups?.[0]?.id||'tfi-heroes');
+      $('heroProfileView').hidden=true;$('heroIndexView').hidden=false;$('collectionDiscoveryHero').hidden=false;$('collectionNavigation').hidden=false;
+      if(nextGroup!==state.groupId)loadGroup(nextGroup,{updateUrl:false});
+      document.title='XLOOP Collections — Indian & Global Cinema';
+    }
   });
 }
 document.addEventListener('DOMContentLoaded',()=>{
-  bind();
-  const slug=new URLSearchParams(location.search).get('hero');
-  if(slug)loadProfile(slug);else loadHeroIndex();
+  bind();loadCatalog().then(()=>{
+    const params=new URLSearchParams(location.search),slug=params.get('hero');
+    if(slug)loadProfile(slug,params.get('group')||'tfi-heroes');
+  });
 });
 })();
