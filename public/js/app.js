@@ -605,66 +605,70 @@ document.addEventListener('click', function (event) {
   recoverMobileNavScrollLock();
 })();
 
-/* Cinejoy-style floating top navigation shared across all public pages. */
+/* Cinejoy-style bottom navigation dock shared across all public pages. */
 (function(){
-  function installCinejoyNavigation(){
-    // Remove every previous XLOOP dock/pill so only one reference-style menu remains.
-    document.querySelectorAll('.mobile-dock,.mobile-top-pill,.cinejoy-top-nav,.mobile-back-top,.mobile-chat-control').forEach(node=>node.remove());
-
+  function installMobileChrome(){
     if(!document.querySelector('.mobile-brandbar')){
-      const brand=document.createElement('div');
-      brand.className='mobile-brandbar';
-      brand.setAttribute('aria-label','XLOOP brand');
-      brand.innerHTML='<a href="/" class="mobile-brandmark" aria-label="XLOOP home"><span class="mobile-brand-symbol">X</span><span class="mobile-brand-word">XLOOP</span></a>';
-      document.body.appendChild(brand);
+      const header=document.createElement('div');
+      header.className='mobile-brandbar';
+      header.setAttribute('aria-label','XLOOP brand');
+      header.innerHTML='<a href="/" class="mobile-brandmark" aria-label="XLOOP home"><span class="mobile-brand-symbol">X</span><span class="mobile-brand-word">XLOOP</span></a>';
+      document.body.appendChild(header);
     }
 
+    // Clear the misplaced top pill and restore one centered bottom navigation dock.
+    document.querySelectorAll('.mobile-top-pill,.mobile-back-top,.mobile-chat-control').forEach(node=>node.remove());
+
     const items=[
-      {key:'home',label:'Home',href:'/',kind:'link'},
-      {key:'movies',label:'Movies',href:'/movies.html',kind:'link'},
-      {key:'shows',label:'Shows',href:'/shows.html',kind:'link'},
-      {key:'list',label:'My List',href:'/collections.html',kind:'link'},
-      {key:'search',label:'Search',href:'/search.html',kind:'icon',svg:'<circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.5 4.5"/>'},
-      {key:'requests',label:'Requests',href:'/search.html',kind:'icon',svg:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/>'}
+      {href:'/',label:'Home',key:'home',svg:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>'},
+      {href:'/movies.html',label:'Movies',key:'movies',svg:'<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="m4 9 16-5M4 15l16-5M8 4l4 5M16 4l4 5M8 15l4 5M16 15l4 5"/>'},
+      {href:'/search.html',label:'Search',key:'search',svg:'<circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.5 4.5"/>'},
+      {href:'/shows.html',label:'TV Shows',key:'shows',svg:'<rect x="3" y="6" width="18" height="14" rx="2"/><path d="m8 3 4 3 4-3"/>'},
+      {href:'/collections.html',label:'Collections',key:'collections',svg:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>'},
+      {href:'/search.html',label:'Requests',key:'requests',svg:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/>'}
     ];
 
-    const nav=document.createElement('nav');
-    nav.className='cinejoy-top-nav';
-    nav.setAttribute('aria-label','Main navigation');
-    nav.innerHTML=items.map(item=>{
-      const icon=item.kind==='icon'
-        ? '<svg viewBox="0 0 24 24" aria-hidden="true">'+item.svg+'</svg>'
-        : '<span class="cinejoy-nav-label">'+item.label+'</span>';
-      return '<a class="cinejoy-nav-link cinejoy-nav-'+item.key+'" href="'+item.href+'" aria-label="'+item.label+'" title="'+item.label+'">'+icon+'</a>';
-    }).join('');
-    document.body.appendChild(nav);
+    let dock=document.querySelector('.mobile-dock');
+    if(!dock){
+      dock=document.createElement('nav');
+      dock.className='mobile-dock';
+      dock.setAttribute('aria-label','Main navigation');
+      document.body.appendChild(dock);
+    }
+    dock.innerHTML=items.map(item=>
+      '<a class="dock-link dock-'+item.key+(item.key==='search'?' dock-search':'')+'" href="'+item.href+'" aria-label="'+item.label+'" title="'+item.label+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+item.svg+'</svg></a>'
+    ).join('');
 
     const rawPath=window.location.pathname;
     const path=rawPath.length>1&&rawPath.charAt(rawPath.length-1)==='/'?rawPath.slice(0,-1):rawPath;
-    nav.querySelectorAll('.cinejoy-nav-link').forEach(link=>{
-      const key=Array.from(link.classList).find(name=>name.indexOf('cinejoy-nav-')===0&&name!=='cinejoy-nav-link').slice('cinejoy-nav-'.length);
+    dock.querySelectorAll('.dock-link').forEach(link=>{
+      const key=Array.from(link.classList).find(name=>name.indexOf('dock-')===0&&name!=='dock-link').slice(5);
       const active=(key==='home'&&path==='/')||
-        (key==='movies'&&path==='/movies.html')||
-        (key==='shows'&&(path==='/shows.html'||path==='/series.html'))||
-        (key==='list'&&path==='/collections.html')||
+        (key==='movies'&&(path==='/movies.html'||path==='/anime.html'))||
+        (key==='shows'&&path==='/shows.html')||
+        (key==='collections'&&path==='/collections.html')||
         (key==='search'&&(path==='/search.html'||path==='/watch.html'));
-      if(active){
-        link.classList.add('active');
-        link.setAttribute('aria-current','page');
-      }
+      if(active)link.classList.add('active');
+      else link.classList.remove('active');
+      if(active)link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
     });
 
-    // The legacy desktop navbar is reduced to its brand; the floating pill owns navigation.
-    const legacyNav=document.querySelector('.navbar');
-    if(legacyNav){
-      legacyNav.classList.add('cinejoy-legacy-navbar');
-      const links=legacyNav.querySelector('.nav-links');
-      const actions=legacyNav.querySelector('.nav-right');
-      if(links)links.setAttribute('aria-hidden','true');
-      if(actions)actions.setAttribute('aria-hidden','true');
+    // Requests remains in the desktop action area.
+    const navRight=document.querySelector('.navbar .nav-right');
+    if(navRight&&!navRight.querySelector('.nav-request-icon')){
+      const request=document.createElement('a');
+      request.href='/search.html';
+      request.className='nav-request-icon';
+      request.setAttribute('aria-label','Requests');
+      request.title='Requests';
+      request.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/></svg>';
+      const search=navRight.querySelector('.nav-search-icon');
+      if(search)search.insertAdjacentElement('afterend',request);
+      else navRight.appendChild(request);
     }
   }
 
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installCinejoyNavigation,{once:true});
-  else installCinejoyNavigation();
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installMobileChrome,{once:true});
+  else installMobileChrome();
 })();
