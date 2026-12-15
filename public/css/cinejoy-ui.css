@@ -118,9 +118,14 @@ body.catalogue-page .custom-options,body.catalogue-page .custom-option,body.cata
  body:not(.admin-body) .mobile-dock .dock-link svg{width:24px!important;height:24px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.85!important;stroke-linecap:round!important;stroke-linejoin:round!important}
  body:not(.admin-body) .mobile-dock .dock-link.active:not(.dock-search){background:rgba(255,255,255,.14)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.15)!important}
  body:not(.admin-body) .mobile-dock .dock-search{
-  flex:0 0 52px!important;width:52px!important;max-width:52px!important;height:52px!important;
-  margin-top:-4px!important;border:1px solid rgba(255,255,255,.28)!important;border-radius:20px!important;
-  color:#fff!important;
+  flex:1 1 0!important;width:auto!important;max-width:58px!important;height:48px!important;
+  margin:0!important;border:0!important;border-radius:19px!important;
+  color:rgba(245,242,245,.66)!important;background:transparent!important;box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+ }
+ body:not(.admin-body) .mobile-dock .dock-search.active{
+  flex:0 0 52px!important;width:52px!important;max-width:52px!important;height:52px!important;margin-top:-4px!important;
+  border:1px solid rgba(255,255,255,.28)!important;border-radius:20px!important;color:#fff!important;
   background:radial-gradient(90% 70% at 50% 0%,rgba(255,255,255,.36),transparent 90%),linear-gradient(150deg,rgba(255,255,255,.25),rgba(255,255,255,.08) 55%,rgba(229,9,20,.12))!important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 17px rgba(0,0,0,.22),0 0 16px rgba(229,9,20,.09)!important;
   -webkit-backdrop-filter:blur(18px) saturate(185%)!important;backdrop-filter:blur(18px) saturate(185%)!important;
@@ -397,4 +402,11 @@ body.search-page #searchResults.loaded>.card{
     animation:none!important;
     transition:none!important;
   }
+}
+
+/* Audit: accessible mobile touch targets and route-specific dock highlight. */
+@media(max-width:680px){
+ body:not(.admin-body) .mobile-dock .dock-link{min-width:44px!important;min-height:44px!important}
+ body.search-page .type-tab{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+ body.catalogue-page .filters .custom-select{min-height:44px!important}
 }
