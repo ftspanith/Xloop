@@ -806,7 +806,7 @@ function installXloopMotionSystem() {
   },true);
   body.addEventListener('keyup',pressEnd,true);
 
-  const motionCss='/css/motion-system.css?v=xloop-motion-system-20261216-2';
+  const motionCss='/css/motion-system.css?v=xloop-motion-system-20261216-3';
   const already=document.querySelector('link[data-xloop-motion-css]');
   if(already){
     if(already.sheet)body.classList.add('xloop-motion-ready');
@@ -853,7 +853,9 @@ function installXloopMotionSystem() {
     ).join('');
 
     const rawPath=window.location.pathname;
-    const path=rawPath.length>1&&rawPath.charAt(rawPath.length-1)==='/'?rawPath.slice(0,-1):rawPath;
+    let path=rawPath.length>1&&rawPath.charAt(rawPath.length-1)==='/'?rawPath.slice(0,-1):rawPath;
+    const routeAliases={'/movies':'/movies.html','/shows':'/shows.html','/series':'/shows.html','/anime':'/anime.html','/collections':'/collections.html','/search':'/search.html','/watch':'/watch.html'};
+    path=routeAliases[path]||path;
     dock.querySelectorAll('.dock-link').forEach(link=>{
       const key=Array.from(link.classList).find(name=>name.indexOf('dock-')===0&&name!=='dock-link').slice(5);
       const active=(key==='home'&&path==='/')||
