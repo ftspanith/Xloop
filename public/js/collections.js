@@ -3,6 +3,29 @@
 const $=id=>document.getElementById(id);
 const FILMOGRAPHY_PAGE_SIZE=24;
 const state={regions:[],groupInfo:null,groupId:'tfi-heroes',regionId:'tfi',heroes:[],movies:[],kind:'people',sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE};
+let cardRevealObserver=null;
+function observeScrollCards(container,selector){
+  if(!container)return;
+  if(cardRevealObserver){cardRevealObserver.disconnect();cardRevealObserver=null;}
+  const cards=container.querySelectorAll(selector);
+  if(!cards.length)return;
+  const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduceMotion||!('IntersectionObserver' in window)){
+    cards.forEach(card=>card.classList.add('is-visible'));
+    return;
+  }
+  cardRevealObserver=new IntersectionObserver((entries,observer)=>{
+    entries.forEach(entry=>{
+      if(!entry.isIntersecting)return;
+      entry.target.classList.add('is-visible');
+      observer.unobserve(entry.target);
+    });
+  },{root:null,rootMargin:'0px 0px 72px 0px',threshold:0.08});
+  cards.forEach((card,index)=>{
+    card.style.setProperty('--reveal-index',String(Math.min(index,8)));
+    cardRevealObserver.observe(card);
+  });
+}
 const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 async function api(url){
@@ -86,6 +109,7 @@ function renderPeople(){
       '<div class="hero-card-media">'+placeholder+image+'</div>'+
       '<div class="hero-card-info"><h3>'+name+'</h3><div class="hero-card-meta"><span>'+escapeHtml(countLabel)+'</span><span class="hero-card-link">View films <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"></path></svg></span></div></div></a>';
   }).join('');
+  observeScrollCards(grid,'.hero-collection-card');
   grid.setAttribute('aria-busy','false');
 }
 function renderMovieCollection(){
@@ -105,6 +129,7 @@ function renderMovieCollection(){
     ?window.createCard(movie,movie.type||'movie',index)
     :'<a class="card" href="/watch.html?id='+encodeURIComponent(movie._id)+'&type=movie"><img class="card-img" src="'+escapeHtml(movie.poster||movie.posterFallback||'')+'" alt=""><div class="card-info"><div class="card-title">'+escapeHtml(movie.title)+'</div><div class="card-sub">'+escapeHtml(movie.year||'')+'</div></div></a>'
   ).join('');
+  observeScrollCards(grid,'.card');
   grid.setAttribute('aria-busy','false');
   if(typeof window.activateLazyImages==='function')window.activateLazyImages(grid);
 }
@@ -168,10 +193,12 @@ function renderFilmography(){
   const wrap=$('filmographyLoadMoreWrap'),button=$('filmographyLoadMore'),remaining=movies.length-visibleMovies.length;
   if(wrap)wrap.hidden=remaining<=0;
   if(button&&remaining>0)button.textContent='Load '+Math.min(FILMOGRAPHY_PAGE_SIZE,remaining)+' more movies · '+remaining+' remaining';
+  observeScrollCards($('filmographyGrid'),'.card');
   if(typeof window.activateLazyImages==='function')window.activateLazyImages($('filmographyGrid'));
 }
 async function loadProfile(slug,groupId=state.groupId,{pushHistory=false}={}){
   state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;state.groupId=groupId||'tfi-heroes';
+  document.body.classList.add('profile-open');
   $('heroIndexView').hidden=true;$('heroProfileView').hidden=false;$('collectionDiscoveryHero').hidden=true;$('collectionNavigation').hidden=true;
   $('profileName').textContent='Loading...';$('profileBio').textContent='Loading biography and filmography...';
   $('filmographyGrid').innerHTML='<div class="collections-loading"><span></span><span></span><span></span></div>';
@@ -192,6 +219,7 @@ async function loadProfile(slug,groupId=state.groupId,{pushHistory=false}={}){
 function backToCollections({pushHistory=true}={}){
   if(pushHistory){const params=new URLSearchParams();if(state.regionId!=='tfi')params.set('region',state.regionId);if(state.groupId!=='tfi-heroes')params.set('group',state.groupId);history.pushState({},'','/collections.html'+(params.toString()?'?'+params.toString():''));}
   $('heroProfileView').hidden=true;$('heroIndexView').hidden=false;$('collectionDiscoveryHero').hidden=false;$('collectionNavigation').hidden=false;
+  document.body.classList.remove('profile-open');
   document.title='XLOOP Collections — Indian & Global Cinema';window.scrollTo({top:0,behavior:'smooth'});
 }
 function bind(){
@@ -238,6 +266,7 @@ function bind(){
       state.regionId=state.regions.some(item=>item.id===region)?region:'tfi';renderRegionTabs();
       const valid=currentRegion()?.groups?.some(item=>item.id===group),nextGroup=valid?group:(currentRegion()?.groups?.[0]?.id||'tfi-heroes');
       $('heroProfileView').hidden=true;$('heroIndexView').hidden=false;$('collectionDiscoveryHero').hidden=false;$('collectionNavigation').hidden=false;
+      document.body.classList.remove('profile-open');
       if(nextGroup!==state.groupId)loadGroup(nextGroup,{updateUrl:false});
       document.title='XLOOP Collections — Indian & Global Cinema';
     }
