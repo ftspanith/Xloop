@@ -42,14 +42,14 @@ const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 async function api(url){
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),85000);
+  const timeout=setTimeout(()=>controller.abort(),18000);
   try{
     const response=await fetch(url,{headers:{Accept:'application/json'},signal:controller.signal});
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.message||('Request failed ('+response.status+')'));
     return data;
   }catch(error){
-    if(error&&error.name==='AbortError')throw new Error('The collection request timed out. The server may be waking up; please retry.');
+    if(error&&error.name==='AbortError')throw new Error('This collection is taking too long to load. The server may be busy; please retry.');
     throw error;
   }finally{clearTimeout(timeout);}
 }

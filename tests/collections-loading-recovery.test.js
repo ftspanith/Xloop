@@ -19,7 +19,7 @@ test('collections script parses and has a single mobile dock scroll handler',()=
 
 test('collection API requests have bounded loading and an actionable retry state',()=>{
   assert.match(script,/new AbortController\(\)/);
-  assert.match(script,/85000/);
+  assert.match(script,/18000/);
   assert.match(script,/data-collections-retry/);
   assert.match(script,/loadCatalog\(\);return;/);
   assert.match(server,/req\.path\.startsWith\('\/collections'\) \? 90_000 : 12_000/);
