@@ -692,3 +692,91 @@ body:not(.admin-body) .mobile-back-top{display:none!important}
     grid-template-columns:repeat(3,minmax(0,1fr))!important;
   }
 }
+
+
+/* Search-page refinement: match the XLOOP discovery layout in the mobile reference. */
+body.search-page{
+  background-color:#0b070b!important;
+  background-image:
+    radial-gradient(ellipse at 8% 4%,rgba(126,12,34,.22),transparent 38%),
+    radial-gradient(ellipse at 92% 28%,rgba(78,12,29,.14),transparent 42%),
+    linear-gradient(145deg,#10070c 0%,#09090d 54%,#10090e 100%)!important;
+}
+body.search-page .search-title{
+  font-size:clamp(1.5rem,3.5vw,2rem)!important;
+  font-weight:800!important;
+  letter-spacing:-.055em!important;
+}
+body.search-page .search-input-wrap{
+  min-height:54px!important;
+  border:1px solid rgba(229,9,20,.58)!important;
+  border-radius:15px!important;
+  background:rgba(36,15,22,.86)!important;
+  box-shadow:0 0 0 3px rgba(229,9,20,.075),0 10px 28px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.045)!important;
+}
+body.search-page .search-input-wrap:focus-within{
+  border-color:rgba(255,45,60,.9)!important;
+  background:rgba(42,16,24,.94)!important;
+  box-shadow:0 0 0 4px rgba(229,9,20,.13),0 12px 30px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.06)!important;
+}
+body.search-page .search-input-wrap button{
+  min-height:40px!important;
+  padding-inline:19px!important;
+  border-radius:12px!important;
+  font-size:.8rem!important;
+  box-shadow:0 5px 14px rgba(229,9,20,.24)!important;
+}
+body.search-page .type-tab{
+  min-height:36px!important;
+  padding-inline:15px!important;
+  font-size:.73rem!important;
+}
+body.search-page .search-results-head h2{
+  font-size:1.12rem!important;
+  letter-spacing:-.04em!important;
+}
+body.search-page .search-results-head span{
+  font-size:.62rem!important;
+}
+@media(max-width:680px){
+  body.search-page .search-hero{
+    align-items:stretch!important;
+    gap:13px!important;
+    padding:calc(env(safe-area-inset-top) + 88px) 17px 18px!important;
+  }
+  body.search-page .search-title{
+    font-size:1.48rem!important;
+    line-height:1.18!important;
+  }
+  body.search-page .search-input-wrap{
+    min-height:54px!important;
+  }
+  body.search-page .search-input-wrap input{
+    height:52px!important;
+    font-size:16px!important;
+  }
+  body.search-page .search-input-wrap button{
+    min-height:40px!important;
+    padding-inline:13px!important;
+    font-size:.74rem!important;
+  }
+  body.search-page .type-tabs{
+    justify-content:flex-start!important;
+    gap:8px!important;
+  }
+  body.search-page .type-tab{
+    min-height:36px!important;
+    padding-inline:15px!important;
+    font-size:.72rem!important;
+  }
+  body.search-page .search-results-head{
+    padding-inline:17px!important;
+    margin-bottom:12px!important;
+  }
+  body.search-page .search-results-head h2{
+    font-size:1.02rem!important;
+  }
+}
+@media(max-width:360px){
+  body.search-page .search-title{font-size:1.34rem!important}
+}
