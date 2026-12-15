@@ -206,8 +206,6 @@ function bind(){
   $('filmographyLoadMore')?.addEventListener('click',()=>{state.visibleMovies+=FILMOGRAPHY_PAGE_SIZE;renderFilmography();});
   $('profileBack').addEventListener('click',()=>backToCollections());
   // The dock stays out of the way while browsing; it returns when scrolling up.
-  const initialDock=document.querySelector('.mobile-dock');
-  if(initialDock&&window.matchMedia('(max-width: 680px)').matches)initialDock.classList.add('collections-dock-hidden');
   let lastScrollY=window.scrollY;
   window.addEventListener('scroll',()=>{
     const dock=document.querySelector('.mobile-dock');
