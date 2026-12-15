@@ -657,7 +657,18 @@ function installXloopMotionSystem() {
   body.dataset.xloopMotionInstalled='true';
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const counters={title:0,heading:0,subheading:0,copy:0,kicker:0};
-  const selector='h1,h2,h3,h4,.page-title,.search-title,.section-title,.section-header > h2,.collection-section-head h2,.wp-section-heading .section-title,.collection-section-kicker,.collection-eyebrow,.profile-kicker,.section-kicker,.eyebrow,[class*="subtitle"],[class*="description"],.provider-discovery-kicker';
+  const selector=[
+    'h1','h2','h3','h4','h5',
+    '.page-title','.search-title','.section-title','.section-header > h2',
+    '.section-header > p','.section-header .section-subtitle',
+    '.collection-section-head h2','.collection-section-head p',
+    '.wp-section-heading .section-title','.wp-section-heading p',
+    '.page-subtitle','.hero-subtitle','.section-subtitle','.section-description',
+    '.search-description','.collection-section-kicker','.collection-eyebrow',
+    '.profile-kicker','.section-kicker','.eyebrow','.provider-discovery-kicker',
+    '[class*="subtitle"]','[class*="description"]'
+  ].join(',');
+  const stateSelector='button,[role="button"],[role="tab"],a[aria-current],.sort-pill,.collection-region-tab,.collection-group-tab,.dock-link,.nav-link,.tab-button,.filter-chip,input[type="button"],input[type="submit"]';
   let observer=null;
   if(!reduced&&'IntersectionObserver' in window){
     observer=new IntersectionObserver(entries=>{
@@ -666,7 +677,7 @@ function installXloopMotionSystem() {
         entry.target.classList.add('xloop-motion-visible');
         observer.unobserve(entry.target);
       });
-    },{root:null,rootMargin:'0px 0px -52px 0px',threshold:0.08});
+    },{root:null,rootMargin:'0px 0px -44px 0px',threshold:0.06});
   }
   function excluded(element){
     return !!element.closest('.admin-body,.card,.hero-collection-card,.mobile-dock,.mobile-brandbar,.navbar,.nav-menu,footer,.modal,.sheet,.toast,.search-empty,.form-field,.filter-field,[data-motion-ignore]');
@@ -674,41 +685,128 @@ function installXloopMotionSystem() {
   function kindFor(element){
     if(element.matches('.collection-section-kicker,.collection-eyebrow,.profile-kicker,.section-kicker,.eyebrow,.provider-discovery-kicker'))return 'kicker';
     if(element.matches('h1,.page-title,.search-title'))return 'title';
-    if(element.matches('h3,h4'))return 'subheading';
+    if(element.matches('h3,h4,h5,.section-header > p,.section-header .section-subtitle,.collection-section-head p,.wp-section-heading p,.page-subtitle,.hero-subtitle,.section-subtitle,.section-description,.search-description,[class*="subtitle"],[class*="description"]'))return 'subheading';
     if(element.matches('h2,.section-title,.section-header > h2,.collection-section-head h2,.wp-section-heading .section-title'))return 'heading';
     return 'copy';
   }
   function register(element){
     if(!element||element.nodeType!==1||element.dataset.xloopMotionReady==='true'||excluded(element))return;
-    if(element.tagName==='P'&&String(element.textContent||'').trim().length<22)return;
+    const text=String(element.textContent||'').trim();
+    if(!text||text.length<8)return;
     const kind=kindFor(element),index=counters[kind]++,side=index%2===0?-1:1;
     let x=0,y=14,scale=.992,blur=4,duration=740;
     if(kind==='title'){y=25;scale=.985;blur=7;duration=880;}
-    else if(kind==='heading'){x=side*22;y=10;scale=.99;blur=5;duration=790;}
-    else if(kind==='subheading'){x=side*15;y=8;scale=.99;blur=4;duration=720;}
-    else if(kind==='kicker'){x=-13;y=2;scale=1;blur=2;duration=650;}
-    else {x=0;y=16;scale=.995;blur=3;duration=760;}
+    else if(kind==='heading'){x=side*25;y=11;scale=.99;blur=5;duration=820;}
+    else if(kind==='subheading'){x=side*20;y=9;scale=.988;blur=4;duration=780;}
+    else if(kind==='kicker'){x=-13;y=2;scale=1;blur=2;duration=680;}
+    else {x=0;y=17;scale=.995;blur=3;duration=770;}
     element.style.setProperty('--xloop-motion-x',x+'px');
     element.style.setProperty('--xloop-motion-y',y+'px');
     element.style.setProperty('--xloop-motion-scale',String(scale));
     element.style.setProperty('--xloop-motion-blur',blur+'px');
     element.style.setProperty('--xloop-motion-duration',duration+'ms');
-    element.style.setProperty('--xloop-motion-delay',Math.min(index%4,3)*58+'ms');
+    element.style.setProperty('--xloop-motion-delay',Math.min(index%4,3)*64+'ms');
     element.classList.add('xloop-motion-item','xloop-motion-'+kind);
     element.dataset.xloopMotionReady='true';
     if(reduced||!observer)element.classList.add('xloop-motion-visible');
     else observer.observe(element);
   }
+  function refreshText(element){
+    if(!element||element.nodeType!==1||excluded(element))return;
+    const target=element.matches(selector+',p')?element:element.closest(selector+',p');
+    if(!target||target.dataset.xloopMotionReady!=='true')return;
+    if(reduced)return;
+    target.classList.remove('xloop-motion-visible');
+    requestAnimationFrame(()=>target.classList.add('xloop-motion-visible'));
+  }
+  function stateSignature(element){
+    const states=[...element.classList].filter(name=>/(^|[-_])(active|selected|current|expanded|open|checked)([-_]|$)/i.test(name)).sort().join('.');
+    return [
+      states,
+      element.getAttribute('aria-pressed')||'',
+      element.getAttribute('aria-selected')||'',
+      element.getAttribute('aria-current')||'',
+      element.getAttribute('aria-expanded')||'',
+      element.getAttribute('data-state')||'',
+      element.checked===true?'checked':''
+    ].join('|');
+  }
+  function registerState(element){
+    if(!element||element.nodeType!==1||!element.matches(stateSelector))return;
+    if(element.dataset.xloopStateReady==='true')return;
+    element.dataset.xloopStateSignature=stateSignature(element);
+    element.dataset.xloopStateReady='true';
+    element.classList.add('xloop-stateful');
+  }
+  function animateStateChange(element){
+    element.classList.remove('xloop-state-change');
+    void element.offsetWidth;
+    element.classList.add('xloop-state-change');
+  }
   function scan(root){
     if(!root)return;
-    if(root.nodeType===1&&root.matches&&root.matches(selector))register(root);
+    if(root.nodeType===1&&root.matches){
+      if(root.matches(selector+',p'))register(root);
+      if(root.matches(stateSelector))registerState(root);
+    }
     if(root.querySelectorAll){
-      root.querySelectorAll(selector).forEach(register);
-      root.querySelectorAll('p').forEach(element=>{if(!excluded(element))register(element);});
+      root.querySelectorAll(selector+',p').forEach(register);
+      root.querySelectorAll(stateSelector).forEach(registerState);
     }
   }
   scan(body);
-  const motionCss='/css/motion-system.css?v=xloop-motion-system-20261216-1';
+
+  // Watch selected/pressed/current states so segmented controls animate when their value changes.
+  if('MutationObserver' in window){
+    const stateObserver=new MutationObserver(records=>{
+      records.forEach(record=>{
+        const element=record.target;
+        if(!element||element.nodeType!==1||!element.matches(stateSelector))return;
+        const next=stateSignature(element);
+        if(element.dataset.xloopStateSignature===next)return;
+        element.dataset.xloopStateSignature=next;
+        animateStateChange(element);
+      });
+    });
+    stateObserver.observe(body,{attributes:true,subtree:true,attributeFilter:['class','aria-pressed','aria-selected','aria-current','aria-expanded','data-state','checked']});
+
+    const contentObserver=new MutationObserver(records=>{
+      records.forEach(record=>{
+        if(record.type==='childList'){
+          record.addedNodes.forEach(node=>{
+            if(node.nodeType===1)scan(node);
+            else if(node.nodeType===3)refreshText(record.target);
+          });
+          if(record.target&&record.target.nodeType===1)refreshText(record.target);
+        }else if(record.type==='characterData'){
+          refreshText(record.target.parentElement);
+        }
+      });
+    });
+    contentObserver.observe(body,{childList:true,characterData:true,subtree:true});
+  }
+
+  // Press feedback is delegated, so controls inserted later receive the same tactile response.
+  const pressSelector='button:not(:disabled),[role="button"]:not([aria-disabled="true"]),[role="tab"],a[aria-current],.sort-pill,.collection-region-tab,.collection-group-tab,.dock-link,.nav-link,.tab-button,.filter-chip';
+  function pressStart(event){
+    const target=event.target&&event.target.closest?event.target.closest(pressSelector):null;
+    if(!target||target.getAttribute('aria-disabled')==='true')return;
+    target.classList.add('xloop-pressing');
+  }
+  function pressEnd(event){
+    const target=event.target&&event.target.closest?event.target.closest(pressSelector):null;
+    if(target)target.classList.remove('xloop-pressing');
+  }
+  body.addEventListener('pointerdown',pressStart,true);
+  body.addEventListener('pointerup',pressEnd,true);
+  body.addEventListener('pointercancel',pressEnd,true);
+  body.addEventListener('pointerleave',pressEnd,true);
+  body.addEventListener('keydown',event=>{
+    if(event.key==='Enter'||event.key===' ' )pressStart(event);
+  },true);
+  body.addEventListener('keyup',pressEnd,true);
+
+  const motionCss='/css/motion-system.css?v=xloop-motion-system-20261216-2';
   const already=document.querySelector('link[data-xloop-motion-css]');
   if(already){
     if(already.sheet)body.classList.add('xloop-motion-ready');
@@ -720,12 +818,6 @@ function installXloopMotionSystem() {
     document.head.appendChild(link);
   }
   if(reduced)body.classList.add('xloop-motion-ready');
-  if('MutationObserver' in window){
-    const mutations=new MutationObserver(records=>{
-      records.forEach(record=>record.addedNodes.forEach(node=>{if(node.nodeType===1)scan(node);}));
-    });
-    mutations.observe(body,{childList:true,subtree:true});
-  }
 }
 
   function installMobileChrome(){
