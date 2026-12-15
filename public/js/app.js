@@ -625,7 +625,7 @@ document.addEventListener('click', function (event) {
       {href:'/search.html',label:'Search',key:'search',svg:'<circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.5 4.5"/>'},
       {href:'/shows.html',label:'TV Shows',key:'shows',svg:'<rect x="3" y="6" width="18" height="14" rx="2"/><path d="m8 3 4 3 4-3"/>'},
       {href:'/collections.html',label:'Collections',key:'collections',svg:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>'},
-      {href:'/search.html',label:'Requests',key:'requests',svg:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/>'}
+      {href:'/anime.html',label:'Anime',key:'anime',svg:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m10 8 6 4-6 4z"/>'}
     ];
 
     let dock=document.querySelector('.mobile-dock');
@@ -644,7 +644,8 @@ document.addEventListener('click', function (event) {
     dock.querySelectorAll('.dock-link').forEach(link=>{
       const key=Array.from(link.classList).find(name=>name.indexOf('dock-')===0&&name!=='dock-link').slice(5);
       const active=(key==='home'&&path==='/')||
-        (key==='movies'&&(path==='/movies.html'||path==='/anime.html'))||
+        (key==='movies'&&path==='/movies.html')||
+        (key==='anime'&&path==='/anime.html')||
         (key==='shows'&&path==='/shows.html')||
         (key==='collections'&&path==='/collections.html')||
         (key==='search'&&(path==='/search.html'||path==='/watch.html'));
@@ -654,19 +655,7 @@ document.addEventListener('click', function (event) {
       else link.removeAttribute('aria-current');
     });
 
-    // Requests remains in the desktop action area.
-    const navRight=document.querySelector('.navbar .nav-right');
-    if(navRight&&!navRight.querySelector('.nav-request-icon')){
-      const request=document.createElement('a');
-      request.href='/search.html';
-      request.className='nav-request-icon';
-      request.setAttribute('aria-label','Requests');
-      request.title='Requests';
-      request.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/></svg>';
-      const search=navRight.querySelector('.nav-search-icon');
-      if(search)search.insertAdjacentElement('afterend',request);
-      else navRight.appendChild(request);
-    }
+    // Requests navigation is omitted until a real request workflow exists.
   }
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installMobileChrome,{once:true});
