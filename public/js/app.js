@@ -642,7 +642,7 @@ document.addEventListener('click', function (event) {
     const rawPath=window.location.pathname;
     const path=rawPath.length>1&&rawPath.charAt(rawPath.length-1)==='/'?rawPath.slice(0,-1):rawPath;
     dock.querySelectorAll('.dock-link').forEach(link=>{
-      const key=Array.from(link.classList).find(name=>name.indexOf('dock-')===0&&name!=='dock-link'&&name!=='dock-search').slice(5);
+      const key=Array.from(link.classList).find(name=>name.indexOf('dock-')===0&&name!=='dock-link').slice(5);
       const active=(key==='home'&&path==='/')||
         (key==='movies'&&(path==='/movies.html'||path==='/anime.html'))||
         (key==='shows'&&path==='/shows.html')||
