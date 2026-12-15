@@ -386,6 +386,7 @@ body.collections-body .hero-collection-grid.franchise-grid>.card .card-sub{
   font:550 .61rem/1.25 var(--col-font,sans-serif)!important;
 }
 body.collections-body .hero-collection-grid.franchise-grid>.card .card-rating b{color:#e8c57c!important}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-year{color:#938e95!important}
 body.collections-body .hero-collection-grid.franchise-grid>.card:hover{
   transform:translateY(-2px)!important;
   border:0!important;

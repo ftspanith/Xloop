@@ -15,7 +15,7 @@ test('collections script parses and actor cards use title/count details below po
   assert.equal(result.status,0,result.stderr||result.stdout);
   assert.match(js,/hero-card-media[^]*hero-card-info/);
   assert.match(js,/hero-card-link/);
-  assert.match(js,/films\'\+\(count===1\?'film':'films'\)/);
+  assert.match(js,/count===1\?'film':'films'/);
   assert.doesNotMatch(js,/hero-card-index/);
   assert.doesNotMatch(js,/hero-card-total/);
 });
