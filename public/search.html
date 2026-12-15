@@ -178,8 +178,8 @@
       .search-status { max-width: 100%; line-height: 1.45; }
     }
   </style>
-  <link rel="stylesheet" href="/css/catalogue.css?v=xloop-search-upgrade-20261215-1">
-  <link rel="stylesheet" href="/css/cinejoy-ui.css?v=xloop-search-upgrade-20261215-1">
+  <link rel="stylesheet" href="/css/catalogue.css?v=xloop-cinejoy-depth-20261215-2">
+  <link rel="stylesheet" href="/css/cinejoy-ui.css?v=xloop-cinejoy-depth-20261215-2">
 </head>
 <body class="search-page">
 
@@ -494,10 +494,15 @@
       const label = type === 'movie' ? 'Movie' : type === 'anime' ? 'Anime' : 'Series';
       const badge = type === 'anime' ? 'ANIME' : type === 'series' ? 'SERIES' : (item.quality === '4K' ? '4K' : 'HD');
       const delay = Math.min(index, 18);
+      const ratingValue = Number(item.rating ?? item.vote_average ?? item.voteAverage);
+      const ratingMeta = Number.isFinite(ratingValue) && ratingValue > 0
+        ? `<span class="card-rating">★ ${ratingValue.toFixed(1)}</span>`
+        : '';
+      const yearMeta = year ? `<span>${year}</span>` : `<span>${label}</span>`;
       const image = poster
         ? `<img src="${poster}" alt="${title}" class="card-img" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="card-no-poster" style="display:none"><div class="np-title">${title}</div></div>`
         : `<div class="card-no-poster"><div class="np-title">${title}</div></div>`;
-      return `<a href="/watch.html?id=${id}&amp;type=${type}" class="card" style="--card-index:${delay}"><div class="card-badge">${badge}</div>${image}<div class="card-info"><div class="card-title">${title}</div><div class="card-sub">${year} • ${label}</div></div></a>`;
+      return `<a href="/watch.html?id=${id}&amp;type=${type}" class="card" style="--card-index:${delay}"><div class="card-poster"><div class="card-badge">${badge}</div>${image}</div><div class="card-info"><div class="card-title">${title}</div><div class="card-sub">${ratingMeta}${yearMeta}</div></div></a>`;
     }
 
     function renderSearchGrid(html) {
