@@ -1,0 +1,95 @@
+/* XLOOP Movies — low-cost rendering layer.
+   Keep the existing catalogue layout and card design; remove effects that
+   force large repaints or expensive compositing while scrolling. */
+body.catalogue-page{
+  background-attachment:scroll!important;
+  animation:none!important;
+}
+body.catalogue-page::before,
+body.catalogue-page::after{
+  content:none!important;
+  display:none!important;
+  animation:none!important;
+  background:none!important;
+}
+
+/* Fixed blurred surfaces and dropdown blur are costly on mid-range phones. */
+body.catalogue-page .navbar,
+body.catalogue-page .mobile-dock,
+body.catalogue-page .filters .custom-options{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+@media(max-width:680px){
+  body.catalogue-page .mobile-dock{
+    background:rgba(22,14,19,.96)!important;
+    box-shadow:0 8px 24px rgba(0,0,0,.32),inset 0 1px rgba(255,255,255,.1)!important;
+    animation:none!important;
+  }
+}
+
+/* Cards remain visually intact, but no 3D transforms, shine layers or reveal
+   transitions are run for every poster as the user scrolls. */
+body.catalogue-page .content-grid,
+body.catalogue-page .content-grid.loading,
+body.catalogue-page .content-grid.loaded{
+  animation:none!important;
+  transform:none!important;
+  opacity:1!important;
+}
+body.catalogue-page .content-grid>.card,
+body.catalogue-page .content-grid>.card.reveal-pending,
+body.catalogue-page .content-grid>.card.is-revealed{
+  opacity:1!important;
+  transform:none!important;
+  transform-style:flat!important;
+  backface-visibility:visible!important;
+  animation:none!important;
+  transition:none!important;
+  box-shadow:0 5px 14px rgba(0,0,0,.24)!important;
+}
+body.catalogue-page .content-grid>.card::before,
+body.catalogue-page .content-grid>.card::after{
+  content:none!important;
+  display:none!important;
+  animation:none!important;
+}
+body.catalogue-page .content-grid>.card .card-poster{
+  contain:layout paint;
+}
+body.catalogue-page .content-grid>.card .card-img{
+  transform:none!important;
+  filter:none!important;
+  animation:none!important;
+  transition:none!important;
+}
+body.catalogue-page .content-grid>.card .card-score,
+body.catalogue-page .content-grid>.card .card-badge{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+body.catalogue-page .content-grid>.card .card-img:not(.loaded){
+  animation:none!important;
+  background:#181116!important;
+}
+body.catalogue-page .filters .custom-options,
+body.catalogue-page .filters .custom-option,
+body.catalogue-page .filters .custom-select{
+  animation:none!important;
+  transition:none!important;
+}
+
+/* Preserve the visual loading placeholders without a permanent shimmer loop. */
+body.catalogue-page .card-skeleton .skeleton-poster,
+body.catalogue-page .card-skeleton .skeleton-line{
+  animation:none!important;
+}
+@media(prefers-reduced-motion:reduce){
+  body.catalogue-page *,
+  body.catalogue-page *::before,
+  body.catalogue-page *::after{
+    scroll-behavior:auto!important;
+    animation:none!important;
+    transition:none!important;
+  }
+}
