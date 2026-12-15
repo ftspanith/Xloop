@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
   <link rel="stylesheet" href="/css/cinejoy-ui.css?v=cinejoy-nav-cards-1">
   <link rel="stylesheet" href="/css/collections.css?v=collections-cinejoy-redesign-20261215-2">
+  <link rel="stylesheet" href="/css/collections-profile.css?v=hero-filmography-cinejoy-20261215-1">
 </head>
 <body class="collections-body">
   <nav class="navbar" id="navbar">
@@ -114,6 +115,7 @@
           <h1 id="profileName">Star</h1>
           <p id="profileBio">Loading profile...</p>
           <div class="profile-facts" id="profileFacts"></div>
+          <a class="profile-explore-btn" href="#filmographyGrid">Explore filmography <span aria-hidden="true">↓</span></a>
         </div>
       </div>
 
@@ -141,6 +143,9 @@
         </div>
 
         <div class="filmography-grid" id="filmographyGrid"></div>
+        <div class="filmography-load-more-wrap" id="filmographyLoadMoreWrap" hidden>
+          <button class="filmography-load-more" id="filmographyLoadMore" type="button">Load more movies</button>
+        </div>
         <div class="filmography-empty" id="filmographyEmpty" hidden>No matching movies from this hero are currently in the XLOOP database.</div>
       </div>
     </section>
