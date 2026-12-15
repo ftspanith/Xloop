@@ -854,3 +854,13 @@ body.collections-body #collectionNavigation[hidden]{display:none!important}
     scroll-behavior:auto!important;
   }
 }
+
+/* API failure state must be actionable; never leave users staring at a spinner. */
+body.collections-body .collections-empty .empty-reset[data-collections-retry]{
+  margin-top:9px;min-height:34px;padding:0 14px;border:1px solid #454147;
+  border-radius:5px;background:#1c1b1e;color:#f1eeee;font:600 .68rem/1 var(--col-font,sans-serif);
+  cursor:pointer;transition:background .18s ease,border-color .18s ease;
+}
+body.collections-body .collections-empty .empty-reset[data-collections-retry]:hover{
+  border-color:#777178;background:#252326;
+}

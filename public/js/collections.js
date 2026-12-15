@@ -6,12 +6,23 @@ const state={regions:[],groupInfo:null,groupId:'tfi-heroes',regionId:'tfi',heroe
 const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 async function api(url){
-  const response=await fetch(url,{headers:{Accept:'application/json'}});
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.message||('Request failed ('+response.status+')'));
-  return data;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),85000);
+  try{
+    const response=await fetch(url,{headers:{Accept:'application/json'},signal:controller.signal});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.message||('Request failed ('+response.status+')'));
+    return data;
+  }catch(error){
+    if(error&&error.name==='AbortError')throw new Error('The collection request timed out. The server may be waking up; please retry.');
+    throw error;
+  }finally{clearTimeout(timeout);}
 }
-function notice(element,message){if(element){element.innerHTML='<div class="collections-empty"><strong>'+escapeHtml(message)+'</strong></div>';element.setAttribute('aria-busy','false');}}
+function notice(element,message){
+  if(!element)return;
+  element.innerHTML='<div class="collections-empty"><strong>'+escapeHtml(message)+'</strong><p>Check your connection and try again.</p><button type="button" class="empty-reset" data-collections-retry>Try again</button></div>';
+  element.setAttribute('aria-busy','false');
+}
 function currentRegion(){return state.regions.find(region=>region.id===state.regionId)||state.regions[0]||null;}
 function currentGroup(){return currentRegion()?.groups?.find(group=>group.id===state.groupId)||null;}
 function syncCollectionUrl(){
@@ -196,6 +207,8 @@ function bind(){
   });
   $('collectionGroupTabs').addEventListener('click',event=>{const button=event.target.closest('[data-group]');if(button)loadGroup(button.dataset.group);});
   $('heroCollectionGrid').addEventListener('click',event=>{
+    const retry=event.target.closest('[data-collections-retry]');
+    if(retry){event.preventDefault();loadCatalog();return;}
     const card=event.target.closest('a[data-hero-slug]');if(!card)return;
     event.preventDefault();loadProfile(card.dataset.heroSlug,card.dataset.groupId||state.groupId,{pushHistory:true});
   });
@@ -213,16 +226,6 @@ function bind(){
     const nextY=window.scrollY;
     if(nextY<90||nextY<lastScrollY-6)dock.classList.remove('collections-dock-hidden');
     else if(nextY>lastScrollY+6)dock.classList.add('collections-dock-hidden');
-    lastScrollY=nextY;
-  },{passive:true});
-  // Keep the mobile dock out of the way while browsing portrait cards.
-  let lastScrollY=window.scrollY;
-  window.addEventListener('scroll',()=>{
-    const dock=document.querySelector('.mobile-dock');
-    if(!dock||window.matchMedia('(min-width: 681px)').matches)return;
-    const nextY=window.scrollY;
-    if(nextY<90||nextY<lastScrollY-5)dock.classList.remove('collections-dock-hidden');
-    else if(nextY>lastScrollY+7)dock.classList.add('collections-dock-hidden');
     lastScrollY=nextY;
   },{passive:true});
   document.addEventListener('keydown',event=>{

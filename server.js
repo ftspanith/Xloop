@@ -51,8 +51,8 @@ app.use((_req, res, next) => {
 });
 
 // ── Request timeout — prevents hung requests tying up serverless slots ────────
-// Any normal API call that takes more than 12 seconds gets a 503 cleanly.
-// Streaming/SSE, scrape, and batch import endpoints manage their own lifetime.
+// Normal API requests are bounded. Collections need a longer budget because
+// cold TMDB artist lookups can involve several sequential requests.
 app.use('/api/', (req, res, next) => {
   if (
     req.path.startsWith('/orchestrator') ||
@@ -62,7 +62,7 @@ app.use('/api/', (req, res, next) => {
   ) {
     return next();
   }
-  const TIMEOUT_MS = 12_000;
+  const TIMEOUT_MS = req.path.startsWith('/collections') ? 90_000 : 12_000;
   const timer = setTimeout(() => {
     if (!res.headersSent && !res.writableEnded) {
       res.status(503).json({ message: 'Request timed out. Please try again.' });
@@ -125,6 +125,14 @@ app.use(express.static(path.join(__dirname, 'public'), {
 app.use(async (req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
   if (req.path === '/api/health')    return next();
+  // Collections region metadata and configured artist indexes are independent
+  // of MongoDB; do not block them behind the DB cold-start readiness poll.
+  if (req.path === '/api/collections/groups') return next();
+  const collectionGroupMatch=req.path.match(/^\/api\/collections\/groups\/([^/]+)$/);
+  const tmdbOnlyCollectionGroups=new Set([
+    'tfi-heroines','hollywood-spider-stars','bollywood-heroes','bollywood-heroines'
+  ]);
+  if(collectionGroupMatch&&tmdbOnlyCollectionGroups.has(decodeURIComponent(collectionGroupMatch[1])))return next();
   // Download resolution is stateless and must not wait for MongoDB.
   if (req.path === '/api/downloads/resolve') return next();
 
