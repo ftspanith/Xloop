@@ -1,0 +1,106 @@
+/* XLOOP watch page — scroll/render performance layer.
+   Keep the cinematic red/black look while removing full-viewport fixed repaint layers. */
+html { scroll-behavior: auto; }
+body.watch-body {
+  background-attachment: scroll !important;
+  background-color: #08090c !important;
+}
+body.watch-body::before,
+body.watch-body::after {
+  display: none !important;
+  content: none !important;
+  animation: none !important;
+  background: none !important;
+}
+body.watch-body .wp-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #09090c;
+}
+body.watch-body .wp-hero-bg {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100%;
+  height: 100% !important;
+  z-index: 0 !important;
+  filter: none !important;
+  transform: none !important;
+  background-color: #151116;
+  background-position: center 28%;
+}
+body.watch-body .wp-hero-overlay {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 1 !important;
+  background:
+    linear-gradient(180deg,rgba(8,8,11,.2) 0%,rgba(8,8,11,.42) 38%,rgba(8,8,11,.9) 76%,#08090c 100%),
+    linear-gradient(90deg,rgba(8,8,11,.74) 0%,rgba(8,8,11,.22) 58%,rgba(8,8,11,.08) 100%);
+}
+body.watch-body .wp-hero-content {
+  position: relative;
+  z-index: 2;
+}
+body.watch-body .wp-below {
+  background:
+    radial-gradient(ellipse 80% 24% at 50% 0%,rgba(126,13,27,.14),transparent 72%),
+    linear-gradient(180deg,#08090c 0%,#0b080a 100%);
+}
+body.watch-body .wp-side-panel {
+  background: rgba(17,15,19,.84) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+body.watch-body .dl-hdr-badge,
+body.watch-body .dl-codec-badge,
+body.watch-body .dl-platform-badge,
+body.watch-body .dl-multi-badge {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+body.watch-body .wp-recommendation-section,
+body.watch-body .wp-inline-downloads,
+body.watch-body #episodeSection {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 620px;
+}
+body.watch-body .wp-recommendation-section .card {
+  transform: none !important;
+  transform-style: flat !important;
+  backface-visibility: visible !important;
+  transition: transform .18s ease, border-color .18s ease !important;
+}
+@media (hover:hover) {
+  body.watch-body .wp-recommendation-section .card:hover {
+    transform: translateY(-3px) !important;
+  }
+}
+body.watch-body .dl-file-card {
+  animation: none !important;
+  opacity: 1 !important;
+}
+@media (max-width: 680px) {
+  body.watch-body .wp-hero {
+    min-height: 82svh;
+    min-height: 82vh;
+  }
+  body.watch-body .wp-hero-bg {
+    background-position: center top;
+  }
+  body.watch-body .wp-hero-content {
+    padding: 0 18px 30px !important;
+  }
+  body.watch-body .wp-inline-downloads {
+    padding: 26px 16px 0 !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.watch-body *,
+  body.watch-body *::before,
+  body.watch-body *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
