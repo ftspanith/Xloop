@@ -27,8 +27,10 @@ test('Bollywood has combined Heroes and Heroines shelves with named artist recor
   }
 });
 
-test('artist cards use the public collection name rather than internal tier metadata',()=>{
-  assert.match(ui, /category=escapeHtml\(group\?\.label\|\|'COLLECTION'\)/);
-  assert.match(ui, /'\+category\+'<\/span>/);
-  assert.doesNotMatch(ui, /person\.tier/);
+test('artist cards use the clean portrait, title, count and action layout without tier metadata',()=>{
+  assert.match(ui, /const count=Number\\(person\\.movieCount\\)\\|\\|0/);
+  assert.match(ui, /hero-card-link/);
+  assert.match(ui, /hero-card-media/);
+  assert.doesNotMatch(ui, /person\\.tier/);
+  assert.doesNotMatch(ui, /hero-card-kicker/);
 });

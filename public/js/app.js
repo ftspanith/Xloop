@@ -162,8 +162,20 @@ function activateCardReveals(root = document) {
     }, { rootMargin: '0px 0px -36px 0px', threshold: 0.04 });
   }
 
+  const revealVariants = [
+    {name:'side-left',x:-28,y:7,scale:0.985},
+    {name:'side-right',x:28,y:7,scale:0.985},
+    {name:'slow-up',x:0,y:23,scale:0.975},
+    {name:'soft-fade',x:0,y:12,scale:0.992}
+  ];
   cards.forEach((card, index) => {
+    const motion = revealVariants[index % revealVariants.length];
     card.style.setProperty('--reveal-index', String(index % 8));
+    card.style.setProperty('--xloop-card-from-x', motion.x + 'px');
+    card.style.setProperty('--xloop-card-from-y', motion.y + 'px');
+    card.style.setProperty('--xloop-card-from-scale', String(motion.scale));
+    card.style.setProperty('--xloop-card-delay', (index % 6) * 58 + 'ms');
+    card.dataset.xloopReveal = motion.name;
     card.classList.add('reveal-pending');
     xloopCardRevealObserver.observe(card);
   });
@@ -639,6 +651,83 @@ document.addEventListener('click', function (event) {
 
 /* Cinejoy-style bottom navigation dock shared across all public pages. */
 (function(){
+function installXloopMotionSystem() {
+  const body=document.body;
+  if(!body||body.classList.contains('admin-body')||body.dataset.xloopMotionInstalled==='true')return;
+  body.dataset.xloopMotionInstalled='true';
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const counters={title:0,heading:0,subheading:0,copy:0,kicker:0};
+  const selector='h1,h2,h3,h4,.page-title,.search-title,.section-title,.section-header > h2,.collection-section-head h2,.wp-section-heading .section-title,.collection-section-kicker,.collection-eyebrow,.profile-kicker,.section-kicker,.eyebrow,[class*="subtitle"],[class*="description"],.provider-discovery-kicker';
+  let observer=null;
+  if(!reduced&&'IntersectionObserver' in window){
+    observer=new IntersectionObserver(entries=>{
+      entries.forEach(entry=>{
+        if(!entry.isIntersecting)return;
+        entry.target.classList.add('xloop-motion-visible');
+        observer.unobserve(entry.target);
+      });
+    },{root:null,rootMargin:'0px 0px -52px 0px',threshold:0.08});
+  }
+  function excluded(element){
+    return !!element.closest('.admin-body,.card,.hero-collection-card,.mobile-dock,.mobile-brandbar,.navbar,.nav-menu,footer,.modal,.sheet,.toast,.search-empty,.form-field,.filter-field,[data-motion-ignore]');
+  }
+  function kindFor(element){
+    if(element.matches('.collection-section-kicker,.collection-eyebrow,.profile-kicker,.section-kicker,.eyebrow,.provider-discovery-kicker'))return 'kicker';
+    if(element.matches('h1,.page-title,.search-title'))return 'title';
+    if(element.matches('h3,h4'))return 'subheading';
+    if(element.matches('h2,.section-title,.section-header > h2,.collection-section-head h2,.wp-section-heading .section-title'))return 'heading';
+    return 'copy';
+  }
+  function register(element){
+    if(!element||element.nodeType!==1||element.dataset.xloopMotionReady==='true'||excluded(element))return;
+    if(element.tagName==='P'&&String(element.textContent||'').trim().length<22)return;
+    const kind=kindFor(element),index=counters[kind]++,side=index%2===0?-1:1;
+    let x=0,y=14,scale=.992,blur=4,duration=740;
+    if(kind==='title'){y=25;scale=.985;blur=7;duration=880;}
+    else if(kind==='heading'){x=side*22;y=10;scale=.99;blur=5;duration=790;}
+    else if(kind==='subheading'){x=side*15;y=8;scale=.99;blur=4;duration=720;}
+    else if(kind==='kicker'){x=-13;y=2;scale=1;blur=2;duration=650;}
+    else {x=0;y=16;scale=.995;blur=3;duration=760;}
+    element.style.setProperty('--xloop-motion-x',x+'px');
+    element.style.setProperty('--xloop-motion-y',y+'px');
+    element.style.setProperty('--xloop-motion-scale',String(scale));
+    element.style.setProperty('--xloop-motion-blur',blur+'px');
+    element.style.setProperty('--xloop-motion-duration',duration+'ms');
+    element.style.setProperty('--xloop-motion-delay',Math.min(index%4,3)*58+'ms');
+    element.classList.add('xloop-motion-item','xloop-motion-'+kind);
+    element.dataset.xloopMotionReady='true';
+    if(reduced||!observer)element.classList.add('xloop-motion-visible');
+    else observer.observe(element);
+  }
+  function scan(root){
+    if(!root)return;
+    if(root.nodeType===1&&root.matches&&root.matches(selector))register(root);
+    if(root.querySelectorAll){
+      root.querySelectorAll(selector).forEach(register);
+      root.querySelectorAll('p').forEach(element=>{if(!excluded(element))register(element);});
+    }
+  }
+  scan(body);
+  const motionCss='/css/motion-system.css?v=xloop-motion-system-20261216-1';
+  const already=document.querySelector('link[data-xloop-motion-css]');
+  if(already){
+    if(already.sheet)body.classList.add('xloop-motion-ready');
+    else already.addEventListener('load',()=>body.classList.add('xloop-motion-ready'),{once:true});
+  }else{
+    const link=document.createElement('link');
+    link.rel='stylesheet';link.href=motionCss;link.dataset.xloopMotionCss='true';
+    link.addEventListener('load',()=>body.classList.add('xloop-motion-ready'),{once:true});
+    document.head.appendChild(link);
+  }
+  if(reduced)body.classList.add('xloop-motion-ready');
+  if('MutationObserver' in window){
+    const mutations=new MutationObserver(records=>{
+      records.forEach(record=>record.addedNodes.forEach(node=>{if(node.nodeType===1)scan(node);}));
+    });
+    mutations.observe(body,{childList:true,subtree:true});
+  }
+}
+
   function installMobileChrome(){
     if(!document.querySelector('.mobile-brandbar')){
       const header=document.createElement('div');
@@ -692,4 +781,5 @@ document.addEventListener('click', function (event) {
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installMobileChrome,{once:true});
   else installMobileChrome();
+  installXloopMotionSystem();
 })();
