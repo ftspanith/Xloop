@@ -205,6 +205,16 @@ function bind(){
   ['filmSearch','filmYear','filmGenre','filmQuality','filmSort'].forEach(id=>$(id).addEventListener(id==='filmSearch'?'input':'change',()=>{state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;renderFilmography();}));
   $('filmographyLoadMore')?.addEventListener('click',()=>{state.visibleMovies+=FILMOGRAPHY_PAGE_SIZE;renderFilmography();});
   $('profileBack').addEventListener('click',()=>backToCollections());
+  // Keep the mobile dock out of the way while browsing portrait cards.
+  let lastScrollY=window.scrollY;
+  window.addEventListener('scroll',()=>{
+    const dock=document.querySelector('.mobile-dock');
+    if(!dock||window.matchMedia('(min-width: 681px)').matches)return;
+    const nextY=window.scrollY;
+    if(nextY<90||nextY<lastScrollY-5)dock.classList.remove('collections-dock-hidden');
+    else if(nextY>lastScrollY+7)dock.classList.add('collections-dock-hidden');
+    lastScrollY=nextY;
+  },{passive:true});
   document.addEventListener('keydown',event=>{
     if(event.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&$('heroProfileView').hidden){event.preventDefault();$('heroSearch').focus();}
     if(event.key==='Escape'&&!$('heroProfileView').hidden)backToCollections();
