@@ -2,52 +2,57 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const FILMOGRAPHY_PAGE_SIZE=24;
-const state={heroes:[],movies:[],sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE,previewCache:new Map(),previewPending:new Set()};
+const state={heroes:[],movies:[],sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE};
 const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
+const escapeHtml=value=>String(value??'').replace(/[&<>\"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[char]));
 async function api(url){
   const response=await fetch(url,{headers:{Accept:'application/json'}});
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error(data.message||('Request failed ('+response.status+')'));
   return data;
 }
-function notice(element,message){if(element)element.innerHTML='<div class="collections-empty">'+message+'</div>';}
+function notice(element,message){if(element){element.innerHTML='<div class="collections-empty"><strong>'+escapeHtml(message)+'</strong></div>';element.setAttribute('aria-busy','false');}}
 function renderHeroes(){
   const query=($('heroSearch').value||'').trim().toLowerCase();
-  let items=state.heroes.filter(h=>String(h.name||'').toLowerCase().includes(query));
-  if(state.sort==='name')items=[...items].sort((a,b)=>a.name.localeCompare(b.name));
-  if(state.sort==='movies')items=[...items].sort((a,b)=>b.movieCount-a.movieCount||a.name.localeCompare(b.name));
+  let items=state.heroes.filter(hero=>String(hero.name||'').toLowerCase().includes(query));
+  if(state.sort==='name')items=[...items].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+  if(state.sort==='movies')items=[...items].sort((a,b)=>(Number(b.movieCount)||0)-(Number(a.movieCount)||0)||String(a.name||'').localeCompare(String(b.name||'')));
+
+  const grid=$('heroCollectionGrid');
   $('heroResultCount').textContent=String(items.length).padStart(2,'0');
   $('heroSearchClear').hidden=!query;
-  if(!items.length)return notice($('heroCollectionGrid'),'No heroes match this search.');
-  $('heroCollectionGrid').innerHTML=items.map((hero,index)=>{
-    const photo=hero.portrait
-      ?'<img src="'+hero.portrait+'" alt="'+hero.name+'" loading="'+(index<4?'eager':'lazy')+'" decoding="async" onerror="this.remove()">'
-      :'<div class="hero-card-placeholder">'+initials(hero.name)+'</div>';
+  if(!items.length){
+    grid.innerHTML='<div class="collections-empty"><span class="empty-index">00 / NO MATCH</span><strong>No stars found.</strong><p>Try another name or clear your search.</p><button type="button" class="empty-reset" id="emptySearchReset">Clear search</button></div>';
+    grid.setAttribute('aria-busy','false');
+    $('emptySearchReset')?.addEventListener('click',()=>{$('heroSearch').value='';renderHeroes();$('heroSearch').focus();});
+    return;
+  }
+
+  grid.innerHTML=items.map((hero,index)=>{
+    const name=escapeHtml(hero.name||'Unknown artist');
+    const slug=String(hero.slug||'');
+    const photo=String(hero.portrait||'');
+    const count=Number(hero.movieCount)||0;
+    const countLabel=count+' '+(count===1?'FILM':'FILMS');
+    const placeholder='<div class="hero-card-placeholder" aria-hidden="true">'+escapeHtml(initials(hero.name))+'</div>';
+    const image=photo
+      ?'<img class="hero-card-image" src="'+escapeHtml(photo)+'" alt="'+name+'" loading="'+(index<4?'eager':'lazy')+'" decoding="async" fetchpriority="'+(index<2?'high':'low')+'" onerror="this.remove()">'
+      :'';
+    const href='/collections.html?hero='+encodeURIComponent(slug);
     const ordinal=String(index+1).padStart(2,'0');
-    const count=hero.movieCount+' '+(hero.movieCount===1?'film':'films');
-    return '<a class="hero-collection-card" data-hero-slug="'+hero.slug+'" href="/collections.html?hero='+encodeURIComponent(hero.slug)+'" aria-label="Explore '+hero.name+' filmography" style="--card-index:'+Math.min(index,16)+'">'+
-      '<div class="hero-card-poster">'+photo+
+    return '<a class="hero-collection-card" data-hero-slug="'+escapeHtml(slug)+'" href="'+href+'" aria-label="Explore '+name+' filmography" style="--card-index:'+Math.min(index,12)+'">'+
+      '<div class="hero-card-media">'+placeholder+image+
         '<span class="hero-card-index">'+ordinal+'</span>'+
-        '<span class="hero-card-library">'+count.toUpperCase()+'</span>'+
-        '<span class="hero-card-open" aria-hidden="true">↗</span>'+
-        '<div class="hero-card-preview"><span class="preview-label">A CLOSER LOOK</span><p class="preview-bio">Discover '+hero.name+'.</p><div class="preview-cta"><span>VIEW FILMOGRAPHY</span><b>↗</b></div></div>'+
+        '<span class="hero-card-total">'+countLabel+'</span>'+
+        '<span class="hero-card-cta"><span>Explore films</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"></path></svg></span>'+
       '</div>'+
-      '<div class="hero-card-info"><span class="hero-card-kicker">TELUGU CINEMA</span><h3>'+hero.name+'</h3>'+
-        '<div class="hero-card-meta"><span><b>'+hero.movieCount+'</b> films in XLOOP</span><span class="hero-card-arrow">↗</span></div>'+
+      '<div class="hero-card-info">'+
+        '<span class="hero-card-kicker">TELUGU CINEMA</span>'+
+        '<h3>'+name+'</h3>'+
+        '<div class="hero-card-meta"><span>FILMOGRAPHY</span><span>'+count+' TITLES</span></div>'+
       '</div></a>';
   }).join('');
-}
-async function loadPreview(card){
-  const slug=card.dataset.heroSlug,text=card.querySelector('.preview-bio');
-  if(!slug||!text||card.dataset.previewLoaded==='1'||state.previewPending.has(slug))return;
-  if(state.previewCache.has(slug)){text.textContent=state.previewCache.get(slug);card.dataset.previewLoaded='1';return;}
-  state.previewPending.add(slug);card.classList.add('preview-loading');text.textContent='Gathering a little about this journey…';
-  try{
-    const data=await api('/api/collections/heroes/'+encodeURIComponent(slug)+'/summary');
-    const message=(data.biography||'').trim()||('Explore '+(data.movieCount||0)+' films already available in the XLOOP library.');
-    state.previewCache.set(slug,message);text.textContent=message;card.dataset.previewLoaded='1';
-  }catch(_error){text.textContent='Discover the films and milestones from '+(card.querySelector('h3')?.textContent||'this hero')+'.';}
-  finally{state.previewPending.delete(slug);card.classList.remove('preview-loading');}
+  grid.setAttribute('aria-busy','false');
 }
 function renderStats(data){
   $('collectionsStats').innerHTML='<div><strong>'+(data.totalHeroes||18)+'</strong><span>HEROES</span></div><i></i><div><strong>'+
@@ -111,12 +116,14 @@ async function loadProfile(slug){
     const data=await api('/api/collections/heroes/'+encodeURIComponent(slug));
     const hero=data.hero||{};state.movies=Array.isArray(data.movies)?data.movies:[];
     $('profileName').textContent=hero.name||'Hero';
+    $('profileBannerImage').setAttribute('aria-label',(hero.name||'Actor')+' portrait');
     $('profileBio').textContent=hero.biography||'A biography is not available from TMDB yet. Explore the movie titles already available in the XLOOP library.';
     $('profileBannerImage').style.backgroundImage=hero.portrait?'url("'+hero.portrait+'")':'none';
     const facts=[(hero.movieCount||state.movies.length)+' XLOOP movies'];
     if(hero.birthday)facts.push('Born '+hero.birthday);
     if(hero.placeOfBirth)facts.push(hero.placeOfBirth);
     $('profileFacts').innerHTML=facts.map(x=>'<span>'+x+'</span>').join('');
+    $('filmSearch').value='';$('filmYear').value='';$('filmGenre').value='';$('filmQuality').value='';$('filmSort').value='newest';
     populateFilters(state.movies);renderFilmography();
     document.title=(hero.name||'Hero')+' Filmography — XLOOP';
     window.scrollTo({top:0,behavior:'smooth'});
@@ -140,12 +147,6 @@ function bind(){
     document.querySelectorAll('.sort-pill').forEach(item=>{const active=item===button;item.classList.toggle('active',active);item.setAttribute('aria-pressed',active?'true':'false');});
     renderHeroes();
   }));
-  $('heroCollectionGrid').addEventListener('pointerover',event=>{
-    if(event.pointerType==='touch')return;
-    const card=event.target.closest('.hero-collection-card');
-    if(card&&(!event.relatedTarget||!card.contains(event.relatedTarget)))loadPreview(card);
-  });
-  $('heroCollectionGrid').addEventListener('focusin',event=>{const card=event.target.closest('.hero-collection-card');if(card)loadPreview(card);});
   ['filmSearch','filmYear','filmGenre','filmQuality','filmSort'].forEach(id=>$(id).addEventListener(id==='filmSearch'?'input':'change',()=>{state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;renderFilmography();}));
   $('filmographyLoadMore')?.addEventListener('click',()=>{state.visibleMovies+=FILMOGRAPHY_PAGE_SIZE;renderFilmography();});
   $('profileBack').addEventListener('click',backToHeroes);
