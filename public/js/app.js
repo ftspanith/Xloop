@@ -605,7 +605,7 @@ document.addEventListener('click', function (event) {
   recoverMobileNavScrollLock();
 })();
 
-/* Cinejoy-style top navigation pill shared across all public pages. */
+/* Cinejoy-style bottom navigation dock shared across all public pages. */
 (function(){
   function installMobileChrome(){
     if(!document.querySelector('.mobile-brandbar')){
@@ -616,45 +616,45 @@ document.addEventListener('click', function (event) {
       document.body.appendChild(header);
     }
 
-    // Replace the old bottom dock with the compact top-right navigation pill.
-    document.querySelectorAll('.mobile-dock,.mobile-back-top,.mobile-chat-control').forEach(node=>node.remove());
+    // Clear the misplaced top pill and restore one centered bottom navigation dock.
+    document.querySelectorAll('.mobile-top-pill,.mobile-back-top,.mobile-chat-control').forEach(node=>node.remove());
 
     const items=[
       {href:'/',label:'Home',key:'home',svg:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>'},
-      {href:'/movies.html',label:'Movies',key:'movies',svg:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/>'},
-      {href:'/shows.html',label:'Shows',key:'shows',svg:'<rect x="3" y="6" width="18" height="14" rx="2"/><path d="m8 3 4 3 4-3"/>'},
-      {href:'/anime.html',label:'Anime',key:'anime',svg:'<path d="M12 3 21 8v8l-9 5-9-5V8l9-5Z"/><path d="m8 11 2 2 6-4"/>'},
-      {href:'/collections.html',label:'Collections',key:'collections',svg:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>'},
+      {href:'/movies.html',label:'Movies',key:'movies',svg:'<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="m4 9 16-5M4 15l16-5M8 4l4 5M16 4l4 5M8 15l4 5M16 15l4 5"/>'},
       {href:'/search.html',label:'Search',key:'search',svg:'<circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.5 4.5"/>'},
+      {href:'/shows.html',label:'TV Shows',key:'shows',svg:'<rect x="3" y="6" width="18" height="14" rx="2"/><path d="m8 3 4 3 4-3"/>'},
+      {href:'/collections.html',label:'Collections',key:'collections',svg:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>'},
       {href:'/search.html',label:'Requests',key:'requests',svg:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/>'}
     ];
 
-    let nav=document.querySelector('.mobile-top-pill');
-    if(!nav){
-      nav=document.createElement('nav');
-      nav.className='mobile-top-pill';
-      nav.setAttribute('aria-label','Quick navigation');
-      document.body.appendChild(nav);
+    let dock=document.querySelector('.mobile-dock');
+    if(!dock){
+      dock=document.createElement('nav');
+      dock.className='mobile-dock';
+      dock.setAttribute('aria-label','Main navigation');
+      document.body.appendChild(dock);
     }
-    nav.innerHTML=items.map(item=>
-      '<a class="mobile-pill-link mobile-pill-'+item.key+'" href="'+item.href+'" aria-label="'+item.label+'" title="'+item.label+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+item.svg+'</svg></a>'
+    dock.innerHTML=items.map(item=>
+      '<a class="dock-link dock-'+item.key+(item.key==='search'?' dock-search':'')+'" href="'+item.href+'" aria-label="'+item.label+'" title="'+item.label+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+item.svg+'</svg></a>'
     ).join('');
 
     const rawPath=window.location.pathname;
-    const path=rawPath.length>1 && rawPath.charAt(rawPath.length-1)==='/' ? rawPath.slice(0,-1) : rawPath;
-    nav.querySelectorAll('.mobile-pill-link').forEach(link=>{
-      const itemClass=Array.from(link.classList).find(name=>name.indexOf('mobile-pill-')===0);
-      const key=itemClass.slice('mobile-pill-'.length);
+    const path=rawPath.length>1&&rawPath.charAt(rawPath.length-1)==='/'?rawPath.slice(0,-1):rawPath;
+    dock.querySelectorAll('.dock-link').forEach(link=>{
+      const key=Array.from(link.classList).find(name=>name.indexOf('dock-')===0&&name!=='dock-link'&&name!=='dock-search').slice(5);
       const active=(key==='home'&&path==='/')||
-        (key==='movies'&&path==='/movies.html')||
+        (key==='movies'&&(path==='/movies.html'||path==='/anime.html'))||
         (key==='shows'&&path==='/shows.html')||
-        (key==='anime'&&path==='/anime.html')||
         (key==='collections'&&path==='/collections.html')||
         (key==='search'&&(path==='/search.html'||path==='/watch.html'));
-      if(active) link.setAttribute('aria-current','page');
+      if(active)link.classList.add('active');
+      else link.classList.remove('active');
+      if(active)link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     });
 
+    // Requests remains in the desktop action area.
     const navRight=document.querySelector('.navbar .nav-right');
     if(navRight&&!navRight.querySelector('.nav-request-icon')){
       const request=document.createElement('a');
@@ -664,11 +664,11 @@ document.addEventListener('click', function (event) {
       request.title='Requests';
       request.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/></svg>';
       const search=navRight.querySelector('.nav-search-icon');
-      if(search) search.insertAdjacentElement('afterend',request);
+      if(search)search.insertAdjacentElement('afterend',request);
       else navRight.appendChild(request);
     }
   }
 
-  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',installMobileChrome,{once:true});
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installMobileChrome,{once:true});
   else installMobileChrome();
 })();
