@@ -205,6 +205,18 @@ function bind(){
   ['filmSearch','filmYear','filmGenre','filmQuality','filmSort'].forEach(id=>$(id).addEventListener(id==='filmSearch'?'input':'change',()=>{state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;renderFilmography();}));
   $('filmographyLoadMore')?.addEventListener('click',()=>{state.visibleMovies+=FILMOGRAPHY_PAGE_SIZE;renderFilmography();});
   $('profileBack').addEventListener('click',()=>backToCollections());
+  // The dock stays out of the way while browsing; it returns when scrolling up.
+  const initialDock=document.querySelector('.mobile-dock');
+  if(initialDock&&window.matchMedia('(max-width: 680px)').matches)initialDock.classList.add('collections-dock-hidden');
+  let lastScrollY=window.scrollY;
+  window.addEventListener('scroll',()=>{
+    const dock=document.querySelector('.mobile-dock');
+    if(!dock||window.matchMedia('(min-width: 681px)').matches)return;
+    const nextY=window.scrollY;
+    if(nextY<90||nextY<lastScrollY-6)dock.classList.remove('collections-dock-hidden');
+    else if(nextY>lastScrollY+6)dock.classList.add('collections-dock-hidden');
+    lastScrollY=nextY;
+  },{passive:true});
   // Keep the mobile dock out of the way while browsing portrait cards.
   let lastScrollY=window.scrollY;
   window.addEventListener('scroll',()=>{
