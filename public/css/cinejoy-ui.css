@@ -28,8 +28,8 @@ body:not(.admin-body) .mobile-top-pill .mobile-pill-link{position:relative;flex:
 body:not(.admin-body) .mobile-top-pill .mobile-pill-link svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 body:not(.admin-body) .mobile-top-pill .mobile-pill-link[aria-current="page"]{color:#fff;background:rgba(229,9,20,.38);box-shadow:inset 0 0 0 1px rgba(255,105,115,.27),0 2px 9px rgba(229,9,20,.16)}
 body:not(.admin-body) .mobile-top-pill .mobile-pill-link:active{transform:scale(.88)}
-body:not(.admin-body) .mobile-dock,body:not(.admin-body) .mobile-back-top,body:not(.admin-body) .mobile-chat-control{display:none!important}
-body:not(.admin-body){padding-bottom:calc(22px + env(safe-area-inset-bottom))!important}
+body:not(.admin-body) .mobile-back-top,body:not(.admin-body) .mobile-chat-control{display:none!important}
+body:not(.admin-body){padding-bottom:calc(108px + env(safe-area-inset-bottom))!important}
 body.catalogue-page .page-header{padding-top:calc(env(safe-area-inset-top) + 78px)!important}
 body.search-page .search-hero{padding-top:calc(env(safe-area-inset-top) + 82px)!important}
 }
