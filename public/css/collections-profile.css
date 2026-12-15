@@ -1,0 +1,367 @@
+/* XLOOP Collections — Cinejoy-inspired hero profile and filmography finish.
+   Shared by every ?hero=<slug> profile; data and API behavior stay in collections.js. */
+body.collections-body {
+  background-attachment: scroll !important;
+}
+body.collections-body::before,
+body.collections-body::after {
+  display: none !important;
+  content: none !important;
+  animation: none !important;
+}
+body.collections-body #heroIndexView[hidden],
+body.collections-body #heroProfileView[hidden] {
+  display: none !important;
+}
+body.collections-body .hero-profile-view {
+  width: min(100%, 1540px) !important;
+  padding: 22px clamp(16px, 3.2vw, 48px) 76px !important;
+}
+body.collections-body .profile-back {
+  min-height: 40px;
+  padding: 0 16px !important;
+  border-color: rgba(255,255,255,.16) !important;
+  background: rgba(255,255,255,.055) !important;
+  font-size: .74rem !important;
+}
+body.collections-body .profile-banner {
+  min-height: clamp(390px, 39vw, 520px) !important;
+  align-items: flex-end;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.13) !important;
+  border-radius: 22px !important;
+  background:
+    radial-gradient(ellipse at 84% 24%,rgba(229,9,20,.2),transparent 42%),
+    linear-gradient(120deg,#171015,#09090d 68%,#151015) !important;
+  box-shadow: 0 24px 58px rgba(0,0,0,.42), inset 0 1px rgba(255,255,255,.12) !important;
+}
+body.collections-body .profile-banner-image {
+  inset: 0 0 0 auto !important;
+  width: min(55%, 760px);
+  height: 100% !important;
+  background-color: transparent;
+  background-repeat: no-repeat !important;
+  background-position: right bottom !important;
+  background-size: auto 108% !important;
+  opacity: .96 !important;
+  filter: saturate(.96) !important;
+  transform: none !important;
+  mask-image: linear-gradient(90deg,transparent 0%,rgba(0,0,0,.42) 18%,#000 48%);
+  -webkit-mask-image: linear-gradient(90deg,transparent 0%,rgba(0,0,0,.42) 18%,#000 48%);
+}
+body.collections-body .profile-banner-shade {
+  inset: 0 !important;
+  background:
+    linear-gradient(90deg,#09080b 0%,rgba(9,8,11,.94) 25%,rgba(9,8,11,.64) 53%,rgba(9,8,11,.08) 100%),
+    linear-gradient(0deg,rgba(9,8,11,.9) 0%,transparent 65%) !important;
+}
+body.collections-body .profile-banner-copy {
+  position: relative;
+  z-index: 2;
+  width: min(68%, 900px);
+  max-width: 900px !important;
+  padding: clamp(28px, 4.5vw, 62px) !important;
+}
+body.collections-body .profile-kicker {
+  padding: 8px 11px;
+  border: 1px solid rgba(240,139,148,.22);
+  border-radius: 999px;
+  background: rgba(229,9,20,.1);
+}
+body.collections-body .profile-banner-copy h1 {
+  max-width: 780px;
+  margin: 17px 0 12px !important;
+  font-size: clamp(2.8rem, 6vw, 5.35rem) !important;
+  line-height: .94 !important;
+  letter-spacing: -.065em !important;
+  text-wrap: balance;
+}
+body.collections-body .profile-banner-copy p {
+  max-width: 680px;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  font-size: clamp(.84rem, 1.05vw, .96rem) !important;
+  line-height: 1.7 !important;
+  color: rgba(247,239,244,.78) !important;
+}
+body.collections-body .profile-facts {
+  gap: 8px;
+  margin-top: 20px !important;
+}
+body.collections-body .profile-facts span {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px !important;
+  border-color: rgba(255,255,255,.19) !important;
+  border-radius: 999px !important;
+  background: rgba(12,10,14,.66) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.07) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  font-size: .68rem !important;
+}
+body.collections-body .profile-explore-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 45px;
+  margin-top: 22px;
+  padding: 0 19px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 9px;
+  background: linear-gradient(135deg,#f20b20,#bb0918);
+  color: #fff;
+  box-shadow: 0 9px 24px rgba(229,9,20,.24),inset 0 1px rgba(255,255,255,.18);
+  font: 750 .78rem/1 Inter,sans-serif;
+  text-decoration: none;
+  transition: transform .2s ease,filter .2s ease,box-shadow .2s ease;
+}
+body.collections-body .profile-explore-btn:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+  box-shadow: 0 13px 28px rgba(229,9,20,.3);
+}
+body.collections-body .profile-filmography {
+  margin-top: 38px !important;
+}
+body.collections-body .profile-filmography .collection-section-head {
+  align-items: flex-end;
+  margin-bottom: 18px !important;
+}
+body.collections-body .profile-filmography .collection-section-head h2 {
+  font-size: clamp(1.55rem, 2.8vw, 2.1rem) !important;
+}
+body.collections-body .filmography-toolbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(220px,1.7fr) repeat(4,minmax(112px,1fr));
+  gap: 10px;
+  padding: 11px !important;
+  border: 1px solid rgba(255,255,255,.1) !important;
+  border-radius: 15px !important;
+  background: linear-gradient(115deg,rgba(255,255,255,.055),rgba(255,255,255,.018) 58%,rgba(100,18,31,.1)),rgba(18,13,17,.94) !important;
+  box-shadow: 0 12px 30px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.06) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+body.collections-body .filmography-toolbar .film-search,
+body.collections-body .filmography-toolbar .collections-select {
+  min-height: 44px;
+  border-color: rgba(255,255,255,.14) !important;
+  border-radius: 10px !important;
+  background: rgba(7,7,10,.74) !important;
+}
+body.collections-body .filmography-toolbar .film-search:focus-within,
+body.collections-body .filmography-toolbar .collections-select:focus {
+  border-color: rgba(229,9,20,.58) !important;
+  box-shadow: 0 0 0 3px rgba(229,9,20,.1) !important;
+}
+body.collections-body .filmography-toolbar .filter-field > span {
+  letter-spacing: .13em;
+}
+body.collections-body .filmography-grid {
+  grid-template-columns: repeat(6,minmax(0,1fr)) !important;
+  gap: 24px 17px !important;
+}
+body.collections-body .filmography-grid > .card {
+  display: flex !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  overflow: visible !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transform-style: flat !important;
+  transition: transform .2s ease !important;
+}
+body.collections-body .filmography-grid > .card::before,
+body.collections-body .filmography-grid > .card::after {
+  display: none !important;
+  content: none !important;
+}
+body.collections-body .filmography-grid > .card .card-poster {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 2/3;
+  border: 1px solid rgba(255,255,255,.1) !important;
+  border-radius: 15px !important;
+  background: #171116;
+  box-shadow: 0 12px 27px rgba(0,0,0,.34),0 4px 10px rgba(0,0,0,.18) !important;
+  transform: none !important;
+  transition: border-color .2s ease,box-shadow .2s ease !important;
+}
+body.collections-body .filmography-grid > .card .card-poster > .card-img,
+body.collections-body .filmography-grid > .card .card-poster > .card-no-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 2/3;
+  border-radius: inherit !important;
+  object-fit: cover;
+}
+body.collections-body .filmography-grid > .card .card-img {
+  transform: none !important;
+  filter: none !important;
+  transition: none !important;
+}
+body.collections-body .filmography-grid > .card .card-info {
+  min-width: 0;
+  padding: 10px 1px 0 !important;
+  background: transparent !important;
+}
+body.collections-body .filmography-grid > .card .card-title {
+  min-height: 2.45em;
+  font-size: .77rem !important;
+  line-height: 1.3 !important;
+}
+body.collections-body .filmography-grid > .card .card-sub {
+  margin-top: 5px;
+  font-size: .66rem !important;
+}
+body.collections-body .filmography-grid > .card .film-credit-role {
+  padding-top: 5px;
+  color: rgba(235,224,231,.48);
+  font-size: .62rem;
+}
+@media (hover:hover) {
+  body.collections-body .filmography-grid > .card:hover {
+    transform: translateY(-3px) !important;
+  }
+  body.collections-body .filmography-grid > .card:hover .card-poster {
+    border-color: rgba(255,255,255,.23) !important;
+    box-shadow: 0 17px 32px rgba(0,0,0,.42) !important;
+  }
+}
+body.collections-body .filmography-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 28px 0 0;
+}
+body.collections-body .filmography-load-more {
+  min-height: 43px;
+  padding: 0 20px;
+  border: 1px solid rgba(229,9,20,.42);
+  border-radius: 9px;
+  background: rgba(229,9,20,.12);
+  color: #fff;
+  font: 750 .75rem/1 Inter,sans-serif;
+  cursor: pointer;
+  transition: background .2s ease,border-color .2s ease,transform .2s ease;
+}
+body.collections-body .filmography-load-more:hover {
+  transform: translateY(-1px);
+  border-color: rgba(229,9,20,.75);
+  background: rgba(229,9,20,.2);
+}
+@media (max-width: 1180px) {
+  body.collections-body .filmography-grid {
+    grid-template-columns: repeat(5,minmax(0,1fr)) !important;
+  }
+}
+@media (max-width: 900px) {
+  body.collections-body .profile-banner-copy { width: 74%; }
+  body.collections-body .filmography-grid {
+    grid-template-columns: repeat(4,minmax(0,1fr)) !important;
+    gap: 20px 13px !important;
+  }
+  body.collections-body .filmography-toolbar {
+    grid-template-columns: repeat(4,minmax(0,1fr));
+  }
+  body.collections-body .filmography-toolbar .film-search {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 680px) {
+  body.collections-body .hero-profile-view {
+    padding: calc(env(safe-area-inset-top) + 76px) 15px 58px !important;
+  }
+  body.collections-body .profile-back {
+    margin-bottom: 13px !important;
+  }
+  body.collections-body .profile-banner {
+    min-height: 440px !important;
+    border-radius: 17px !important;
+  }
+  body.collections-body .profile-banner-image {
+    inset: 0 0 auto !important;
+    width: 100%;
+    height: 74% !important;
+    background-position: center top !important;
+    background-size: auto 100% !important;
+    opacity: .72 !important;
+    mask-image: linear-gradient(180deg,#000 0%,rgba(0,0,0,.7) 60%,transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg,#000 0%,rgba(0,0,0,.7) 60%,transparent 100%);
+  }
+  body.collections-body .profile-banner-shade {
+    background: linear-gradient(180deg,rgba(8,7,10,.05) 0%,rgba(8,7,10,.18) 28%,rgba(8,7,10,.82) 63%,#08090c 100%) !important;
+  }
+  body.collections-body .profile-banner-copy {
+    width: 100%;
+    max-width: none !important;
+    padding: 0 20px 25px !important;
+  }
+  body.collections-body .profile-banner-copy h1 {
+    margin: 11px 0 9px !important;
+    font-size: clamp(2.35rem,10vw,3.6rem) !important;
+  }
+  body.collections-body .profile-banner-copy p {
+    -webkit-line-clamp: 3;
+    font-size: .8rem !important;
+    line-height: 1.55 !important;
+  }
+  body.collections-body .profile-facts {
+    gap: 6px;
+    margin-top: 13px !important;
+  }
+  body.collections-body .profile-facts span {
+    min-height: 31px;
+    padding: 7px 9px !important;
+    font-size: .61rem !important;
+  }
+  body.collections-body .profile-explore-btn {
+    min-height: 42px;
+    margin-top: 15px;
+  }
+  body.collections-body .profile-filmography {
+    margin-top: 27px !important;
+  }
+  body.collections-body .filmography-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr)) !important;
+    gap: 18px 12px !important;
+  }
+  body.collections-body .filmography-grid > .card .card-poster {
+    border-radius: 12px !important;
+  }
+  body.collections-body .filmography-toolbar {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 9px;
+    padding: 9px !important;
+  }
+  body.collections-body .filmography-toolbar .film-search {
+    grid-column: 1/-1;
+  }
+  body.collections-body .filmography-toolbar .filter-field > span {
+    font-size: .49rem;
+  }
+}
+@media (max-width: 370px) {
+  body.collections-body .filmography-grid {
+    gap: 16px 9px !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.collections-body *,
+  body.collections-body *::before,
+  body.collections-body *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
