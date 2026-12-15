@@ -37,6 +37,6 @@ test('franchise loading skeletons fit their grid tracks and cannot overlap adjac
   assert.match(html,/collections-depth\.css\?v=collections-depth-20261216-3/);
   assert.match(css,/hero-collection-grid\.franchise-grid > \.card-skeleton\{[\s\S]*?width:100%!important/);
   assert.match(css,/hero-collection-grid\.franchise-grid > \.card-skeleton\{[\s\S]*?flex:0 1 auto!important/);
-  assert.match(css,/\.card-skeleton \.skeleton-poster\{[\s\S]*?aspect-ratio:2\/3 !important/);
+  assert.match(css,/\.card-skeleton \.skeleton-poster\{[\s\S]*?aspect-ratio:2\/3!important/);
   assert.match(css,/\.hero-collection-grid\.franchise-grid\{[\s\S]*?column-gap:12px!important/);
 });
