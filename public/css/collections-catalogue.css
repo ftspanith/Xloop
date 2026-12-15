@@ -1,0 +1,482 @@
+/* XLOOP Collections — CineJoy-inspired search, filters and poster cards.
+   Background surfaces are deliberately not changed in this file. */
+
+/* Search: quieter field, tighter height and cleaner focus. */
+body.collections-body .collection-search-form{
+  width:min(100%,700px);
+  min-height:48px;
+  margin:0;
+  padding:0 13px;
+  border:1px solid #343237!important;
+  border-radius:8px!important;
+  background:#171619!important;
+  box-shadow:inset 0 1px rgba(255,255,255,.025)!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+  transition:border-color .2s ease,background .2s ease,box-shadow .2s ease!important;
+}
+body.collections-body .collection-search-form:focus-within{
+  border-color:#625b62!important;
+  background:#1a191c!important;
+  box-shadow:0 0 0 3px rgba(255,255,255,.035)!important;
+}
+body.collections-body .collection-search-icon{
+  width:30px;
+  flex:0 0 30px;
+  color:#aaa6ab!important;
+}
+body.collections-body .collection-search-icon svg{width:18px;height:18px}
+body.collections-body .collection-search-form input{
+  height:46px;
+  padding:0 8px;
+  color:#f1eef0!important;
+  font-size:.88rem!important;
+  font-weight:500!important;
+  letter-spacing:-.01em;
+}
+body.collections-body .collection-search-form input::placeholder{color:#817d83!important}
+body.collections-body .collection-search-shortcut{
+  gap:5px;
+  color:#77727a!important;
+  font-size:.43rem;
+}
+body.collections-body .collection-search-shortcut kbd{
+  width:21px;height:21px;
+  border-color:#403c42!important;
+  border-radius:4px!important;
+  color:#a6a1a7!important;
+  background:transparent!important;
+}
+body.collections-body .collection-search-clear{
+  width:27px;height:27px;
+  border:1px solid #39363c!important;
+  border-radius:6px!important;
+  background:#211f23!important;
+  color:#d8d3d8!important;
+  transition:background .18s ease,border-color .18s ease;
+}
+body.collections-body .collection-search-clear:hover{
+  border-color:#5b555d!important;
+  background:#2a272c!important;
+}
+
+/* Sorting: compact segmented control; active state is neutral, not a red block. */
+body.collections-body .collection-hero-bottom{
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  margin-top:14px;
+}
+body.collections-body .collection-sort-group{
+  align-items:center;
+  gap:10px;
+}
+body.collections-body .collection-sort-label{
+  color:#858087!important;
+  font-size:.47rem!important;
+  letter-spacing:.12em!important;
+}
+body.collections-body .sort-pills{
+  display:inline-flex;
+  align-items:center;
+  gap:2px;
+  padding:3px!important;
+  border:1px solid #302e33!important;
+  border-radius:8px!important;
+  background:#141316!important;
+}
+body.collections-body .sort-pill{
+  position:relative;
+  min-height:30px;
+  padding:0 11px;
+  border:1px solid transparent!important;
+  border-radius:5px!important;
+  background:transparent!important;
+  color:#969199!important;
+  font-size:.62rem!important;
+  font-weight:600!important;
+  transition:background .18s ease,color .18s ease,border-color .18s ease!important;
+}
+body.collections-body .sort-pill::after{display:none!important}
+body.collections-body .sort-pill:hover{
+  color:#f2eff1!important;
+  background:#211f23!important;
+}
+body.collections-body .sort-pill.active{
+  border-color:#403b43!important;
+  background:#28252a!important;
+  color:#fff!important;
+  box-shadow:0 1px 2px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.045)!important;
+}
+body.collections-body .collections-stats{gap:10px}
+body.collections-body .collections-stats strong{font-size:1rem!important}
+body.collections-body .collections-stats span{font-size:.43rem!important}
+
+/* Collection filters: three restrained region tabs and a smaller sub-filter rail. */
+body.collections-body .collection-navigation{
+  padding-top:13px!important;
+}
+body.collections-body .collection-region-tabs{
+  align-items:stretch;
+  gap:7px!important;
+  padding:0 0 10px!important;
+  border-bottom:1px solid rgba(255,255,255,.1)!important;
+}
+body.collections-body .collection-region-tab{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:7px;
+  min-height:37px!important;
+  padding:0 11px!important;
+  border:1px solid #302d32!important;
+  border-radius:7px!important;
+  background:#151417!important;
+  color:#a09ba2!important;
+  font-size:.61rem!important;
+  font-weight:650!important;
+  white-space:nowrap;
+  box-shadow:none!important;
+  transition:background .18s ease,border-color .18s ease,color .18s ease!important;
+}
+body.collections-body .collection-region-tab::after{
+  right:10px!important;
+  bottom:-1px!important;
+  left:10px!important;
+  width:auto!important;
+  height:2px!important;
+  border-radius:2px 2px 0 0;
+  background:#d94b5e!important;
+  transform:scaleX(0)!important;
+}
+body.collections-body .collection-region-tab.active{
+  border-color:#51444a!important;
+  background:#211c20!important;
+  color:#f4f0f2!important;
+}
+body.collections-body .collection-region-tab.active::after{transform:scaleX(1)!important}
+body.collections-body .collection-region-tab small{
+  color:#77717a!important;
+  font-size:.39rem!important;
+  letter-spacing:.08em!important;
+}
+body.collections-body .collection-region-tab.active small{color:#b8aeb5!important}
+body.collections-body .collection-region-tab:hover:not(.active){
+  border-color:#454047!important;
+  background:#1a181b!important;
+  color:#f1edf0!important;
+}
+body.collections-body .collection-group-tabs{
+  align-items:center;
+  gap:6px!important;
+  padding:9px 0 0!important;
+}
+body.collections-body .collection-group-tab{
+  position:relative;
+  min-height:29px!important;
+  padding:0 10px!important;
+  border:1px solid transparent!important;
+  border-radius:6px!important;
+  background:transparent!important;
+  color:#89848b!important;
+  font-size:.59rem!important;
+  font-weight:600!important;
+  transition:background .18s ease,border-color .18s ease,color .18s ease!important;
+}
+body.collections-body .collection-group-tab::after{display:none!important}
+body.collections-body .collection-group-tab.active{
+  border-color:#403a41!important;
+  background:#211e22!important;
+  color:#f4f0f2!important;
+}
+body.collections-body .collection-group-tab:hover:not(.active){
+  border-color:#322f34!important;
+  background:#19171a!important;
+  color:#e3dfe2!important;
+}
+body.collections-body .group-tab-index{
+  display:inline!important;
+  color:#746d76!important;
+  font-size:.41rem!important;
+}
+body.collections-body .collection-group-tab.active .group-tab-index{color:#da6977!important}
+
+/* Actor cards: portrait surface first, information beneath, like CineJoy media cards. */
+body.collections-body .hero-collection-grid{
+  grid-template-columns:repeat(4,minmax(0,1fr))!important;
+  gap:22px 16px!important;
+}
+body.collections-body .hero-collection-card{
+  display:flex!important;
+  flex-direction:column!important;
+  min-width:0;
+  overflow:visible!important;
+  aspect-ratio:auto!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  animation:cxCollectionCardEnter .4s cubic-bezier(.2,.75,.2,1) both!important;
+  animation-delay:calc(min(var(--card-index,0),12) * 24ms)!important;
+  transition:transform .22s ease!important;
+}
+body.collections-body .hero-card-media{
+  position:relative!important;
+  width:100%!important;
+  aspect-ratio:4/4.65!important;
+  overflow:hidden!important;
+  isolation:isolate;
+  border:1px solid rgba(255,255,255,.095)!important;
+  border-radius:9px!important;
+  background:#171619!important;
+  box-shadow:0 7px 19px rgba(0,0,0,.2)!important;
+}
+body.collections-body .hero-card-media::after{display:none!important;content:none!important}
+body.collections-body .hero-card-image{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:cover!important;
+  object-position:center 22%!important;
+  filter:saturate(.93) contrast(1.02)!important;
+  transform:scale(1.001);
+  transition:transform .48s cubic-bezier(.2,.75,.2,1),filter .3s ease!important;
+}
+body.collections-body .hero-card-placeholder{
+  position:absolute!important;
+  inset:0!important;
+  display:grid;
+  place-items:center;
+  color:rgba(255,255,255,.48)!important;
+  background:#1b191c!important;
+  font:750 2.8rem/1 var(--col-display,sans-serif)!important;
+  letter-spacing:-.06em;
+}
+body.collections-body .hero-card-index,
+body.collections-body .hero-card-total,
+body.collections-body .hero-card-cta{
+  display:none!important;
+}
+body.collections-body .hero-card-info{
+  position:static!important;
+  min-width:0;
+  padding:8px 1px 0!important;
+  background:transparent!important;
+}
+body.collections-body .hero-card-kicker{display:none!important}
+body.collections-body .hero-card-info h3{
+  display:-webkit-box!important;
+  overflow:hidden;
+  min-height:1.2em;
+  margin:0!important;
+  color:#f4f1f0!important;
+  font:700 clamp(.83rem,1vw,1rem)/1.18 var(--col-display,sans-serif)!important;
+  letter-spacing:-.035em!important;
+  text-overflow:ellipsis;
+  white-space:normal!important;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+}
+body.collections-body .hero-card-meta{
+  display:flex!important;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  margin-top:5px!important;
+  padding:0!important;
+  border:0!important;
+  color:#938e95!important;
+  font:550 .57rem/1.25 var(--col-font,sans-serif)!important;
+  letter-spacing:0!important;
+  text-transform:none!important;
+}
+body.collections-body .hero-card-link{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  flex:0 0 auto;
+  color:#b9b3ba!important;
+  font-size:.53rem!important;
+  font-weight:650!important;
+  transition:color .18s ease,transform .18s ease;
+}
+body.collections-body .hero-card-link svg{
+  width:12px;height:12px;
+  fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+body.collections-body .hero-collection-card:hover{
+  transform:translateY(-2px)!important;
+  border:0!important;
+  box-shadow:none!important;
+}
+body.collections-body .hero-collection-card:hover .hero-card-media{
+  border-color:rgba(255,255,255,.23)!important;
+  box-shadow:0 12px 25px rgba(0,0,0,.32)!important;
+}
+body.collections-body .hero-collection-card:hover .hero-card-image{
+  transform:scale(1.035)!important;
+  filter:saturate(1.02) contrast(1.035)!important;
+}
+body.collections-body .hero-collection-card:hover .hero-card-link{color:#fff!important}
+body.collections-body .hero-collection-card:active{transform:scale(.99)!important}
+
+/* Film collection cards use the same poster/details rhythm as XLOOP's CineJoy pages. */
+body.collections-body .hero-collection-grid.franchise-grid{
+  grid-template-columns:repeat(5,minmax(0,1fr))!important;
+  gap:19px 14px!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card{
+  display:flex!important;
+  flex-direction:column!important;
+  min-width:0;
+  overflow:visible!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  transform:translateY(0);
+  transition:transform .22s ease!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card::before,
+body.collections-body .hero-collection-grid.franchise-grid>.card::after{display:none!important;content:none!important}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-poster{
+  position:relative;
+  width:100%;
+  aspect-ratio:2/3;
+  overflow:hidden;
+  border:1px solid rgba(255,255,255,.095)!important;
+  border-radius:8px!important;
+  background:#171619!important;
+  box-shadow:0 7px 18px rgba(0,0,0,.19)!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-img,
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-no-poster{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  border-radius:inherit;
+  transition:transform .45s cubic-bezier(.2,.75,.2,1)!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-info{
+  min-width:0;
+  padding:8px 1px 0!important;
+  border:0!important;
+  background:transparent!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-title{
+  display:-webkit-box;
+  min-height:2.35em;
+  overflow:hidden;
+  color:#f4f1f0!important;
+  font:650 .73rem/1.25 var(--col-font,sans-serif)!important;
+  letter-spacing:-.015em!important;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-sub{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  margin-top:4px;
+  color:#938e95!important;
+  font:550 .61rem/1.25 var(--col-font,sans-serif)!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card .card-rating b{color:#e8c57c!important}
+body.collections-body .hero-collection-grid.franchise-grid>.card:hover{
+  transform:translateY(-2px)!important;
+  border:0!important;
+  box-shadow:none!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card:hover .card-poster{
+  border-color:rgba(255,255,255,.23)!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid>.card:hover .card-img{transform:scale(1.04)!important}
+
+/* Tablet and phone sizing. */
+@media(max-width:1100px){
+  body.collections-body .hero-collection-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  body.collections-body .hero-collection-grid.franchise-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+}
+@media(max-width:680px){
+  body.collections-body .collection-search-form{
+    width:100%;
+    min-height:47px;
+    border-radius:8px!important;
+  }
+  body.collections-body .collection-search-form input{height:45px;font-size:16px!important}
+  body.collections-body .collection-search-shortcut{display:none!important}
+  body.collections-body .collection-hero-bottom{
+    align-items:flex-start;
+    flex-direction:column;
+    gap:9px;
+    margin-top:11px;
+  }
+  body.collections-body .collection-sort-group{width:100%;justify-content:space-between}
+  body.collections-body .collection-sort-label{font-size:.43rem!important}
+  body.collections-body .sort-pills{gap:2px}
+  body.collections-body .sort-pill{min-height:29px;padding:0 9px;font-size:.57rem!important}
+  body.collections-body .collections-stats{gap:9px}
+  body.collections-body .collection-navigation{padding:11px 15px 0!important}
+  body.collections-body .collection-region-tabs{gap:6px!important;padding-bottom:8px!important}
+  body.collections-body .collection-region-tab{
+    min-height:35px!important;
+    padding:0 9px!important;
+    border-radius:6px!important;
+    font-size:.55rem!important;
+  }
+  body.collections-body .collection-region-tab small{font-size:.35rem!important}
+  body.collections-body .collection-group-tabs{gap:5px!important;padding-top:7px!important}
+  body.collections-body .collection-group-tab{
+    min-height:27px!important;
+    padding:0 8px!important;
+    font-size:.54rem!important;
+  }
+  body.collections-body .group-tab-index{font-size:.38rem!important}
+  body.collections-body .hero-index-view{padding-top:22px}
+  body.collections-body .hero-collection-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:17px 11px!important;
+  }
+  body.collections-body .hero-card-media{
+    aspect-ratio:4/4.65!important;
+    border-radius:8px!important;
+  }
+  body.collections-body .hero-card-info{padding-top:7px!important}
+  body.collections-body .hero-card-info h3{font-size:.85rem!important}
+  body.collections-body .hero-card-meta{
+    margin-top:4px!important;
+    font-size:.53rem!important;
+  }
+  body.collections-body .hero-card-link{font-size:.49rem!important}
+  body.collections-body .hero-collection-grid.franchise-grid{
+    grid-template-columns:repeat(3,minmax(0,1fr))!important;
+    gap:16px 9px!important;
+  }
+  body.collections-body .hero-collection-grid.franchise-grid>.card .card-info{padding-top:7px!important}
+  body.collections-body .hero-collection-grid.franchise-grid>.card .card-title{font-size:.65rem!important}
+  body.collections-body .hero-collection-grid.franchise-grid>.card .card-sub{font-size:.54rem!important}
+}
+@media(max-width:380px){
+  body.collections-body .collection-region-tabs{gap:5px!important}
+  body.collections-body .collection-region-tab{padding:0 7px!important;font-size:.51rem!important}
+  body.collections-body .collection-region-tab small{font-size:.32rem!important}
+  body.collections-body .hero-card-info h3{font-size:.8rem!important}
+  body.collections-body .hero-card-meta{font-size:.49rem!important}
+  body.collections-body .hero-card-link{font-size:.45rem!important}
+}
+@keyframes cxCollectionCardEnter{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@media(prefers-reduced-motion:reduce){
+  body.collections-body .hero-collection-card,
+  body.collections-body .hero-card-image,
+  body.collections-body .hero-collection-grid.franchise-grid>.card,
+  body.collections-body .hero-collection-grid.franchise-grid>.card .card-img{
+    animation:none!important;transition:none!important;
+  }
+}
