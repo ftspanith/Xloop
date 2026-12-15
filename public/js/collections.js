@@ -43,9 +43,10 @@ function updateCollectionHeading(group){
     ?'Only titles already present in the XLOOP movie library are displayed.'
     :'Artist profiles are matched with TMDB; filmography cards appear only when the movie exists in XLOOP.';
 }
-function renderStats(total,matched){
+function renderStats(total,matched,matchedLabel){
   const label=state.kind==='films'?'FILMS':'PROFILES';
-  $('collectionsStats').innerHTML='<div><strong>'+Number(total||0)+'</strong><span>'+label+'</span></div><i></i><div><strong>'+Number(matched||0)+'</strong><span>IN XLOOP</span></div>';
+  const matchedValue=matched==null?'—':String(matched);
+  $('collectionsStats').innerHTML='<div><strong>'+Number(total||0)+'</strong><span>'+label+'</span></div><i></i><div><strong>'+escapeHtml(matchedValue)+'</strong><span>'+escapeHtml(matchedLabel||'IN XLOOP')+'</span></div>';
 }
 function renderPeople(){
   const query=($('heroSearch').value||'').trim().toLowerCase();
@@ -108,8 +109,8 @@ async function loadGroup(groupId,{updateUrl=true}={}){
   $('heroCollectionGrid').setAttribute('aria-busy','true');if(updateUrl)syncCollectionUrl();
   try{
     const data=await api('/api/collections/groups/'+encodeURIComponent(groupId));state.groupInfo=data.group||group;
-    if(state.kind==='films'){state.movies=Array.isArray(data.movies)?data.movies:[];renderStats(data.total??state.movies.length,state.movies.length);renderMovieCollection();}
-    else{state.heroes=Array.isArray(data.people)?data.people:Array.isArray(data.heroes)?data.heroes:[];renderStats(data.total??state.heroes.length,state.heroes.reduce((sum,item)=>sum+(Number(item.movieCount)||0),0));renderPeople();}
+    if(state.kind==='films'){state.movies=Array.isArray(data.movies)?data.movies:[];renderStats(data.total??state.movies.length,state.movies.length,'IN XLOOP');renderMovieCollection();}
+    else{state.heroes=Array.isArray(data.people)?data.people:Array.isArray(data.heroes)?data.heroes:[];const legacyMatches=state.groupId==='tfi-heroes'?state.heroes.reduce((sum,item)=>sum+(Number(item.movieCount)||0),0):null;renderStats(data.total??state.heroes.length,legacyMatches,legacyMatches===null?'FILMOGRAPHY':'MATCHED FILMS');renderPeople();}
   }catch(error){notice($('heroCollectionGrid'),error.message+'. Please refresh and try again.');}
 }
 async function loadCatalog(){
