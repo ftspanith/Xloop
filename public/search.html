@@ -281,7 +281,7 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=cinejoy-nav-cards-1"></script>
+  <script src="/js/app.js?v=xloop-phase1-ux-20261215-1"></script>
   <script>
 
 
@@ -356,6 +356,12 @@
     });
 
     mainInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        if (typeof mainForm.requestSubmit === 'function') mainForm.requestSubmit();
+        else mainForm.dispatchEvent(new Event('submit', { bubbles:true, cancelable:true }));
+        return;
+      }
       if (event.key === 'ArrowDown') {
         const first = suggestBox.querySelector('.suggestion-item');
         if (first) { event.preventDefault(); first.focus(); }
@@ -453,13 +459,13 @@
           const badge = item.type === 'movie' ? 'MOVIE' : item.type === 'anime' ? 'ANIME' : 'SERIES';
           const id = escapeSearchHtml(item._id || '');
           const type = ['movie', 'series', 'anime'].includes(item.type) ? item.type : 'movie';
-          const poster = escapeSearchHtml(item.poster || '');
+          const poster = escapeSearchHtml(getSafePosterUrl(item.poster) || getSafePosterUrl(item.posterFallback) || '');
           const title = escapeSearchHtml(item.title || 'Untitled');
           const year = escapeSearchHtml(item.year || '');
           const rating = escapeSearchHtml(item.rating || '');
           return `
             <div class="suggestion-item" role="option" tabindex="0" data-watch-id="${id}" data-watch-type="${type}">
-              <img src="${poster}" onerror="this.style.display='none'" alt="${title}" loading="lazy">
+              <img src="${poster || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}" onerror="this.style.display='none'" alt="${title}" loading="lazy">
               <div class="suggestion-item-info">
                 <div class="suggestion-item-title">${title}</div>
                 <div class="suggestion-item-meta">${year} ${rating}</div>
@@ -499,7 +505,7 @@
       const id = encodeURIComponent(String(item._id || ''));
       const type = ['movie', 'series', 'anime'].includes(item.type) ? item.type : 'movie';
       const title = escapeSearchHtml(item.title || 'Untitled');
-      const poster = escapeSearchHtml(item.poster || '');
+      const poster = escapeSearchHtml(getSafePosterUrl(item.poster) || getSafePosterUrl(item.posterFallback) || '');
       const year = escapeSearchHtml(item.year || '');
       const label = type === 'movie' ? 'Movie' : type === 'anime' ? 'Anime' : 'Series';
       const badge = type === 'anime' ? 'ANIME' : type === 'series' ? 'SERIES' : (item.quality === '4K' ? '4K' : 'HD');
@@ -509,9 +515,9 @@
         ? `<span class="card-rating">★ ${ratingValue.toFixed(1)}</span>`
         : '';
       const yearMeta = year ? `<span>${year}</span>` : `<span>${label}</span>`;
-      const image = poster
-        ? `<img src="${poster}" alt="${title}" class="card-img" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="card-no-poster" style="display:none"><div class="np-title">${title}</div></div>`
-        : `<div class="card-no-poster"><div class="np-title">${title}</div></div>`;
+      const fallbackPoster = buildCardPosterFallbackHtml(item.title || 'Untitled', { hidden: Boolean(poster) });
+      const posterImage = poster ? '<img src="' + poster + '" alt="' + title + '" class="card-img" loading="lazy" onerror="this.style.display=&quot;none&quot;;this.nextElementSibling.style.display=&quot;flex&quot;;">' : '';
+      const image = posterImage + fallbackPoster;
       return `<a href="/watch.html?id=${id}&amp;type=${type}" class="card" style="--card-index:${delay}"><div class="card-poster"><div class="card-badge">${badge}</div>${image}</div><div class="card-info"><div class="card-title">${title}</div><div class="card-sub">${ratingMeta}${yearMeta}</div></div></a>`;
     }
 

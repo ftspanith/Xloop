@@ -209,7 +209,7 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=cinejoy-nav-cards-1"></script>
+  <script src="/js/app.js?v=xloop-phase1-ux-20261215-1"></script>
   <script>
     // ── Search ────────────────────────────────────────────────────────────────
     document.getElementById('navSearchForm').addEventListener('submit', e => {
@@ -260,10 +260,11 @@
         const res  = await fetch(url, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const items = Array.isArray(data) ? data
+        const rawItems = Array.isArray(data) ? data
           : Array.isArray(data?.movies) ? data.movies
           : Array.isArray(data?.results) ? data.results
           : [];
+        const items = dedupeCatalogueItems(rawItems, 'series');
         const total = Number(data?.total) || items.length;
 
         // Stats bar

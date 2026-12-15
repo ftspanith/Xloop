@@ -20,18 +20,65 @@ function escapeCardHtml(value) {
   }[ch]));
 }
 
+// Direct poster URLs only: Google Images result pages are not image assets.
+function getSafePosterUrl(value) {
+  const candidate = String(value ?? '').trim();
+  if (!candidate) return '';
+  const lower = candidate.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('data:')) return '';
+  let withoutScheme = lower;
+  if (withoutScheme.startsWith('https://')) withoutScheme = withoutScheme.slice(8);
+  else if (withoutScheme.startsWith('http://')) withoutScheme = withoutScheme.slice(7);
+  else if (withoutScheme.startsWith('//')) withoutScheme = withoutScheme.slice(2);
+  const slash = withoutScheme.indexOf('/');
+  const host = (slash < 0 ? withoutScheme : withoutScheme.slice(0,slash)).replace(/^www[.]/,'');
+  const path = slash < 0 ? '/' : withoutScheme.slice(slash);
+  if (host.startsWith('google.') && path.startsWith('/imgres')) return '';
+  return candidate;
+}
+function buildCardPosterFallbackHtml(title, options = {}) {
+  const label = String(title || 'Untitled');
+  const safeTitle = escapeCardHtml(label);
+  const initials = escapeCardHtml(getInitials(label));
+  const hidden = options.hidden ? 'display:none;' : '';
+  const wide = options.wide ? ' wide' : '';
+  return '<div class="card-no-poster branded-fallback' + wide + '" role="img" aria-label="Poster unavailable for ' + safeTitle + '" style="' + hidden + 'background:radial-gradient(ellipse at 50% 24%,rgba(229,9,20,.27),transparent 48%),linear-gradient(145deg,#40131d 0%,#1c0c13 56%,#09090d 100%);border-radius:inherit;">' +
+    '<div aria-hidden="true" style="position:absolute;top:13px;left:13px;display:flex;align-items:center;gap:7px;color:rgba(255,255,255,.66);font:800 .52rem/1 Arial,sans-serif;letter-spacing:.18em"><span style="display:grid;place-items:center;width:22px;height:22px;border:1px solid rgba(255,255,255,.24);border-radius:7px;background:rgba(255,255,255,.08);color:#fff;font-size:.78rem">X</span><span>XLOOP</span></div>' +
+    '<div class="np-initials" aria-hidden="true" style="font-size:clamp(2.4rem,7vw,4.4rem);color:rgba(255,255,255,.2);font-weight:900;letter-spacing:-.08em;text-shadow:0 8px 28px rgba(0,0,0,.25)">' + initials + '</div>' +
+    '<div class="np-title" style="max-width:88%;color:rgba(255,255,255,.9);font-size:.76rem;font-weight:750;line-height:1.32">' + safeTitle + '</div>' +
+    '<div aria-hidden="true" style="position:absolute;left:13px;right:13px;bottom:13px;color:rgba(255,180,188,.72);font:800 .45rem/1.2 Arial,sans-serif;letter-spacing:.17em;text-align:center">POSTER UNAVAILABLE</div>' +
+  '</div>';
+}
+function dedupeCatalogueItems(items, fallbackType = '') {
+  const source = Array.isArray(items) ? items : [];
+  const result = [];
+  const positions = new Map();
+  const score = item => (getSafePosterUrl(item && item.poster) || getSafePosterUrl(item && item.posterFallback) ? 5 : 0) + (Number(item && item.rating) > 0 ? 1 : 0) + (Array.isArray(item && item.genre) ? Math.min(item.genre.length, 3) : 0);
+  for (const item of source) {
+    let title = String((item && item.title) || '').toLowerCase().trim();
+    while (title.includes('  ')) title = title.replace('  ', ' ');
+    if (!title) { result.push(item); continue; }
+    const type = String((item && item.type) || fallbackType).toLowerCase();
+    const year = String((item && (item.year ?? item.releaseYear)) ?? '').trim();
+    const key = type + '|' + title + '|' + year;
+    if (!positions.has(key)) { positions.set(key, result.length); result.push(item); continue; }
+    const index = positions.get(key);
+    if (score(item) > score(result[index])) result[index] = item;
+  }
+  return result;
+}
 function createCard(item, type, index = 0) {
   const itemType = item.type || type || 'movie';
   const url = `/watch.html?id=${encodeURIComponent(String(item._id || ''))}&type=${encodeURIComponent(itemType)}`;
   const title = escapeCardHtml(item.title || 'Untitled');
-  const poster = escapeCardHtml(item.poster || item.posterFallback || '');
+  const poster = escapeCardHtml(getSafePosterUrl(item.poster) || getSafePosterUrl(item.posterFallback) || '');
   const rating = Number(item.rating) > 0 ? Number(item.rating).toFixed(1) : '';
   const year = item.year ? escapeCardHtml(item.year) : '';
   const delay = (Math.min(index, 10) * 0.025).toFixed(3);
   const initials = escapeCardHtml(getInitials(String(item.title || 'Untitled')));
-  const posterHtml = poster
-    ? `<div class="card-poster"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="${poster}" alt="${title}" class="card-img lazy-img" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" onload="this.classList.add('loaded')"><div class="card-no-poster" style="display:none"><div class="np-initials">${initials}</div><div class="np-title">${title}</div></div></div>`
-    : `<div class="card-poster"><div class="card-no-poster"><div class="np-initials">${initials}</div><div class="np-title">${title}</div></div></div>`;
+  const fallbackPoster = buildCardPosterFallbackHtml(item.title || 'Untitled', { hidden: Boolean(poster) });
+  const posterImage = poster ? '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="' + poster + '" alt="' + title + '" class="card-img lazy-img" loading="lazy" onerror="this.style.display=&quot;none&quot;;this.nextElementSibling.style.display=&quot;flex&quot;;" onload="this.classList.add(\'loaded\')">' : '';
+  const posterHtml = '<div class="card-poster">' + posterImage + fallbackPoster + '</div>';
   const facts = [rating ? `<span class="card-rating"><b>★</b> ${rating}</span>` : '', year ? `<span class="card-year">${year}</span>` : ''].filter(Boolean).join('<i class="card-fact-dot" aria-hidden="true">·</i>');
   return `<a href="${url}" class="card" style="animation-delay:${delay}s" aria-label="${title}">${posterHtml}<div class="card-info"><div class="card-title">${title}</div><div class="card-sub">${facts}</div></div></a>`;
 }
@@ -39,7 +86,7 @@ function createCard(item, type, index = 0) {
 function createWideCard(item, type, index = 0) {
   const url = `/watch.html?id=${item._id}&type=${type}`;
   const delay = (Math.min(index, 10) * 0.025).toFixed(3);
-  const img = item.backdrop || item.poster || '';
+  const img = getSafePosterUrl(item.backdrop) || getSafePosterUrl(item.poster) || '';
   const initials = getInitials(item.title);
 
   // Bottom info dynamic badges
@@ -57,24 +104,9 @@ function createWideCard(item, type, index = 0) {
     if (validLangsCount > 3) badgesHtml += `<span class="c-badge c-badge-glass c-lang">+${validLangsCount-3}</span>`;
   }
 
-  const imgOrPlaceholder = img
-    ? `<img
-        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
-        data-src="${img}"
-        alt="${item.title}"
-        class="card-img lazy-img"
-        style="aspect-ratio:16/9"
-        onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"
-        onload="this.classList.add('loaded')"
-      >
-      <div class="card-no-poster wide" style="display:none">
-        <div class="np-initials">${initials}</div>
-        <div class="np-title">${item.title}</div>
-      </div>`
-    : `<div class="card-no-poster wide">
-        <div class="np-initials">${initials}</div>
-        <div class="np-title">${item.title}</div>
-      </div>`;
+  const wideFallback = buildCardPosterFallbackHtml(item.title || 'Untitled', { wide: true, hidden: Boolean(img) });
+  const wideImage = img ? '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="' + escapeCardHtml(img) + '" alt="' + escapeCardHtml(item.title || 'Untitled') + '" class="card-img lazy-img" style="aspect-ratio:16/9" onerror="this.style.display=&quot;none&quot;;this.nextElementSibling.style.display=&quot;flex&quot;;" onload="this.classList.add(\'loaded\')">' : '';
+  const imgOrPlaceholder = wideImage + wideFallback;
 
   return `
     <a href="${url}" class="card-wide" style="animation-delay: ${delay}s">
