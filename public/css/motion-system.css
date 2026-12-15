@@ -1,0 +1,98 @@
+/* XLOOP Motion System — home, catalogues, search, anime, watch and collections.
+   Additive animation layer only. Page backgrounds and layouts stay untouched. */
+body.xloop-motion-ready .xloop-motion-item{
+  opacity:1;filter:none;transform:none;
+  transition:
+    opacity var(--xloop-motion-duration,760ms) cubic-bezier(.22,.72,.22,1),
+    filter var(--xloop-motion-duration,760ms) cubic-bezier(.22,.72,.22,1),
+    transform var(--xloop-motion-duration,760ms) cubic-bezier(.18,.76,.22,1);
+  transition-delay:var(--xloop-motion-delay,0ms);
+  will-change:opacity,transform,filter;
+}
+body.xloop-motion-ready .xloop-motion-item:not(.xloop-motion-visible){
+  opacity:0;
+  filter:blur(var(--xloop-motion-blur,4px));
+  transform:translate3d(var(--xloop-motion-x,0px),var(--xloop-motion-y,16px),0) scale(var(--xloop-motion-scale,.992));
+}
+body.xloop-motion-ready .xloop-motion-visible{opacity:1;filter:blur(0);transform:translate3d(0,0,0) scale(1)}
+body.xloop-motion-ready .xloop-motion-kicker{
+  letter-spacing:.17em;
+  transition:opacity .65s ease,filter .65s ease,transform .72s cubic-bezier(.2,.8,.2,1),letter-spacing .72s ease;
+}
+body.xloop-motion-ready .xloop-motion-kicker.xloop-motion-visible{letter-spacing:inherit}
+
+/* Shared cards alternate left, right, slow-up and soft fade variants per render batch. */
+body:not(.admin-body) .card.reveal-pending:not(.is-revealed):not(.is-visible){
+  opacity:0!important;filter:blur(5px);
+  transform:translate3d(var(--xloop-card-from-x,0px),var(--xloop-card-from-y,16px),0) scale(var(--xloop-card-from-scale,.985))!important;
+  transition:opacity .72s cubic-bezier(.22,.72,.22,1),filter .78s ease,transform .86s cubic-bezier(.18,.76,.22,1)!important;
+  transition-delay:var(--xloop-card-delay,0ms)!important;
+  will-change:opacity,transform,filter;
+}
+body:not(.admin-body) .card.is-revealed,
+body:not(.admin-body) .card.is-visible{
+  opacity:1!important;filter:blur(0);
+  transform:translate3d(0,0,0) scale(1)!important;
+  transition:opacity .72s cubic-bezier(.22,.72,.22,1),filter .78s ease,transform .86s cubic-bezier(.18,.76,.22,1)!important;
+}
+
+/* Collections artist tiles use their own observer but the same varied entrances. */
+body.collections-body .hero-collection-card:not(.is-visible){
+  opacity:0!important;filter:blur(6px);
+  transform:translate3d(var(--xloop-card-from-x,0px),var(--xloop-card-from-y,15px),0) scale(var(--xloop-card-from-scale,.985))!important;
+  transition:opacity .74s cubic-bezier(.22,.72,.22,1),filter .8s ease,transform .88s cubic-bezier(.18,.76,.22,1)!important;
+  transition-delay:var(--xloop-card-delay,0ms)!important;
+}
+body.collections-body .hero-collection-card.is-visible{
+  opacity:1!important;filter:blur(0);transform:translate3d(0,0,0) scale(1)!important;
+  transition:opacity .74s cubic-bezier(.22,.72,.22,1),filter .8s ease,transform .88s cubic-bezier(.18,.76,.22,1)!important;
+}
+
+/* Reusable poster skeleton shimmer for every async grid. */
+.card-skeleton{
+  position:relative;overflow:hidden;border-radius:12px;
+  animation:xloopSkeletonBreath 2.2s ease-in-out infinite;
+}
+.card-skeleton:nth-child(2n){animation-delay:100ms}
+.card-skeleton:nth-child(3n){animation-delay:180ms}
+.skeleton-poster{
+  border-radius:13px!important;
+  background:linear-gradient(110deg,rgba(255,255,255,.025) 8%,rgba(255,255,255,.085) 34%,rgba(255,255,255,.025) 58%),#191619!important;
+  background-size:220% 100%!important;animation:xloopSkeletonShimmer 1.55s ease-in-out infinite!important;
+}
+.skeleton-line{
+  background:linear-gradient(110deg,rgba(255,255,255,.025) 8%,rgba(255,255,255,.075) 36%,rgba(255,255,255,.025) 62%),#1b181c!important;
+  background-size:220% 100%!important;animation:xloopSkeletonShimmer 1.55s ease-in-out infinite!important;
+}
+body.collections-body .hero-card-skeleton{
+  display:flex;min-width:0;flex-direction:column;gap:9px;
+  animation:xloopSkeletonBreath 2.2s ease-in-out infinite;
+}
+body.collections-body .hero-skeleton-portrait{
+  display:block;width:100%;aspect-ratio:4/4.65;
+  border:1px solid rgba(255,255,255,.08);border-radius:18px;
+  background:linear-gradient(110deg,rgba(255,255,255,.025) 8%,rgba(255,255,255,.085) 34%,rgba(255,255,255,.025) 58%),#191619;
+  background-size:220% 100%;animation:xloopSkeletonShimmer 1.55s ease-in-out infinite;
+}
+body.collections-body .hero-skeleton-line{
+  display:block;width:66%;height:10px;border-radius:99px;background:rgba(255,255,255,.08);
+}
+body.collections-body .hero-skeleton-line.short{width:43%;height:8px;opacity:.65}
+@keyframes xloopSkeletonBreath{0%,100%{opacity:.72}50%{opacity:1}}
+@keyframes xloopSkeletonShimmer{0%{background-position:100% 0}100%{background-position:-120% 0}}
+
+@media(max-width:680px){
+  body.xloop-motion-ready .xloop-motion-title{--xloop-motion-duration:820ms}
+  body.xloop-motion-ready .xloop-motion-heading{--xloop-motion-duration:750ms}
+  body.xloop-motion-ready .xloop-motion-copy{--xloop-motion-duration:700ms}
+}
+@media(prefers-reduced-motion:reduce){
+  body.xloop-motion-ready .xloop-motion-item,
+  body:not(.admin-body) .card,
+  body.collections-body .hero-collection-card,
+  .card-skeleton,.skeleton-poster,.skeleton-line,
+  body.collections-body .hero-card-skeleton,body.collections-body .hero-skeleton-portrait{
+    opacity:1!important;filter:none!important;transform:none!important;
+    animation:none!important;transition:none!important;will-change:auto!important;
+  }
+}
