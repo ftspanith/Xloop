@@ -159,6 +159,277 @@ async function buildCatalog() {
   finally { inFlight=null; }
 }
 
+
+/* ── Multi-region collections ────────────────────────────────────────────── */
+const PERSON_GROUPS = {
+  'tfi-heroines-tier-1': {region:'tfi',title:'TFI Heroines — Tier 1',label:'Heroines · Tier 1',kind:'people',tier:'TIER 1',people:[
+    ['Rashmika Mandanna',['Rashmika Mandanna']],
+    ['Samantha Ruth Prabhu',['Samantha Ruth Prabhu','Samantha Akkineni']],
+    ['Sai Pallavi',['Sai Pallavi']],
+    ['Sreeleela',['Sreeleela','Sree Leela']],
+    ['Pooja Hegde',['Pooja Hegde']],
+    ['Anushka Shetty',['Anushka Shetty']]
+  ]},
+  'tfi-heroines-tier-2': {region:'tfi',title:'TFI Heroines — Tier 2',label:'Heroines · Tier 2',kind:'people',tier:'TIER 2',people:[
+    ['Mrunal Thakur',['Mrunal Thakur']],
+    ['Meenakshi Chaudhary',['Meenakshi Chaudhary','Meenakshi Chowdhary']],
+    ['Keerthy Suresh',['Keerthy Suresh']],
+    ['Anupama Parameswaran',['Anupama Parameswaran']],
+    ['Krithi Shetty',['Krithi Shetty']],
+    ['Priyanka Arul Mohan',['Priyanka Arul Mohan','Priya Mohan']]
+  ]},
+  'tfi-heroines-tier-3': {region:'tfi',title:'TFI Heroines — Tier 3',label:'Heroines · Tier 3',kind:'people',tier:'TIER 3',people:[
+    ['Mamitha Baiju',['Mamitha Baiju']],
+    ['Vaishnavi Chaitanya',['Vaishnavi Chaitanya']],
+    ['Kayadu Lohar',['Kayadu Lohar']],
+    ['Nidhhi Agerwal',['Nidhhi Agerwal','Nidhi Agerwal']],
+    ['Rukmini Vasanth',['Rukmini Vasanth']],
+    ['Faria Abdullah',['Faria Abdullah']]
+  ]},
+  'hollywood-spider-stars': {region:'hollywood',title:'Spider-Man — Three Generations',label:'Spider-Man Stars',kind:'people',tier:'HOLLYWOOD',people:[
+    ['Tobey Maguire',['Tobey Maguire']],
+    ['Andrew Garfield',['Andrew Garfield']],
+    ['Tom Holland',['Tom Holland']]
+  ]},
+  'kollywood-heroes-tier-1': {region:'kollywood',title:'Kollywood Heroes — Tier 1',label:'Heroes · Tier 1',kind:'people',tier:'TIER 1',people:[
+    ['Rajinikanth',['Rajinikanth']],
+    ['Vijay',['Joseph Vijay','Vijay']],
+    ['Ajith Kumar',['Ajith Kumar','Ajith']],
+    ['Kamal Haasan',['Kamal Haasan']],
+    ['Suriya',['Suriya','Surya Sivakumar']]
+  ]},
+  'kollywood-heroes-tier-2': {region:'kollywood',title:'Kollywood Heroes — Tier 2',label:'Heroes · Tier 2',kind:'people',tier:'TIER 2',people:[
+    ['Sivakarthikeyan',['Sivakarthikeyan']],
+    ['Dhanush',['Dhanush']],
+    ['Vikram',['Vikram','Chiyaan Vikram']],
+    ['Karthi',['Karthi']],
+    ['Vijay Sethupathi',['Vijay Sethupathi']],
+    ['Silambarasan TR (Simbu)',['Silambarasan','Silambarasan TR','Simbu']],
+    ['Ravi Mohan (Jayam Ravi)',['Ravi Mohan','Jayam Ravi']]
+  ]},
+  'kollywood-heroines-tier-1': {region:'kollywood',title:'Kollywood Heroines — Tier 1',label:'Heroines · Tier 1',kind:'people',tier:'TIER 1',people:[
+    ['Nayanthara',['Nayanthara']],
+    ['Trisha Krishnan',['Trisha Krishnan','Trisha']],
+    ['Samantha Ruth Prabhu',['Samantha Ruth Prabhu','Samantha Akkineni']],
+    ['Sai Pallavi',['Sai Pallavi']],
+    ['Keerthy Suresh',['Keerthy Suresh']]
+  ]},
+  'kollywood-heroines-tier-2': {region:'kollywood',title:'Kollywood Heroines — Tier 2',label:'Heroines · Tier 2',kind:'people',tier:'TIER 2',people:[
+    ['Priyanka Arul Mohan',['Priyanka Arul Mohan','Priya Mohan']],
+    ['Aishwarya Rajesh',['Aishwarya Rajesh']],
+    ['Malavika Mohanan',['Malavika Mohanan']],
+    ['Pooja Hegde',['Pooja Hegde']],
+    ['Rashmika Mandanna',['Rashmika Mandanna']],
+    ['Tamannaah Bhatia',['Tamannaah Bhatia','Tamannaah']]
+  ]},
+  'mollywood-heroes-tier-1': {region:'mollywood',title:'Mollywood Heroes — Tier 1',label:'Heroes · Tier 1',kind:'people',tier:'TIER 1',people:[
+    ['Mohanlal',['Mohanlal']],
+    ['Mammootty',['Mammootty']],
+    ['Prithviraj Sukumaran',['Prithviraj Sukumaran']],
+    ['Dulquer Salmaan',['Dulquer Salmaan']],
+    ['Fahadh Faasil',['Fahadh Faasil','Fahadh Fazil']]
+  ]},
+  'mollywood-heroes-tier-2': {region:'mollywood',title:'Mollywood Heroes — Tier 2',label:'Heroes · Tier 2',kind:'people',tier:'TIER 2',people:[
+    ['Tovino Thomas',['Tovino Thomas']],
+    ['Nivin Pauly',['Nivin Pauly']],
+    ['Asif Ali',['Asif Ali']],
+    ['Kunchacko Boban',['Kunchacko Boban']],
+    ['Basil Joseph',['Basil Joseph']],
+    ['Unni Mukundan',['Unni Mukundan']]
+  ]},
+  'mollywood-heroines-tier-1': {region:'mollywood',title:'Mollywood Heroines — Tier 1',label:'Heroines · Tier 1',kind:'people',tier:'TIER 1',people:[
+    ['Manju Warrier',['Manju Warrier']],
+    ['Parvathy Thiruvothu',['Parvathy Thiruvothu','Parvathy']],
+    ['Nazriya Nazim',['Nazriya Nazim']],
+    ['Mamitha Baiju',['Mamitha Baiju']],
+    ['Aishwarya Lekshmi',['Aishwarya Lekshmi']]
+  ]},
+  'mollywood-heroines-tier-2': {region:'mollywood',title:'Mollywood Heroines — Tier 2',label:'Heroines · Tier 2',kind:'people',tier:'TIER 2',people:[
+    ['Kalyani Priyadarshan',['Kalyani Priyadarshan']],
+    ['Nimisha Sajayan',['Nimisha Sajayan']],
+    ['Nikhila Vimal',['Nikhila Vimal']],
+    ['Anaswara Rajan',['Anaswara Rajan']],
+    ['Darshana Rajendran',['Darshana Rajendran']],
+    ['Samyuktha Menon',['Samyuktha Menon','Samyuktha']]
+  ]}
+};
+
+const FILM_GROUPS = {
+  'marvel-phase-one': {region:'hollywood',title:'Marvel Cinematic Universe — Phase One',label:'Marvel · Phase One',kind:'films',movies:[
+    ['Iron Man',2008],['The Incredible Hulk',2008],['Iron Man 2',2010],['Thor',2011],
+    ['Captain America: The First Avenger',2011],['The Avengers',2012]
+  ]},
+  'marvel-phase-two': {region:'hollywood',title:'Marvel Cinematic Universe — Phase Two',label:'Marvel · Phase Two',kind:'films',movies:[
+    ['Iron Man 3',2013],['Thor: The Dark World',2013],['Captain America: The Winter Soldier',2014],
+    ['Guardians of the Galaxy',2014],['Avengers: Age of Ultron',2015],['Ant-Man',2015]
+  ]},
+  'marvel-phase-three': {region:'hollywood',title:'Marvel Cinematic Universe — Phase Three',label:'Marvel · Phase Three',kind:'films',movies:[
+    ['Captain America: Civil War',2016],['Doctor Strange',2016],['Guardians of the Galaxy Vol. 2',2017],
+    ['Spider-Man: Homecoming',2017],['Thor: Ragnarok',2017],['Black Panther',2018],
+    ['Avengers: Infinity War',2018],['Ant-Man and the Wasp',2018],['Captain Marvel',2019],
+    ['Avengers: Endgame',2019],['Spider-Man: Far From Home',2019]
+  ]},
+  'marvel-phase-four': {region:'hollywood',title:'Marvel Cinematic Universe — Phase Four',label:'Marvel · Phase Four',kind:'films',movies:[
+    ['Black Widow',2021],['Shang-Chi and the Legend of the Ten Rings',2021],['Eternals',2021],
+    ['Spider-Man: No Way Home',2021],['Doctor Strange in the Multiverse of Madness',2022],
+    ['Thor: Love and Thunder',2022],['Black Panther: Wakanda Forever',2022]
+  ]},
+  'marvel-phase-five': {region:'hollywood',title:'Marvel Cinematic Universe — Phase Five',label:'Marvel · Phase Five',kind:'films',movies:[
+    ['Ant-Man and the Wasp: Quantumania',2023],['Guardians of the Galaxy Vol. 3',2023],
+    ['The Marvels',2023],['Deadpool & Wolverine',2024],['Captain America: Brave New World',2025],['Thunderbolts*',2025]
+  ]},
+  'marvel-phase-six': {region:'hollywood',title:'Marvel Cinematic Universe — Phase Six',label:'Marvel · Phase Six',kind:'films',movies:[
+    ['The Fantastic Four: First Steps',2025],['Spider-Man: Brand New Day',2026],
+    ['Avengers: Doomsday',2026],['Avengers: Secret Wars',2027]
+  ]},
+  'x-men-collection': {region:'hollywood',title:'X-Men — Complete Film Collection',label:'X-Men Collection',kind:'films',movies:[
+    ['X-Men',2000],['X2: X-Men United',2003],['X-Men: The Last Stand',2006],
+    ['X-Men Origins: Wolverine',2009],['X-Men: First Class',2011],['The Wolverine',2013],
+    ['X-Men: Days of Future Past',2014],['Deadpool',2016],['X-Men: Apocalypse',2016],
+    ['Logan',2017],['Deadpool 2',2018],['Dark Phoenix',2019],['The New Mutants',2020],
+    ['Deadpool & Wolverine',2024]
+  ]}
+};
+
+const REGION_DEFS = [
+  {id:'tfi',label:'TFI Collections',description:'Telugu cinema · heroes and heroines',groups:[
+    {id:'tfi-heroes',label:'Heroes · 18',kind:'people'},
+    ...Object.entries(PERSON_GROUPS).filter(([,g])=>g.region==='tfi').map(([id,g])=>({id,label:g.label,kind:g.kind}))
+  ]},
+  {id:'hollywood',label:'Hollywood Collections',description:'Spider-Man stars, Marvel phases and X-Men',groups:[
+    {id:'hollywood-spider-stars',label:'Spider-Man Stars',kind:'people'},
+    ...Object.entries(FILM_GROUPS).map(([id,g])=>({id,label:g.label,kind:g.kind}))
+  ]},
+  {id:'kollywood',label:'Kollywood Collections',description:'Tamil cinema · heroes and heroines',groups:Object.entries(PERSON_GROUPS).filter(([,g])=>g.region==='kollywood').map(([id,g])=>({id,label:g.label,kind:g.kind}))},
+  {id:'mollywood',label:'Mollywood Collections',description:'Malayalam cinema · heroes and heroines',groups:Object.entries(PERSON_GROUPS).filter(([,g])=>g.region==='mollywood').map(([id,g])=>({id,label:g.label,kind:g.kind}))}
+];
+
+const groupPeopleCache = new Map();
+const franchiseCache = new Map();
+const groupById = id => PERSON_GROUPS[id] || FILM_GROUPS[id] || null;
+const personSlug = value => normalize(value).replace(/\s+/g,'-');
+
+async function getGroupPeople(groupId) {
+  const saved=groupPeopleCache.get(groupId);
+  if(saved&&Date.now()<saved.expires)return saved.people;
+  const group=PERSON_GROUPS[groupId];
+  if(!group)throw new Error('Collection group not found');
+  const people=await concurrentMap(group.people,3,async ([name,search])=>{
+    const config={slug:personSlug(name),name,search};
+    const person=await findPerson(config);
+    return {slug:config.slug,name:config.name,tier:group.tier,tmdbPersonId:person?.id||null,portrait:imageUrl(person?.profile_path),movieCount:0};
+  });
+  groupPeopleCache.set(groupId,{people,expires:Date.now()+CACHE_TTL});
+  return people;
+}
+
+async function getFranchiseMovies(groupId) {
+  const saved=franchiseCache.get(groupId);
+  if(saved&&Date.now()<saved.expires)return saved.movies;
+  const group=FILM_GROUPS[groupId];
+  if(!group)throw new Error('Film collection not found');
+  const docs=await Movie.find({type:'movie'}).select(FIELDS).lean();
+  const normalized=new Map();
+  for(const movie of docs){
+    const key=normalize(movie.title)+'|'+(Number(movie.year)||'');
+    if(!normalized.has(key))normalized.set(key,movie);
+    const anyYear=normalize(movie.title);
+    if(!normalized.has(anyYear))normalized.set(anyYear,movie);
+  }
+  const used=new Set(),movies=[];
+  for(const [title,year] of group.movies){
+    const movie=normalized.get(normalize(title)+'|'+year)||normalized.get(normalize(title));
+    if(!movie||used.has(String(movie._id)))continue;
+    used.add(String(movie._id));
+    movies.push(movie);
+  }
+  franchiseCache.set(groupId,{movies,expires:Date.now()+CACHE_TTL});
+  return movies;
+}
+
+async function buildPeopleProfile(groupId,slug) {
+  const group=PERSON_GROUPS[groupId];
+  if(!group)throw new Error('People collection not found');
+  const entry=group.people.map(([name,search])=>({name,search,slug:personSlug(name)})).find(item=>item.slug===slug);
+  if(!entry)throw new Error('Profile not found in this collection');
+  const person=await findPerson(entry);
+  if(!person) return {hero:{slug,name:entry.name,portrait:'',movieCount:0,biography:'TMDB profile information is not available yet.'},movies:[]};
+
+  const [creditsData,details] = await Promise.all([
+    tmdb('person/'+person.id+'/movie_credits').catch(()=>({cast:[]})),
+    tmdb('person/'+person.id).catch(()=>({}))
+  ]);
+  const credits=Array.isArray(creditsData.cast)?creditsData.cast:[];
+  const ids=[...new Set(credits.map(c=>String(c.id||'')).filter(Boolean))];
+  const [withIds,legacy] = await Promise.all([
+    ids.length?Movie.find({type:'movie',tmdbId:{$in:ids}}).select(FIELDS).lean():[],
+    Movie.find({type:'movie',$or:[{tmdbId:''},{tmdbId:null},{tmdbId:{$exists:false}}]}).select(FIELDS).lean()
+  ]);
+  const idMap=new Map(withIds.map(movie=>[String(movie.tmdbId||''),movie]));
+  const legacyMap=new Map();
+  for(const movie of legacy){
+    const key=normalize(movie.title)+'|'+(Number(movie.year)||'');
+    if(!legacyMap.has(key))legacyMap.set(key,movie);
+  }
+  const seen=new Set(),movies=[];
+  for(const credit of credits){
+    let movie=idMap.get(String(credit.id||''));
+    if(!movie){
+      const title=normalize(credit.title||credit.original_title);
+      const year=releaseYear(credit.release_date);
+      if(title&&year)movie=legacyMap.get(title+'|'+year);
+    }
+    if(!movie||seen.has(String(movie._id)))continue;
+    seen.add(String(movie._id));
+    movies.push({...movie,role:String(credit.character||'').trim(),creditOrder:Number.isFinite(Number(credit.order))?Number(credit.order):9999,creditReleaseDate:credit.release_date||''});
+  }
+  movies.sort((a,b)=>(Number(a.year)||releaseYear(a.creditReleaseDate)||0)-(Number(b.year)||releaseYear(b.creditReleaseDate)||0)||a.title.localeCompare(b.title));
+  return {
+    hero:{slug,name:entry.name,portrait:imageUrl(person.profile_path),movieCount:movies.length,
+      biography:String(details.biography||'').trim(),birthday:String(details.birthday||'').trim(),placeOfBirth:String(details.place_of_birth||'').trim()},
+    movies
+  };
+}
+
+router.get('/groups',(_req,res)=>{
+  res.setHeader('Cache-Control','public, max-age=300, s-maxage=600');
+  res.json({regions:REGION_DEFS});
+});
+
+router.get('/groups/:groupId',async(req,res)=>{
+  res.setHeader('Cache-Control','public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
+  try{
+    const groupId=req.params.groupId;
+    if(groupId==='tfi-heroes'){
+      const data=await buildCatalog();
+      return res.json({group:{id:groupId,title:'TFI Heroes',label:'Heroes · 18',kind:'people',tier:'TELUGU CINEMA'},
+        people:data.heroes.map(hero=>({...hero,tier:'TELUGU CINEMA'})),total:data.totalHeroes});
+    }
+    const group=groupById(groupId);
+    if(!group)return res.status(404).json({message:'Collection group not found'});
+    if(group.kind==='films'){
+      const movies=await getFranchiseMovies(groupId);
+      return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'films'},movies,total:movies.length});
+    }
+    const people=await getGroupPeople(groupId);
+    return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'people',tier:group.tier},people,total:people.length});
+  }catch(error){
+    if(process.env.NODE_ENV!=='production')console.error('[collections/groups]',req.params.groupId,error.message);
+    res.status(500).json({message:'Unable to load this collection right now.'});
+  }
+});
+
+router.get('/groups/:groupId/profile/:slug',async(req,res)=>{
+  res.setHeader('Cache-Control','public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
+  try{
+    const data=await buildPeopleProfile(req.params.groupId,req.params.slug);
+    res.json(data);
+  }catch(error){
+    if(process.env.NODE_ENV!=='production')console.error('[collections/profile]',req.params.groupId,req.params.slug,error.message);
+    res.status(404).json({message:'Unable to load this artist profile in this collection.'});
+  }
+});
+
 router.get('/heroes',async(_req,res)=>{
   res.setHeader('Cache-Control','public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
   try {
