@@ -109,7 +109,7 @@ function renderFilmography(){
 }
 async function loadProfile(slug){
   state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;
-  $('heroIndexView').hidden=true;$('heroProfileView').hidden=false;
+  $('heroIndexView').hidden=true;$('heroProfileView').hidden=false;$('collectionDiscoveryHero').hidden=true;
   $('profileName').textContent='Loading...';$('profileBio').textContent='Loading biography and filmography...';
   $('filmographyGrid').innerHTML='<div class="collections-loading"><span></span><span></span><span></span></div>';
   try{
@@ -134,7 +134,7 @@ async function loadProfile(slug){
 }
 function backToHeroes(){
   history.pushState({},'','/collections.html');
-  $('heroProfileView').hidden=true;$('heroIndexView').hidden=false;
+  $('heroProfileView').hidden=true;$('heroIndexView').hidden=false;$('collectionDiscoveryHero').hidden=false;
   document.title='Telugu Stars — XLOOP Collections';window.scrollTo({top:0,behavior:'smooth'});
 }
 function bind(){
@@ -156,7 +156,7 @@ function bind(){
   });
   window.addEventListener('popstate',()=>{
     const slug=new URLSearchParams(location.search).get('hero');
-    if(slug)loadProfile(slug);else{$('heroProfileView').hidden=true;$('heroIndexView').hidden=false;document.title='Telugu Stars — XLOOP Collections';}
+    if(slug)loadProfile(slug);else{$('heroProfileView').hidden=true;$('heroIndexView').hidden=false;$('collectionDiscoveryHero').hidden=false;document.title='Telugu Stars — XLOOP Collections';}
   });
 }
 document.addEventListener('DOMContentLoaded',()=>{
