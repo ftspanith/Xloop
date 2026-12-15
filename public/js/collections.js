@@ -66,7 +66,7 @@ function renderPeople(){
   const group=currentGroup();
   grid.innerHTML=items.map((person,index)=>{
     const name=escapeHtml(person.name||'Unknown artist'),slug=String(person.slug||''),photo=String(person.portrait||'');
-    const count=Number(person.movieCount)||0,tier=escapeHtml(person.tier||group?.label||'COLLECTION');
+    const count=Number(person.movieCount)||0,category=escapeHtml(group?.label||'COLLECTION');
     const countLabel=count?count+' '+(count===1?'FILM':'FILMS'):'PROFILE';
     const placeholder='<div class="hero-card-placeholder" aria-hidden="true">'+escapeHtml(initials(person.name))+'</div>';
     const image=photo?'<img class="hero-card-image" src="'+escapeHtml(photo)+'" alt="'+name+'" loading="'+(index<4?'eager':'lazy')+'" decoding="async" fetchpriority="'+(index<2?'high':'low')+'" onerror="this.remove()">':'';
@@ -75,7 +75,7 @@ function renderPeople(){
     return '<a class="hero-collection-card" data-hero-slug="'+escapeHtml(slug)+'" data-group-id="'+escapeHtml(state.groupId)+'" href="'+href+'" aria-label="Explore '+name+' filmography" style="--card-index:'+Math.min(index,12)+'">'+
       '<div class="hero-card-media">'+placeholder+image+'<span class="hero-card-index">'+ordinal+'</span><span class="hero-card-total">'+countLabel+'</span>'+
       '<span class="hero-card-cta"><span>Explore films</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"></path></svg></span></div>'+
-      '<div class="hero-card-info"><span class="hero-card-kicker">'+tier+'</span><h3>'+name+'</h3><div class="hero-card-meta"><span>FILMOGRAPHY</span><span>'+(count?count+' TITLES':'VIEW PROFILE')+'</span></div></div></a>';
+      '<div class="hero-card-info"><span class="hero-card-kicker">'+category+'</span><h3>'+name+'</h3><div class="hero-card-meta"><span>FILMOGRAPHY</span><span>'+(count?count+' TITLES':'VIEW PROFILE')+'</span></div></div></a>';
   }).join('');
   grid.setAttribute('aria-busy','false');
 }

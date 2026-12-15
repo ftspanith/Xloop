@@ -254,6 +254,25 @@ const PERSON_GROUPS = {
   ]}
 };
 
+
+function mergePersonGroup(region,title,label,sourceIds) {
+  return {region,title,label,kind:'people',people:sourceIds.flatMap(id=>PERSON_GROUPS[id]?.people||[])};
+}
+const MERGED_PERSON_GROUPS = {
+  'tfi-heroines': mergePersonGroup('tfi','TFI Heroines','Heroines',['tfi-heroines-tier-1','tfi-heroines-tier-2','tfi-heroines-tier-3']),
+  'kollywood-heroes': mergePersonGroup('kollywood','Kollywood Heroes','Heroes',['kollywood-heroes-tier-1','kollywood-heroes-tier-2']),
+  'kollywood-heroines': mergePersonGroup('kollywood','Kollywood Heroines','Heroines',['kollywood-heroines-tier-1','kollywood-heroines-tier-2']),
+  'mollywood-heroes': mergePersonGroup('mollywood','Mollywood Heroes','Heroes',['mollywood-heroes-tier-1','mollywood-heroes-tier-2']),
+  'mollywood-heroines': mergePersonGroup('mollywood','Mollywood Heroines','Heroines',['mollywood-heroines-tier-1','mollywood-heroines-tier-2'])
+};
+const LEGACY_GROUP_ALIASES = {
+  'tfi-heroines-tier-1':'tfi-heroines','tfi-heroines-tier-2':'tfi-heroines','tfi-heroines-tier-3':'tfi-heroines',
+  'kollywood-heroes-tier-1':'kollywood-heroes','kollywood-heroes-tier-2':'kollywood-heroes',
+  'kollywood-heroines-tier-1':'kollywood-heroines','kollywood-heroines-tier-2':'kollywood-heroines',
+  'mollywood-heroes-tier-1':'mollywood-heroes','mollywood-heroes-tier-2':'mollywood-heroes',
+  'mollywood-heroines-tier-1':'mollywood-heroines','mollywood-heroines-tier-2':'mollywood-heroines'
+};
+
 const FILM_GROUPS = {
   'marvel-phase-one': {region:'hollywood',title:'Marvel Cinematic Universe — Phase One',label:'Marvel · Phase One',kind:'films',movies:[
     ['Iron Man',2008],['The Incredible Hulk',2008],['Iron Man 2',2010],['Thor',2011],
@@ -293,31 +312,37 @@ const FILM_GROUPS = {
 
 const REGION_DEFS = [
   {id:'tfi',label:'TFI Collections',description:'Telugu cinema · heroes and heroines',groups:[
-    {id:'tfi-heroes',label:'Heroes · 18',kind:'people'},
-    ...Object.entries(PERSON_GROUPS).filter(([,g])=>g.region==='tfi').map(([id,g])=>({id,label:g.label,kind:g.kind}))
+    {id:'tfi-heroes',label:'Heroes',kind:'people'},
+    {id:'tfi-heroines',label:'Heroines',kind:'people'}
   ]},
   {id:'hollywood',label:'Hollywood Collections',description:'Spider-Man stars, Marvel phases and X-Men',groups:[
     {id:'hollywood-spider-stars',label:'Spider-Man Stars',kind:'people'},
     ...Object.entries(FILM_GROUPS).map(([id,g])=>({id,label:g.label,kind:g.kind}))
   ]},
-  {id:'kollywood',label:'Kollywood Collections',description:'Tamil cinema · heroes and heroines',groups:Object.entries(PERSON_GROUPS).filter(([,g])=>g.region==='kollywood').map(([id,g])=>({id,label:g.label,kind:g.kind}))},
-  {id:'mollywood',label:'Mollywood Collections',description:'Malayalam cinema · heroes and heroines',groups:Object.entries(PERSON_GROUPS).filter(([,g])=>g.region==='mollywood').map(([id,g])=>({id,label:g.label,kind:g.kind}))}
+  {id:'kollywood',label:'Kollywood Collections',description:'Tamil cinema · heroes and heroines',groups:[
+    {id:'kollywood-heroes',label:'Heroes',kind:'people'},
+    {id:'kollywood-heroines',label:'Heroines',kind:'people'}
+  ]},
+  {id:'mollywood',label:'Mollywood Collections',description:'Malayalam cinema · heroes and heroines',groups:[
+    {id:'mollywood-heroes',label:'Heroes',kind:'people'},
+    {id:'mollywood-heroines',label:'Heroines',kind:'people'}
+  ]}
 ];
 
 const groupPeopleCache = new Map();
 const franchiseCache = new Map();
-const groupById = id => PERSON_GROUPS[id] || FILM_GROUPS[id] || null;
+const groupById = id => MERGED_PERSON_GROUPS[id] || PERSON_GROUPS[id] || FILM_GROUPS[id] || null;
 const personSlug = value => normalize(value).replace(/\s+/g,'-');
 
 async function getGroupPeople(groupId) {
   const saved=groupPeopleCache.get(groupId);
   if(saved&&Date.now()<saved.expires)return saved.people;
-  const group=PERSON_GROUPS[groupId];
+  const group=groupById(groupId);
   if(!group)throw new Error('Collection group not found');
   const people=await concurrentMap(group.people,3,async ([name,search])=>{
     const config={slug:personSlug(name),name,search};
     const person=await findPerson(config);
-    return {slug:config.slug,name:config.name,tier:group.tier,tmdbPersonId:person?.id||null,portrait:imageUrl(person?.profile_path),movieCount:0};
+    return {slug:config.slug,name:config.name,tmdbPersonId:person?.id||null,portrait:imageUrl(person?.profile_path),movieCount:0};
   });
   groupPeopleCache.set(groupId,{people,expires:Date.now()+CACHE_TTL});
   return people;
@@ -348,7 +373,7 @@ async function getFranchiseMovies(groupId) {
 }
 
 async function buildPeopleProfile(groupId,slug) {
-  const group=PERSON_GROUPS[groupId];
+  const group=groupById(groupId);
   if(!group)throw new Error('People collection not found');
   const entry=group.people.map(([name,search])=>({name,search,slug:personSlug(name)})).find(item=>item.slug===slug);
   if(!entry)throw new Error('Profile not found in this collection');
@@ -399,11 +424,11 @@ router.get('/groups',(_req,res)=>{
 router.get('/groups/:groupId',async(req,res)=>{
   res.setHeader('Cache-Control','public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
   try{
-    const groupId=req.params.groupId;
+    const groupId=LEGACY_GROUP_ALIASES[req.params.groupId]||req.params.groupId;
     if(groupId==='tfi-heroes'){
       const data=await buildCatalog();
-      return res.json({group:{id:groupId,title:'TFI Heroes',label:'Heroes · 18',kind:'people',tier:'TELUGU CINEMA'},
-        people:data.heroes.map(hero=>({...hero,tier:'TELUGU CINEMA'})),total:data.totalHeroes});
+      return res.json({group:{id:groupId,title:'TFI Heroes',label:'Heroes',kind:'people'},
+        people:data.heroes,total:data.totalHeroes});
     }
     const group=groupById(groupId);
     if(!group)return res.status(404).json({message:'Collection group not found'});
@@ -412,7 +437,7 @@ router.get('/groups/:groupId',async(req,res)=>{
       return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'films'},movies,total:movies.length});
     }
     const people=await getGroupPeople(groupId);
-    return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'people',tier:group.tier},people,total:people.length});
+    return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'people'},people,total:people.length});
   }catch(error){
     if(process.env.NODE_ENV!=='production')console.error('[collections/groups]',req.params.groupId,error.message);
     res.status(500).json({message:'Unable to load this collection right now.'});
@@ -422,7 +447,8 @@ router.get('/groups/:groupId',async(req,res)=>{
 router.get('/groups/:groupId/profile/:slug',async(req,res)=>{
   res.setHeader('Cache-Control','public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
   try{
-    const data=await buildPeopleProfile(req.params.groupId,req.params.slug);
+    const groupId=LEGACY_GROUP_ALIASES[req.params.groupId]||req.params.groupId;
+    const data=await buildPeopleProfile(groupId,req.params.slug);
     res.json(data);
   }catch(error){
     if(process.env.NODE_ENV!=='production')console.error('[collections/profile]',req.params.groupId,req.params.slug,error.message);
