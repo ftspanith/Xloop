@@ -275,3 +275,62 @@ body.collections-body .profile-banner-image{
   body.collections-body .filmography-grid>.card .card-poster{border-radius:9px!important}
   body.collections-body .profile-banner-image{border-radius:10px!important}
 }
+
+
+/* Fix collection skeleton grid overflow.
+   Shared catalogue skeletons have a fixed-width rail size by default; inside this
+   grid that makes each placeholder wider than its CSS Grid track and causes them
+   to overlap while the collection API is loading. */
+body.collections-body .hero-collection-grid.franchise-grid > .card-skeleton{
+  display:flex!important;
+  flex:0 1 auto!important;
+  width:100%!important;
+  min-width:0!important;
+  max-width:100%!important;
+  margin:0!important;
+  box-sizing:border-box!important;
+  overflow:hidden!important;
+  align-self:start!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid > .card-skeleton .skeleton-poster{
+  display:block!important;
+  width:100%!important;
+  min-width:0!important;
+  max-width:100%!important;
+  aspect-ratio:2/3!important;
+  box-sizing:border-box!important;
+  border-radius:9px!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid > .card-skeleton .skeleton-meta{
+  display:flex!important;
+  width:100%!important;
+  min-width:0!important;
+  box-sizing:border-box!important;
+  gap:7px!important;
+  padding:0 2px!important;
+}
+body.collections-body .hero-collection-grid.franchise-grid > .card-skeleton .skeleton-line{
+  display:block!important;
+  max-width:100%!important;
+}
+@media(max-width:680px){
+  body.collections-body .hero-collection-grid.franchise-grid > .card-skeleton{
+    flex:0 1 auto!important;
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+  }
+  body.collections-body .hero-collection-grid.franchise-grid{
+    column-gap:12px!important;
+    row-gap:18px!important;
+  }
+  body.collections-body .hero-collection-grid.franchise-grid > .card-skeleton .skeleton-poster{
+    border-radius:8px!important;
+  }
+}
+@media(max-width:380px){
+  body.collections-body .hero-collection-grid.franchise-grid{
+    column-gap:9px!important;
+    row-gap:15px!important;
+  }
+}
