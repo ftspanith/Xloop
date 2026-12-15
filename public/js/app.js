@@ -348,142 +348,169 @@ document.addEventListener('DOMContentLoaded', loadHomepage);
 // ═══════════════════════════════════════════════════════════════════
 window.initCustomSelects = function (opts) {
   const ICONS = {
-    genre:   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
-    year:    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-    quality: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>',
-    lang:    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>',
-    sort:    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
+    genre: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.2V19l-3.6-2v-4.8L4 5Z"/></svg>',
+    year: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 9h18"/></svg>',
+    quality: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.2 6.8 1-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2L7 14 2.1 9.2l6.8-1L12 2Z"/></svg>',
+    lang: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5a15 15 0 0 1 0 19M12 2.5a15 15 0 0 0 0 19"/></svg>',
+    sort: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h12M4 18h8"/></svg>'
   };
-
-  // Per-id metadata map (fallback: guess from id)
   const META = Object.assign({
-    genreFilter:    { icon: ICONS.genre,   label: 'Genre' },
-    yearFilter:     { icon: ICONS.year,    label: 'Year' },
-    qualityFilter:  { icon: ICONS.quality, label: 'Quality' },
-    langFilter:     { icon: ICONS.lang,    label: 'Language' },
-    sortFilter:     { icon: ICONS.sort,    label: 'Sort By' },
+    genreFilter: { icon: ICONS.genre, label: 'Genre' },
+    yearFilter: { icon: ICONS.year, label: 'Year' },
+    qualityFilter: { icon: ICONS.quality, label: 'Quality' },
+    langFilter: { icon: ICONS.lang, label: 'Language' },
+    sortFilter: { icon: ICONS.sort, label: 'Sort By' }
   }, opts || {});
+  const entries = [];
 
-  // Close all open dropdowns
-  function closeAll(except) {
-    document.querySelectorAll('.custom-select').forEach(cs => {
-      if (cs !== except) cs.classList.remove('open');
+  function closeAll() {
+    entries.forEach(({ pill, panel }) => {
+      pill.classList.remove('open');
+      pill.setAttribute('aria-expanded', 'false');
+      panel.classList.remove('is-open');
     });
   }
 
-  // Build wrappers for each select
-  document.querySelectorAll('select.filter-select').forEach(select => {
-    // Skip if already wrapped
-    if (select.closest('.custom-select-wrapper')) return;
+  function placePanel(pill, panel) {
+    const rect = pill.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const width = Math.max(176, Math.min(280, Math.max(rect.width, 208), viewportWidth - 24));
+    const maxHeight = Math.max(140, Math.min(300, viewportHeight - 28));
+    panel.style.width = width + 'px';
+    panel.style.maxHeight = maxHeight + 'px';
+    const estimatedHeight = Math.min(panel.scrollHeight || 180, maxHeight);
+    let top = rect.bottom + 8;
+    if (top + estimatedHeight > viewportHeight - 12) {
+      const above = rect.top - estimatedHeight - 8;
+      top = above >= 12 ? above : Math.max(12, viewportHeight - estimatedHeight - 12);
+    }
+    panel.style.left = Math.max(12, Math.min(rect.left, viewportWidth - width - 12)) + 'px';
+    panel.style.top = top + 'px';
+  }
 
+  document.querySelectorAll('select.filter-select').forEach(select => {
+    if (select.closest('.custom-select-wrapper')) return;
     select.style.display = 'none';
 
-    // Determine meta — allow data attrs to override
-    const id = select.id;
-    let meta = META[id] || { icon: '', label: select.dataset.label || '' };
-    if (select.dataset.icon)  meta = { icon: select.dataset.icon,  label: meta.label };
-    if (select.dataset.label) meta.label = select.dataset.label;
-
-    // Wrapper
+    const meta = Object.assign(
+      { icon: '', label: select.dataset.label || '' },
+      META[select.id] || {},
+      select.dataset.label ? { label: select.dataset.label } : {},
+      select.dataset.icon ? { icon: select.dataset.icon } : {}
+    );
     const wrapper = document.createElement('div');
     wrapper.className = 'custom-select-wrapper';
     select.parentNode.insertBefore(wrapper, select);
     wrapper.appendChild(select);
 
-    // Pill button
-    const pill = document.createElement('div');
+    const pill = document.createElement('button');
+    pill.type = 'button';
     pill.className = 'custom-select';
-    pill.setAttribute('role', 'button');
-    pill.setAttribute('tabindex', '0');
+    pill.setAttribute('aria-expanded', 'false');
 
-    const iconEl  = document.createElement('span');
+    const iconEl = document.createElement('span');
     iconEl.className = 'filter-icon';
-    iconEl.innerHTML = meta.icon;
-
+    iconEl.innerHTML = meta.icon || '';
     const labelEl = document.createElement('span');
     labelEl.className = 'label-text';
     labelEl.textContent = select.options[select.selectedIndex]?.text || meta.label;
-
     const arrow = document.createElement('span');
     arrow.className = 'arrow';
-    arrow.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>';
-
-    pill.appendChild(iconEl);
-    pill.appendChild(labelEl);
-    pill.appendChild(arrow);
+    arrow.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+    pill.append(iconEl, labelEl, arrow);
     wrapper.appendChild(pill);
 
-    // Dropdown panel
+    // Menus are portalled to body to escape each filter's stacking context.
     const panel = document.createElement('div');
     panel.className = 'custom-options';
-
-    // Header label
+    panel.setAttribute('role', 'listbox');
     if (meta.label) {
-      const hdr = document.createElement('div');
-      hdr.className = 'custom-options-header';
-      hdr.textContent = meta.label;
-      panel.appendChild(hdr);
+      const header = document.createElement('div');
+      header.className = 'custom-options-header';
+      header.textContent = meta.label;
+      panel.appendChild(header);
     }
+    document.body.appendChild(panel);
 
-    // Options
     function buildOptions() {
-      // Remove old options (not the header)
-      Array.from(panel.querySelectorAll('.custom-option')).forEach(el => el.remove());
-
-      Array.from(select.options).forEach((opt, idx) => {
-        const item = document.createElement('div');
-        item.className = 'custom-option' + (idx === select.selectedIndex ? ' selected' : '');
-        item.textContent = opt.text;
+      panel.querySelectorAll('.custom-option').forEach(node => node.remove());
+      Array.from(select.options).forEach((option, index) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'custom-option' + (index === select.selectedIndex ? ' selected' : '');
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', index === select.selectedIndex ? 'true' : 'false');
+        item.textContent = option.text;
         item.addEventListener('click', () => {
-          select.selectedIndex = idx;
-          labelEl.textContent = opt.text;
-          panel.querySelectorAll('.custom-option').forEach(c => c.classList.remove('selected'));
-          item.classList.add('selected');
-          pill.classList.remove('open');
-          pill.classList.toggle('has-value', idx > 0);
-          select.dispatchEvent(new Event('change'));
+          select.selectedIndex = index;
+          labelEl.textContent = option.text;
+          pill.classList.toggle('has-value', index > 0);
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          closeAll();
         });
         panel.appendChild(item);
       });
     }
     buildOptions();
-    wrapper.appendChild(panel);
 
-    // Re-sync if native select changes programmatically (e.g. reset)
     select.addEventListener('change', () => {
-      const si = select.selectedIndex;
-      labelEl.textContent = select.options[si]?.text || meta.label;
-      pill.classList.toggle('has-value', si > 0);
-      panel.querySelectorAll('.custom-option').forEach((c, i) => {
-        c.classList.toggle('selected', i === si);
+      const index = select.selectedIndex;
+      labelEl.textContent = select.options[index]?.text || meta.label;
+      pill.classList.toggle('has-value', index > 0);
+      panel.querySelectorAll('.custom-option').forEach((node, optionIndex) => {
+        node.classList.toggle('selected', optionIndex === index);
+        node.setAttribute('aria-selected', optionIndex === index ? 'true' : 'false');
       });
     });
 
-    // If options are added dynamically after init (e.g. year dropdown filled by JS)
-    // observe mutations and rebuild
-    new MutationObserver(() => buildOptions())
-      .observe(select, { childList: true });
+    // Year options are inserted dynamically after the page is parsed.
+    if ('MutationObserver' in window) new MutationObserver(buildOptions).observe(select, { childList: true });
 
-    // Toggle open on click/keyboard
-    pill.addEventListener('click', e => {
-      e.stopPropagation();
-      const isOpen = pill.classList.contains('open');
+    pill.addEventListener('click', event => {
+      event.stopPropagation();
+      const wasOpen = pill.classList.contains('open');
       closeAll();
-      pill.classList.toggle('open', !isOpen);
+      if (!wasOpen) {
+        pill.classList.add('open');
+        pill.setAttribute('aria-expanded', 'true');
+        panel.classList.add('is-open');
+        placePanel(pill, panel);
+      }
     });
-    pill.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pill.click(); }
-      if (e.key === 'Escape') pill.classList.remove('open');
+    pill.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        closeAll();
+        pill.focus();
+      }
     });
+    panel.addEventListener('click', event => event.stopPropagation());
+    entries.push({ pill, panel });
   });
 
-  // Close when clicking outside
-  if (!window._customSelectDocListener) {
-    window._customSelectDocListener = true;
-    document.addEventListener('click', () => closeAll());
+  if (!window._xloopCustomSelectCloseBound) {
+    window._xloopCustomSelectCloseBound = true;
+    const closePortals = () => {
+      document.querySelectorAll('.custom-select.open').forEach(pill => {
+        pill.classList.remove('open');
+        pill.setAttribute('aria-expanded', 'false');
+      });
+      document.querySelectorAll('.custom-options.is-open').forEach(panel => panel.classList.remove('is-open'));
+    };
+    document.addEventListener('click', event => {
+      if (event.target.closest('.custom-select-wrapper') || event.target.closest('.custom-options')) return;
+      closePortals();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closePortals();
+    });
+    document.addEventListener('scroll', event => {
+      if (event.target instanceof Element && event.target.closest('.custom-options')) return;
+      closePortals();
+    }, true);
+    window.addEventListener('resize', closePortals, { passive: true });
   }
 };
-
 // Mobile Menu Logic — works for pages with inline overlay (index.html) and without
 function openMobileNav() {
   let menu = document.getElementById('mobileNavOverlay');
@@ -578,94 +605,70 @@ document.addEventListener('click', function (event) {
   recoverMobileNavScrollLock();
 })();
 
-/* Shared Cinejoy-style compact mobile chrome, available on every XLOOP public page. */
+/* Cinejoy-style top navigation pill shared across all public pages. */
 (function(){
   function installMobileChrome(){
     if(!document.querySelector('.mobile-brandbar')){
       const header=document.createElement('div');
       header.className='mobile-brandbar';
-      header.setAttribute('aria-label','XLOOP quick header');
+      header.setAttribute('aria-label','XLOOP brand');
       header.innerHTML='<a href="/" class="mobile-brandmark" aria-label="XLOOP home"><span class="mobile-brand-symbol">X</span><span class="mobile-brand-word">XLOOP</span></a>';
       document.body.appendChild(header);
     }
-    let dock=document.querySelector('.mobile-dock');
-    if(!dock){
-      dock=document.createElement('nav');
-      dock.className='mobile-dock';
-      dock.setAttribute('aria-label','Quick navigation');
-      document.body.appendChild(dock);
+
+    // Replace the old bottom dock with the compact top-right navigation pill.
+    document.querySelectorAll('.mobile-dock,.mobile-back-top,.mobile-chat-control').forEach(node=>node.remove());
+
+    const items=[
+      {href:'/',label:'Home',key:'home',svg:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>'},
+      {href:'/movies.html',label:'Movies',key:'movies',svg:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/>'},
+      {href:'/shows.html',label:'Shows',key:'shows',svg:'<rect x="3" y="6" width="18" height="14" rx="2"/><path d="m8 3 4 3 4-3"/>'},
+      {href:'/anime.html',label:'Anime',key:'anime',svg:'<path d="M12 3 21 8v8l-9 5-9-5V8l9-5Z"/><path d="m8 11 2 2 6-4"/>'},
+      {href:'/collections.html',label:'Collections',key:'collections',svg:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>'},
+      {href:'/search.html',label:'Search',key:'search',svg:'<circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.5 4.5"/>'},
+      {href:'/search.html',label:'Requests',key:'requests',svg:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/>'}
+    ];
+
+    let nav=document.querySelector('.mobile-top-pill');
+    if(!nav){
+      nav=document.createElement('nav');
+      nav.className='mobile-top-pill';
+      nav.setAttribute('aria-label','Quick navigation');
+      document.body.appendChild(nav);
     }
-    /* One shared six-item dock on every public page.
-       The final Requests-style chat shortcut reuses the existing top-right action. */
-    dock.innerHTML=
-      '<a href="/" class="dock-link" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></a>'+
-      '<a href="/movies.html" class="dock-link" aria-label="Movies" title="Movies"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="m4 9 16-5M4 15l16-5M8 4l4 5M16 4l4 5M8 15l4 5M16 15l4 5"/></svg></a>'+
-      '<a href="/search.html" class="dock-link dock-search" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.5 4.5"/></svg></a>'+
-      '<a href="/shows.html" class="dock-link" aria-label="TV Shows" title="TV Shows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="m8 3 4 3 4-3"/></svg></a>'+
-      '<a href="/collections.html" class="dock-link" aria-label="Collections" title="Collections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg></a>'+
-      '<a href="/search.html" class="dock-link dock-request" aria-label="Request shortcut" title="Request"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/></svg></a>';
-    let backTop=document.querySelector('.mobile-back-top');
-    if(!backTop){
-      backTop=document.createElement('button');
-      backTop.className='mobile-back-top';
-      backTop.type='button';
-      backTop.setAttribute('aria-label','Back to top');
-      backTop.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 14 7-7 7 7M12 7v13"/></svg>';
-      document.body.appendChild(backTop);
-    }
-    const path=window.location.pathname.replace(/\/$/,'')||'/';
-    document.querySelectorAll('.dock-link').forEach(link=>{
-      const href=link.getAttribute('href');
-      const active=(path==='/'&&href==='/')||
-        (href==='/movies.html'&&(path==='/movies.html'||path==='/anime.html'))||
-        (href==='/shows.html'&&path==='/shows.html')||
-        (href==='/collections.html'&&path==='/collections.html')||
-        (href==='/search.html'&&(path==='/search.html'||path==='/watch.html')&&!link.classList.contains('dock-request'));
-      link.classList.toggle('active',active);
+    nav.innerHTML=items.map(item=>
+      '<a class="mobile-pill-link mobile-pill-'+item.key+'" href="'+item.href+'" aria-label="'+item.label+'" title="'+item.label+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+item.svg+'</svg></a>'
+    ).join('');
+
+    const rawPath=window.location.pathname;
+    const path=rawPath.length>1 && rawPath.charAt(rawPath.length-1)==='/' ? rawPath.slice(0,-1) : rawPath;
+    nav.querySelectorAll('.mobile-pill-link').forEach(link=>{
+      const itemClass=Array.from(link.classList).find(name=>name.indexOf('mobile-pill-')===0);
+      const key=itemClass.slice('mobile-pill-'.length);
+      const active=(key==='home'&&path==='/')||
+        (key==='movies'&&path==='/movies.html')||
+        (key==='shows'&&path==='/shows.html')||
+        (key==='anime'&&path==='/anime.html')||
+        (key==='collections'&&path==='/collections.html')||
+        (key==='search'&&(path==='/search.html'||path==='/watch.html'));
+      if(active) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
     });
-    dock = document.querySelector('.mobile-dock');
-    if (dock && !dock.dataset.liquidGlassReady) {
-      dock.dataset.liquidGlassReady = 'true';
 
-      const moveGlass = event => {
-        const point = event.touches && event.touches[0] ? event.touches[0] : event;
-        const rect = dock.getBoundingClientRect();
-        dock.style.setProperty('--dock-glow-x', Math.max(0, Math.min(rect.width, point.clientX - rect.left)) + 'px');
-        dock.style.setProperty('--dock-glow-y', Math.max(0, Math.min(rect.height, point.clientY - rect.top)) + 'px');
-      };
-      const resetGlass = () => {
-        dock.style.setProperty('--dock-glow-x', '50%');
-        dock.style.setProperty('--dock-glow-y', '0%');
-      };
-      const positionActiveGlass = () => {
-        const active = dock.querySelector('.dock-link.active');
-        if (!active) {
-          delete dock.dataset.searchActive;
-          return;
-        }
-        if (active.classList.contains('dock-search')) {
-          dock.dataset.searchActive = 'true';
-          return;
-        }
-        delete dock.dataset.searchActive;
-        const dockRect = dock.getBoundingClientRect();
-        const linkRect = active.getBoundingClientRect();
-        dock.style.setProperty('--dock-active-left', (linkRect.left - dockRect.left - 3) + 'px');
-        dock.style.setProperty('--dock-active-width', (linkRect.width + 6) + 'px');
-      };
-
-      dock.addEventListener('pointermove', moveGlass, { passive: true });
-      dock.addEventListener('pointerdown', moveGlass, { passive: true });
-      dock.addEventListener('pointerleave', resetGlass, { passive: true });
-      window.addEventListener('resize', positionActiveGlass, { passive: true });
-      requestAnimationFrame(positionActiveGlass);
+    const navRight=document.querySelector('.navbar .nav-right');
+    if(navRight&&!navRight.querySelector('.nav-request-icon')){
+      const request=document.createElement('a');
+      request.href='/search.html';
+      request.className='nav-request-icon';
+      request.setAttribute('aria-label','Requests');
+      request.title='Requests';
+      request.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.8 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/><path d="M8 8h8M8 11h5"/></svg>';
+      const search=navRight.querySelector('.nav-search-icon');
+      if(search) search.insertAdjacentElement('afterend',request);
+      else navRight.appendChild(request);
     }
-
-    const update=()=>backTop.classList.toggle('visible',window.scrollY>520);
-    window.addEventListener('scroll',update,{passive:true});
-    backTop.addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
-    update();
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installMobileChrome,{once:true});
+
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',installMobileChrome,{once:true});
   else installMobileChrome();
 })();
