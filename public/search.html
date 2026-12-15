@@ -302,7 +302,16 @@
 
     // Shorten the search hint on narrow screens so it never clips.
     const mobileSearchHint = window.matchMedia('(max-width: 520px)');
-    const syncSearchHint = () => { mainInput.placeholder = mobileSearchHint.matches ? 'Search titles...' : mainInput.dataset.desktopPlaceholder; };
+    // Resolve the input from the DOM here: this runs before the later mainInput
+    // const declaration, so referencing mainInput would trigger a TDZ ReferenceError
+    // and abort every search handler below this point.
+    const syncSearchHint = () => {
+      const input = document.getElementById('mainSearchInput');
+      if (!input) return;
+      input.placeholder = mobileSearchHint.matches
+        ? 'Search titles...'
+        : (input.dataset.desktopPlaceholder || 'Search movies, TV shows, anime...');
+    };
     syncSearchHint();
     mobileSearchHint.addEventListener?.('change', syncSearchHint);
 
