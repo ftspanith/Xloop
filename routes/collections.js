@@ -191,6 +191,42 @@ const PERSON_GROUPS = {
     ['Andrew Garfield',['Andrew Garfield']],
     ['Tom Holland',['Tom Holland']]
   ]},
+  'bollywood-heroes': {region:'bollywood',title:'Bollywood Heroes',label:'Heroes',kind:'people',people:[
+    ['Shah Rukh Khan',['Shah Rukh Khan']],
+    ['Salman Khan',['Salman Khan']],
+    ['Aamir Khan',['Aamir Khan']],
+    ['Akshay Kumar',['Akshay Kumar']],
+    ['Ajay Devgn',['Ajay Devgn']],
+    ['Hrithik Roshan',['Hrithik Roshan']],
+    ['Ranbir Kapoor',['Ranbir Kapoor']],
+    ['Ranveer Singh',['Ranveer Singh']],
+    ['Vicky Kaushal',['Vicky Kaushal']],
+    ['Varun Dhawan',['Varun Dhawan']],
+    ['Kartik Aaryan',['Kartik Aaryan']],
+    ['Tiger Shroff',['Tiger Shroff']],
+    ['Shahid Kapoor',['Shahid Kapoor']],
+    ['John Abraham',['John Abraham']],
+    ['Sunny Deol',['Sunny Deol']],
+    ['Sidharth Malhotra',['Sidharth Malhotra']]
+  ]},
+  'bollywood-heroines': {region:'bollywood',title:'Bollywood Heroines',label:'Heroines',kind:'people',people:[
+    ['Deepika Padukone',['Deepika Padukone']],
+    ['Alia Bhatt',['Alia Bhatt']],
+    ['Kareena Kapoor',['Kareena Kapoor']],
+    ['Katrina Kaif',['Katrina Kaif']],
+    ['Priyanka Chopra',['Priyanka Chopra']],
+    ['Kiara Advani',['Kiara Advani']],
+    ['Kriti Sanon',['Kriti Sanon']],
+    ['Shraddha Kapoor',['Shraddha Kapoor']],
+    ['Anushka Sharma',['Anushka Sharma']],
+    ['Taapsee Pannu',['Taapsee Pannu']],
+    ['Vidya Balan',['Vidya Balan']],
+    ['Janhvi Kapoor',['Janhvi Kapoor']],
+    ['Sara Ali Khan',['Sara Ali Khan']],
+    ['Triptii Dimri',['Triptii Dimri']],
+    ['Yami Gautam',['Yami Gautam']],
+    ['Mrunal Thakur',['Mrunal Thakur']]
+  ]},
   'kollywood-heroes-tier-1': {region:'kollywood',title:'Kollywood Heroes — Tier 1',label:'Heroes · Tier 1',kind:'people',tier:'TIER 1',people:[
     ['Rajinikanth',['Rajinikanth']],
     ['Vijay',['Joseph Vijay','Vijay']],
@@ -260,6 +296,8 @@ function mergePersonGroup(region,title,label,sourceIds) {
 }
 const MERGED_PERSON_GROUPS = {
   'tfi-heroines': mergePersonGroup('tfi','TFI Heroines','Heroines',['tfi-heroines-tier-1','tfi-heroines-tier-2','tfi-heroines-tier-3']),
+  'bollywood-heroes': mergePersonGroup('bollywood','Bollywood Heroes','Heroes',['bollywood-heroes']),
+  'bollywood-heroines': mergePersonGroup('bollywood','Bollywood Heroines','Heroines',['bollywood-heroines']),
   'kollywood-heroes': mergePersonGroup('kollywood','Kollywood Heroes','Heroes',['kollywood-heroes-tier-1','kollywood-heroes-tier-2']),
   'kollywood-heroines': mergePersonGroup('kollywood','Kollywood Heroines','Heroines',['kollywood-heroines-tier-1','kollywood-heroines-tier-2']),
   'mollywood-heroes': mergePersonGroup('mollywood','Mollywood Heroes','Heroes',['mollywood-heroes-tier-1','mollywood-heroes-tier-2']),
@@ -319,13 +357,9 @@ const REGION_DEFS = [
     {id:'hollywood-spider-stars',label:'Spider-Man Stars',kind:'people'},
     ...Object.entries(FILM_GROUPS).map(([id,g])=>({id,label:g.label,kind:g.kind}))
   ]},
-  {id:'kollywood',label:'Kollywood Collections',description:'Tamil cinema · heroes and heroines',groups:[
-    {id:'kollywood-heroes',label:'Heroes',kind:'people'},
-    {id:'kollywood-heroines',label:'Heroines',kind:'people'}
-  ]},
-  {id:'mollywood',label:'Mollywood Collections',description:'Malayalam cinema · heroes and heroines',groups:[
-    {id:'mollywood-heroes',label:'Heroes',kind:'people'},
-    {id:'mollywood-heroines',label:'Heroines',kind:'people'}
+  {id:'bollywood',label:'Bollywood Collections',description:'Hindi cinema · heroes and heroines',groups:[
+    {id:'bollywood-heroes',label:'Heroes',kind:'people'},
+    {id:'bollywood-heroines',label:'Heroines',kind:'people'}
   ]}
 ];
 
