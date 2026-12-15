@@ -295,3 +295,165 @@ body.collections-body .collections-footer-bottom{display:flex;justify-content:sp
  html{scroll-behavior:auto}
  body.collections-body *,body.collections-body *::before,body.collections-body *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+
+/* XLOOP signature red treatment — shared by the discovery index and profiles. */
+body.collections-body{
+  background:
+    radial-gradient(ellipse 66% 42% at 0% 0%,rgba(145,10,30,.34),transparent 72%),
+    radial-gradient(ellipse 52% 48% at 100% 25%,rgba(96,8,24,.22),transparent 70%),
+    linear-gradient(180deg,#14070b 0%,#090709 48%,#100609 100%)!important;
+  background-attachment:scroll!important;
+}
+body.collections-body .collection-discovery-hero{
+  border-top:1px solid rgba(242,35,52,.28);
+  border-bottom-color:rgba(239,35,52,.2);
+  background:
+    radial-gradient(ellipse 58% 95% at 100% 0%,rgba(190,12,37,.3),transparent 72%),
+    radial-gradient(ellipse 40% 70% at 0% 100%,rgba(93,8,25,.26),transparent 72%),
+    linear-gradient(112deg,#1a080e 0%,#10080c 52%,#16070d 100%)!important;
+}
+body.collections-body .collection-discovery-hero::before{
+  opacity:.09;
+  background-image:
+    linear-gradient(rgba(255,70,86,.14) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,70,86,.14) 1px,transparent 1px);
+}
+body.collections-body .collection-discovery-hero h1 em,
+body.collections-body .heading-period{color:#ff3348!important}
+body.collections-body .collection-eyebrow{color:rgba(255,175,181,.82)}
+body.collections-body .collection-eyebrow-mark{
+  background:#ff263f;
+  box-shadow:0 0 0 5px rgba(255,38,63,.13),0 0 20px rgba(255,38,63,.58);
+}
+body.collections-body .collection-search-form{
+  border-color:rgba(239,35,52,.58);
+  background:linear-gradient(105deg,rgba(82,12,27,.48),rgba(28,13,20,.8))!important;
+  box-shadow:inset 0 1px rgba(255,255,255,.06),0 12px 30px rgba(0,0,0,.28),0 0 0 3px rgba(239,35,52,.055);
+}
+body.collections-body .collection-search-form:focus-within{
+  border-color:#ff354b;
+  box-shadow:inset 0 1px rgba(255,255,255,.08),0 0 0 3px rgba(239,35,52,.16),0 14px 32px rgba(0,0,0,.3);
+}
+body.collections-body .collection-search-icon{color:#ff9aa4}
+body.collections-body .collection-search-clear{
+  border-color:rgba(255,91,108,.32);
+  background:rgba(239,35,52,.14);
+}
+body.collections-body .collection-search-clear:hover{background:#d9112a}
+body.collections-body .sort-pills{
+  border-color:rgba(255,79,96,.24);
+  background:rgba(13,5,9,.52);
+}
+body.collections-body .sort-pill.active{
+  border-color:rgba(255,75,92,.62);
+  background:linear-gradient(135deg,#f02740,#a90820);
+  color:#fff;
+  box-shadow:0 5px 16px rgba(201,10,35,.25),inset 0 1px rgba(255,255,255,.18);
+}
+body.collections-body .collections-stats strong{color:#ff596b}
+body.collections-body .collection-section-kicker{color:#ff6877}
+body.collections-body .collection-section-kicker i{background:#ef263e}
+body.collections-body .collection-result-count strong{color:#ff5368}
+body.collections-body .hero-collection-card{
+  border-color:rgba(255,74,91,.17)!important;
+  background:linear-gradient(180deg,#1a0c12,#10090d)!important;
+  box-shadow:0 13px 30px rgba(0,0,0,.28),inset 0 1px rgba(255,95,109,.08)!important;
+}
+body.collections-body .hero-card-media{
+  background:
+    radial-gradient(ellipse at 50% 24%,rgba(190,20,43,.56),transparent 54%),
+    linear-gradient(145deg,#40101c,#160b11 76%);
+}
+body.collections-body .hero-card-media::after{
+  background:linear-gradient(180deg,rgba(8,3,7,.02) 20%,rgba(7,3,7,.2) 48%,rgba(8,2,7,.9));
+}
+body.collections-body .hero-card-placeholder{
+  color:rgba(255,215,219,.56);
+  background:radial-gradient(ellipse at 50% 31%,rgba(255,35,61,.34),transparent 56%),linear-gradient(145deg,#49111f,#140a10);
+}
+body.collections-body .hero-card-index,
+body.collections-body .hero-card-total{
+  border-color:rgba(255,111,126,.36);
+  background:rgba(22,5,11,.78);
+}
+body.collections-body .hero-card-kicker{color:#ff7180}
+body.collections-body .hero-card-meta{border-top-color:rgba(255,73,91,.18)}
+@media(hover:hover){
+  body.collections-body .hero-collection-card:hover{
+    border-color:rgba(255,66,85,.55)!important;
+    box-shadow:0 22px 42px rgba(0,0,0,.43),0 0 26px rgba(239,35,52,.16),inset 0 1px rgba(255,120,133,.16)!important;
+  }
+}
+body.collections-body .profile-banner{
+  border-color:rgba(255,55,75,.3)!important;
+  background:
+    radial-gradient(ellipse at 82% 30%,rgba(189,12,37,.28),transparent 48%),
+    linear-gradient(115deg,#210810,#0d080c 72%,#1a080e)!important;
+  box-shadow:0 25px 58px rgba(0,0,0,.4),inset 0 1px rgba(255,98,115,.1)!important;
+}
+body.collections-body .profile-banner-shade{
+  background:
+    linear-gradient(90deg,#0c070a 0%,rgba(12,7,10,.94) 23%,rgba(12,7,10,.7) 48%,rgba(12,7,10,.08) 100%),
+    linear-gradient(0deg,rgba(12,7,10,.7),transparent 58%)!important;
+}
+body.collections-body .profile-kicker{
+  border-color:rgba(255,61,82,.48);
+  background:rgba(208,13,39,.18);
+  color:#ffabb3;
+}
+body.collections-body .profile-kicker i{background:#ff3048;box-shadow:0 0 12px rgba(255,48,72,.65)}
+body.collections-body .profile-banner-copy h1{text-shadow:0 8px 36px rgba(0,0,0,.55)}
+body.collections-body .profile-explore-btn{
+  border-color:rgba(255,155,164,.25);
+  background:linear-gradient(135deg,#ff263f 0%,#d20d2b 55%,#8f061c 100%);
+  box-shadow:0 10px 26px rgba(207,8,35,.3),inset 0 1px rgba(255,255,255,.2);
+}
+body.collections-body .profile-explore-btn:hover{box-shadow:0 14px 30px rgba(207,8,35,.38)}
+body.collections-body .filmography-toolbar{
+  border-color:rgba(255,59,79,.2)!important;
+  background:linear-gradient(110deg,rgba(93,8,25,.2),rgba(255,255,255,.012)),#10090d!important;
+  box-shadow:0 13px 30px rgba(0,0,0,.22),inset 0 1px rgba(255,76,94,.07)!important;
+}
+body.collections-body .hero-search:focus-within,
+body.collections-body .collections-select:focus{
+  border-color:rgba(255,53,76,.8)!important;
+  box-shadow:0 0 0 3px rgba(239,35,52,.13)!important;
+}
+body.collections-body .filmography-grid>.card{
+  border-color:rgba(255,65,84,.14)!important;
+  background:linear-gradient(180deg,#1a0c12,#10090d)!important;
+}
+body.collections-body .filmography-grid>.card .card-info{background:linear-gradient(180deg,#1b0e13,#110a0e)!important}
+@media(hover:hover){
+  body.collections-body .filmography-grid>.card:hover{
+    border-color:rgba(255,65,84,.45)!important;
+    box-shadow:0 17px 34px rgba(0,0,0,.4),0 0 18px rgba(239,35,52,.1)!important;
+  }
+}
+body.collections-body .filmography-load-more{
+  border-color:rgba(255,64,83,.42);
+  background:linear-gradient(135deg,rgba(187,10,36,.22),rgba(80,8,23,.18));
+}
+body.collections-body .filmography-load-more:hover{
+  border-color:#ff4259;
+  background:linear-gradient(135deg,#d91431,#810b20);
+}
+body.collections-body .collections-footer{
+  border-top-color:rgba(255,52,72,.22);
+  background:linear-gradient(180deg,#15080d,#090709);
+}
+body.collections-body .collections-footer-top .nav-logo{color:#ff4056}
+body.collections-body .collections-footer-bottom{border-top-color:rgba(255,61,79,.15)}
+body.collections-body #collectionDiscoveryHero[hidden]{display:none!important}
+@media(max-width:680px){
+  body.collections-body .collection-discovery-hero{
+    border-top-color:rgba(255,50,70,.32);
+    background:
+      radial-gradient(ellipse 90% 55% at 90% 0%,rgba(190,12,37,.34),transparent 72%),
+      linear-gradient(118deg,#210810,#0b080c 82%)!important;
+  }
+  body.collections-body .collection-search-form{min-height:56px}
+  body.collections-body .hero-collection-card{box-shadow:0 10px 23px rgba(0,0,0,.32),inset 0 1px rgba(255,95,109,.08)!important}
+  body.collections-body .profile-banner{border-color:rgba(255,52,72,.34)!important}
+}
