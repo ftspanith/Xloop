@@ -731,27 +731,41 @@ function installXloopMotionSystem() {
       element.checked===true?'checked':''
     ].join('|');
   }
-  function registerState(element){
+  function isSelectedState(element){
+    return element.classList.contains('active')||
+      element.classList.contains('selected')||
+      element.classList.contains('current')||
+      element.getAttribute('aria-pressed')==='true'||
+      element.getAttribute('aria-selected')==='true'||
+      element.getAttribute('aria-current')==='page'||
+      element.getAttribute('aria-expanded')==='true'||
+      element.getAttribute('data-state')==='active'||
+      element.checked===true;
+  }
+  function registerState(element,animateInserted=false){
     if(!element||element.nodeType!==1||!element.matches(stateSelector))return;
     if(element.dataset.xloopStateReady==='true')return;
     element.dataset.xloopStateSignature=stateSignature(element);
     element.dataset.xloopStateReady='true';
     element.classList.add('xloop-stateful');
+    if(animateInserted&&isSelectedState(element)){
+      requestAnimationFrame(()=>{if(element.isConnected)animateStateChange(element);});
+    }
   }
   function animateStateChange(element){
     element.classList.remove('xloop-state-change');
     void element.offsetWidth;
     element.classList.add('xloop-state-change');
   }
-  function scan(root){
+  function scan(root,animateInserted=false){
     if(!root)return;
     if(root.nodeType===1&&root.matches){
       if(root.matches(selector+',p'))register(root);
-      if(root.matches(stateSelector))registerState(root);
+      if(root.matches(stateSelector))registerState(root,animateInserted);
     }
     if(root.querySelectorAll){
       root.querySelectorAll(selector+',p').forEach(register);
-      root.querySelectorAll(stateSelector).forEach(registerState);
+      root.querySelectorAll(stateSelector).forEach(element=>registerState(element,animateInserted));
     }
   }
   scan(body);
@@ -774,7 +788,7 @@ function installXloopMotionSystem() {
       records.forEach(record=>{
         if(record.type==='childList'){
           record.addedNodes.forEach(node=>{
-            if(node.nodeType===1)scan(node);
+            if(node.nodeType===1)scan(node,true);
             else if(node.nodeType===3)refreshText(record.target);
           });
           if(record.target&&record.target.nodeType===1)refreshText(record.target);
@@ -805,8 +819,17 @@ function installXloopMotionSystem() {
     if(event.key==='Enter'||event.key===' ' )pressStart(event);
   },true);
   body.addEventListener('keyup',pressEnd,true);
+  body.addEventListener('click',event=>{
+    const target=event.target&&event.target.closest?event.target.closest(pressSelector):null;
+    if(!target||target.getAttribute('aria-disabled')==='true')return;
+    requestAnimationFrame(()=>{
+      requestAnimationFrame(()=>{
+        if(target.isConnected)animateStateChange(target);
+      });
+    });
+  },true);
 
-  const motionCss='/css/motion-system.css?v=xloop-motion-system-20261216-3';
+  const motionCss='/css/motion-system.css?v=xloop-motion-system-20261216-4';
   const already=document.querySelector('link[data-xloop-motion-css]');
   if(already){
     if(already.sheet)body.classList.add('xloop-motion-ready');

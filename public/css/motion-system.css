@@ -240,3 +240,51 @@ body.xloop-motion-ready .xloop-motion-item.xloop-motion-visible{
   body:not(.admin-body) .mobile-dock .dock-link,
   body:not(.admin-body) .mobile-dock .dock-search::before{transition:none!important;animation:none!important}
 }
+
+
+/* Reliable button feedback: independent of motion-ready loading state. */
+body:not(.admin-body) .xloop-stateful{
+  -webkit-tap-highlight-color:transparent;
+  transform-origin:center;
+  transition:
+    color .26s ease,
+    background-color .28s ease,
+    border-color .28s ease,
+    box-shadow .3s ease,
+    transform .22s cubic-bezier(.2,.8,.2,1),
+    filter .22s ease;
+}
+body:not(.admin-body) .xloop-pressing{
+  transform:scale(.955)!important;
+  filter:brightness(1.18)!important;
+  transition:transform .12s cubic-bezier(.2,.8,.2,1),filter .12s ease!important;
+}
+body:not(.admin-body) .xloop-state-change{
+  animation:xloopButtonStateChange .48s cubic-bezier(.18,.82,.22,1) both!important;
+}
+@keyframes xloopButtonStateChange{
+  0%{transform:scale(.94);filter:brightness(1.18)}
+  48%{transform:scale(1.04);filter:brightness(1.1)}
+  76%{transform:scale(.99);filter:brightness(1.025)}
+  100%{transform:scale(1);filter:none}
+}
+body:not(.admin-body) .sort-pill,
+body:not(.admin-body) .collection-region-tab,
+body:not(.admin-body) .collection-group-tab,
+body:not(.admin-body) .dock-link,
+body:not(.admin-body) .nav-link,
+body:not(.admin-body) [role="tab"]{
+  transition:color .28s ease,background-color .28s ease,border-color .28s ease,box-shadow .32s ease,transform .24s cubic-bezier(.2,.8,.2,1)!important;
+}
+body:not(.admin-body) .sort-pill::after,
+body:not(.admin-body) .collection-region-tab::after,
+body:not(.admin-body) .collection-group-tab::after{
+  transition:transform .36s cubic-bezier(.2,.8,.2,1),opacity .26s ease!important;
+}
+@media(prefers-reduced-motion:reduce){
+  body:not(.admin-body) .xloop-stateful,
+  body:not(.admin-body) .xloop-pressing,
+  body:not(.admin-body) .xloop-state-change{
+    animation:none!important;transition:none!important;transform:none!important;filter:none!important;
+  }
+}

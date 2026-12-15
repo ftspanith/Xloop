@@ -61,3 +61,14 @@ test('section subtitles and short subheading copy are included in the reveal sca
   assert.match(app,/characterData:true/);
   assert.match(css,/xloop-motion-subheading/);
 });
+
+
+test('newly inserted selected controls animate and clicks get reliable post-handler feedback',()=>{
+  assert.match(app,/function isSelectedState/);
+  assert.match(app,/function registerState\\(element,animateInserted=false\\)/);
+  assert.match(app,/scan\\(node,true\\)/);
+  assert.match(app,/body\\.addEventListener\\('click'/);
+  assert.match(css,/body:not\\(\\.admin-body\\) \\.xloop-state-change/);
+  assert.match(css,/body:not\\(\\.admin-body\\) \\.xloop-pressing/);
+  assert.match(css,/xloopButtonStateChange/);
+});
