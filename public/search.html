@@ -208,14 +208,14 @@
 
   <!-- SEARCH HERO -->
   <div class="search-hero">
-    <div class="search-title">Find your next favorite story</div>
+    <h1 class="search-title">Find your next favorite story</h1>
 
     <div class="search-input-outer">
       <form class="search-input-wrap" id="mainSearchForm" autocomplete="off">
         <span class="si-icon">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
         </span>
-        <input type="text" id="mainSearchInput" placeholder="Search movies, TV shows, anime..." autofocus aria-label="Search movies, TV shows and anime" aria-autocomplete="list" aria-controls="searchSuggestions" aria-expanded="false" spellcheck="false">
+        <input type="text" id="mainSearchInput" placeholder="Search movies, TV shows, anime..." data-desktop-placeholder="Search movies, TV shows, anime..." autofocus aria-label="Search movies, TV shows and anime" aria-autocomplete="list" aria-controls="searchSuggestions" aria-expanded="false" spellcheck="false">
         <button type="submit">Search</button>
       </form>
       <!-- Live autocomplete dropdown -->
@@ -295,6 +295,12 @@
         runSearch(q, 1);
       }
     });
+
+    // Shorten the search hint on narrow screens so it never clips.
+    const mobileSearchHint = window.matchMedia('(max-width: 520px)');
+    const syncSearchHint = () => { mainInput.placeholder = mobileSearchHint.matches ? 'Search titles...' : mainInput.dataset.desktopPlaceholder; };
+    syncSearchHint();
+    mobileSearchHint.addEventListener?.('change', syncSearchHint);
 
     // ── Navbar scroll ───────────────────────────────────────────────────────────
     window.addEventListener('scroll', () => {
