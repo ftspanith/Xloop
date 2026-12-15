@@ -348,7 +348,15 @@ router.get('/', async (req, res) => {
     const lim  = safeLimit(limit, isAdmin);
     const skip = (Math.max(1, parseInt(page)) - 1) * lim;
     const [movies, total] = await Promise.all([
-      Movie.find(filter).sort(sortObj).skip(skip).limit(lim).select('-__v'),
+      Movie.find(filter)
+        .sort(sortObj)
+        .skip(skip)
+        .limit(lim)
+        // Public catalogue cards never use download variants. Keep this large
+        // nested payload for authenticated/admin callers only; watch detail
+        // still reads the full document through GET /api/movies/:id.
+        .select(isAdmin ? '-__v' : '-__v -downloads')
+        .lean(),
       Movie.countDocuments(filter),
     ]);
 
