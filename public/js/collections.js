@@ -117,7 +117,8 @@ async function loadCatalog(){
     const data=await api('/api/collections/groups');state.regions=Array.isArray(data.regions)?data.regions:[];
     if(!state.regions.length)throw new Error('No collection regions are configured');
     const params=new URLSearchParams(location.search),requestedGroup=params.get('group'),requestedRegion=params.get('region');
-    const foundRegion=state.regions.find(region=>region.id===requestedRegion);state.regionId=foundRegion?foundRegion.id:'tfi';
+    const ownerRegion=state.regions.find(region=>region.groups.some(group=>group.id===requestedGroup));
+    const foundRegion=state.regions.find(region=>region.id===requestedRegion)||ownerRegion;state.regionId=foundRegion?foundRegion.id:'tfi';
     const region=currentRegion(),groupExists=region.groups.some(group=>group.id===requestedGroup);
     state.groupId=groupExists?requestedGroup:(region.groups[0]?.id||'tfi-heroes');
     renderRegionTabs();await loadGroup(state.groupId,{updateUrl:false});
@@ -185,6 +186,7 @@ function backToCollections({pushHistory=true}={}){
 }
 function bind(){
   $('heroSearch').addEventListener('input',renderCurrentGroup);
+  $('heroSearchForm').addEventListener('submit',event=>{event.preventDefault();renderCurrentGroup();$('heroSearch').blur();});
   $('heroSearchClear').addEventListener('click',()=>{$('heroSearch').value='';renderCurrentGroup();$('heroSearch').focus();});
   $('collectionRegionTabs').addEventListener('click',event=>{
     const button=event.target.closest('[data-region]');if(!button)return;
