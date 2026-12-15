@@ -1,7 +1,8 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id);
-const state={heroes:[],movies:[],sort:'featured',previewCache:new Map(),previewPending:new Set()};
+const FILMOGRAPHY_PAGE_SIZE=24;
+const state={heroes:[],movies:[],sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE,previewCache:new Map(),previewPending:new Set()};
 const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
 async function api(url){
   const response=await fetch(url,{headers:{Accept:'application/json'}});
@@ -81,21 +82,28 @@ function renderFilmography(){
     if(sort==='title')return String(a.title).localeCompare(String(b.title));
     return (Number(b.year)||0)-(Number(a.year)||0);
   });
+  const visibleMovies=movies.slice(0,state.visibleMovies);
   $('filmographyCount').textContent=movies.length+' '+(movies.length===1?'movie':'movies');
   $('filmographySub').textContent=state.movies.length+' existing XLOOP movie cards matched to this hero’s TMDB cast credits.';
   $('filmographyEmpty').hidden=movies.length>0;
-  $('filmographyGrid').innerHTML=movies.map((movie,index)=>typeof window.createCard==='function'
+  $('filmographyGrid').innerHTML=visibleMovies.map((movie,index)=>typeof window.createCard==='function'
     ?window.createCard(movie,'movie',index)
     :'<a class="card" href="/watch.html?id='+movie._id+'&type=movie"><img class="card-img" src="'+(movie.poster||'')+'" alt=""><div class="card-info"><div class="card-title">'+movie.title+'</div><div class="card-sub">'+(movie.year||'')+' • Movie</div></div></a>'
   ).join('');
   Array.from($('filmographyGrid').children).forEach((card,index)=>{
-    const role=movies[index]&&movies[index].role;
+    const role=visibleMovies[index]&&visibleMovies[index].role;
     const info=card.querySelector('.card-info');
     if(role&&info){const line=document.createElement('div');line.className='film-credit-role';line.textContent='Role: '+role;info.appendChild(line);}
   });
+  const loadMoreWrap=$('filmographyLoadMoreWrap');
+  const loadMoreButton=$('filmographyLoadMore');
+  const remaining=movies.length-visibleMovies.length;
+  if(loadMoreWrap)loadMoreWrap.hidden=remaining<=0;
+  if(loadMoreButton&&remaining>0)loadMoreButton.textContent='Load '+Math.min(FILMOGRAPHY_PAGE_SIZE,remaining)+' more movies · '+remaining+' remaining';
   if(typeof window.activateLazyImages==='function')window.activateLazyImages();
 }
 async function loadProfile(slug){
+  state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;
   $('heroIndexView').hidden=true;$('heroProfileView').hidden=false;
   $('profileName').textContent='Loading...';$('profileBio').textContent='Loading biography and filmography...';
   $('filmographyGrid').innerHTML='<div class="collections-loading"><span></span><span></span><span></span></div>';
@@ -138,7 +146,8 @@ function bind(){
     if(card&&(!event.relatedTarget||!card.contains(event.relatedTarget)))loadPreview(card);
   });
   $('heroCollectionGrid').addEventListener('focusin',event=>{const card=event.target.closest('.hero-collection-card');if(card)loadPreview(card);});
-  ['filmSearch','filmYear','filmGenre','filmQuality','filmSort'].forEach(id=>$(id).addEventListener(id==='filmSearch'?'input':'change',renderFilmography));
+  ['filmSearch','filmYear','filmGenre','filmQuality','filmSort'].forEach(id=>$(id).addEventListener(id==='filmSearch'?'input':'change',()=>{state.visibleMovies=FILMOGRAPHY_PAGE_SIZE;renderFilmography();}));
+  $('filmographyLoadMore')?.addEventListener('click',()=>{state.visibleMovies+=FILMOGRAPHY_PAGE_SIZE;renderFilmography();});
   $('profileBack').addEventListener('click',backToHeroes);
   document.addEventListener('keydown',event=>{
     if(event.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&$('heroProfileView').hidden){event.preventDefault();$('heroSearch').focus();}
