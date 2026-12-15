@@ -1288,7 +1288,9 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     const sd = seasons[currentSeason];
     const haveCount = Object.keys(sd.eps).length;
     const totalCount = sd.tmdbCount || haveCount;
-    if (totalCount > 0) {
+    if (haveCount === 0 && sd.packs && sd.packs.length > 0) {
+      badge.innerHTML = '<span style="color:#79c98a;">Season Pack available</span>';
+    } else if (totalCount > 0) {
       const color = haveCount >= totalCount ? '#4caf50' : 'var(--accent)';
       badge.innerHTML = `<span style="color:${color};">${haveCount}/${totalCount} episodes available</span>`;
     } else {
