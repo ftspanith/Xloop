@@ -1,0 +1,44 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.join(__dirname,'..');
+const app=fs.readFileSync(path.join(root,'public/js/app.js'),'utf8');
+const css=fs.readFileSync(path.join(root,'public/css/motion-system.css'),'utf8');
+
+test('shared motion system observes headings, subheadings and dynamically inserted descriptions',()=>{
+  assert.match(app,/function installXloopMotionSystem/);
+  assert.match(app,/new MutationObserver/);
+  assert.match(app,/new IntersectionObserver/);
+  assert.match(app,/return 'title'/);
+  assert.match(app,/return 'copy'/);
+  assert.match(css,/xloop-motion-visible/);
+  assert.match(css,/prefers-reduced-motion:reduce/);
+});
+
+test('shared cards have side-left, side-right, slow-up and soft-fade reveal recipes',()=>{
+  assert.match(app,/side-left/);
+  assert.match(app,/side-right/);
+  assert.match(app,/slow-up/);
+  assert.match(app,/soft-fade/);
+  assert.match(css,/--xloop-card-from-x/);
+  assert.match(css,/--xloop-card-delay/);
+});
+
+test('all main content surfaces use the same app.js motion bootstrap',()=>{
+  const pages=['index','movies','shows','search','anime','watch','collections'];
+  for(const page of pages){
+    const html=fs.readFileSync(path.join(root,'public',page+'.html'),'utf8');
+    assert.match(html,/app\.js\?/);
+  }
+});
+
+test('anime, watch and collections show content-shaped skeletons while loading',()=>{
+  const anime=fs.readFileSync(path.join(root,'public/anime.html'),'utf8');
+  const watch=fs.readFileSync(path.join(root,'public/js/watch.js'),'utf8');
+  const collections=fs.readFileSync(path.join(root,'public/js/collections.js'),'utf8');
+  assert.match(anime,/showCardSkeletons\(container, 8\)/);
+  assert.match(watch,/showCardSkeletons\(target,6\)/);
+  assert.match(collections,/hero-card-skeleton/);
+});

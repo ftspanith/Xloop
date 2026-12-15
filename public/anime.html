@@ -152,13 +152,11 @@
       
       const container = document.getElementById('moviesGrid');
       
-      // Fade out
+      // Keep poster geometry steady while the anime catalogue request is in flight.
       container.classList.add('loading');
       container.classList.remove('loaded');
-      
-      await new Promise(r => setTimeout(r, 200));
-      container.innerHTML = '<div class="spinner"></div>';
-      container.classList.remove('loading');
+      if (typeof showCardSkeletons === 'function') showCardSkeletons(container, 8);
+      else container.innerHTML = '<div class="spinner"></div>';
       
       try {
         const res = await fetch(url, { cache: 'no-store' });

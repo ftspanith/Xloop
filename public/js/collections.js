@@ -21,8 +21,20 @@ function observeScrollCards(container,selector){
       observer.unobserve(entry.target);
     });
   },{root:null,rootMargin:'0px 0px 72px 0px',threshold:0.08});
+  const variants=[
+    {name:'side-left',x:-26,y:7,scale:.985},
+    {name:'side-right',x:26,y:7,scale:.985},
+    {name:'slow-up',x:0,y:21,scale:.975},
+    {name:'soft-fade',x:0,y:12,scale:.992}
+  ];
   cards.forEach((card,index)=>{
+    const motion=variants[index%variants.length];
     card.style.setProperty('--reveal-index',String(Math.min(index,8)));
+    card.style.setProperty('--xloop-card-from-x',motion.x+'px');
+    card.style.setProperty('--xloop-card-from-y',motion.y+'px');
+    card.style.setProperty('--xloop-card-from-scale',String(motion.scale));
+    card.style.setProperty('--xloop-card-delay',(index%6)*62+'ms');
+    card.dataset.xloopReveal=motion.name;
     cardRevealObserver.observe(card);
   });
 }
@@ -139,8 +151,16 @@ async function loadGroup(groupId,{updateUrl=true}={}){
   state.groupId=groupId;state.kind=group.kind||'people';state.sort='featured';$('heroSearch').value='';
   document.querySelectorAll('.sort-pill').forEach(button=>{const active=button.dataset.sort==='featured';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});
   renderGroupTabs();updateCollectionHeading(group);
-  $('heroCollectionGrid').innerHTML='<div class="collections-loading"><span></span><span></span><span></span></div>';
-  $('heroCollectionGrid').setAttribute('aria-busy','true');if(updateUrl)syncCollectionUrl();
+  const loadingGrid=$('heroCollectionGrid');
+  loadingGrid.classList.toggle('franchise-grid',state.kind==='films');
+  if(state.kind==='people'){
+    loadingGrid.innerHTML=Array.from({length:6},()=>'<div class="hero-card-skeleton" aria-hidden="true"><span class="hero-skeleton-portrait"></span><span class="hero-skeleton-line"></span><span class="hero-skeleton-line short"></span></div>').join('');
+  }else if(typeof window.showCardSkeletons==='function'){
+    window.showCardSkeletons(loadingGrid,6);
+  }else{
+    loadingGrid.innerHTML='<div class="collections-loading"><span></span><span></span><span></span></div>';
+  }
+  loadingGrid.setAttribute('aria-busy','true');if(updateUrl)syncCollectionUrl();
   try{
     const data=await api('/api/collections/groups/'+encodeURIComponent(groupId));state.groupInfo=data.group||group;
     if(state.kind==='films'){state.movies=Array.isArray(data.movies)?data.movies:[];renderStats(data.total??state.movies.length,state.movies.length,'IN XLOOP');renderMovieCollection();}

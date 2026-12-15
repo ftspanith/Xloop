@@ -1466,7 +1466,11 @@ async function loadSimilar(type, currentId) {
   const similarGrid = document.getElementById('similarGrid');
   const freshGrid = document.getElementById('freshSuggestionsGrid');
   const freshSection = document.getElementById('freshSuggestionsSection');
-  const setLoading = (target) => { if (target) target.innerHTML = '<div class="spinner"></div>'; };
+  const setLoading = (target) => {
+    if(!target)return;
+    if(typeof showCardSkeletons==='function')showCardSkeletons(target,6);
+    else target.innerHTML='<div class="spinner"></div>';
+  };
   setLoading(similarGrid);
   setLoading(freshGrid);
 
