@@ -19,7 +19,7 @@ const {
   normalizeQuality: sharedNormalizeQuality,
   normalizeGdflixUrl: sharedNormalizeGdflixUrl,
 } = require('../utils/parser');
-const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, stringSimilarity: sharedStringSimilarity, extractAlternateTitlesFromRaw: _sharedExtractAlternateTitles } = require('../utils/tmdbSearch');
+const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, searchIMDBSuggestion: _sharedSearchIMDBSuggestion, stringSimilarity: sharedStringSimilarity, extractAlternateTitlesFromRaw: _sharedExtractAlternateTitles } = require('../utils/tmdbSearch');
 const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
 const { mergeDownloadVariants } = require('../utils/import-matching');
 const { resolveMissingSizes } = require('../utils/link-size-scraper');
@@ -254,62 +254,19 @@ async function fetchOMDB(parsed, omdbKey) {
 //  IMDB SUGGESTION API (Fallback when TMDB/OMDB fail to find a poster)
 // ═══════════════════════════════════════════════════════════════
 async function fetchIMDB(parsed) {
-  try {
-    const title = cleanTitleForApi(parsed.title);
-    const query = title.toLowerCase().trim().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, '+');
-    const firstLet = query[0] || 'a';
-    const url = `https://v2.sg.media-imdb.com/suggestion/${firstLet}/${encodeURIComponent(query)}.json`;
+  const isSeries = !!parsed.isSeries || parsed.contentType === 'series' || parsed.contentType === 'anime';
+  const title = parsed.title || parsed.rawTitle || '';
+  const year = parsed.messageYear || parsed.year || null;
+  const alternateTitles = [...new Set([
+    ..._sharedExtractAlternateTitles(parsed.rawTitle || title, parsed.title || ''),
+    ...(parsed.downloads || []).flatMap(file =>
+      _sharedExtractAlternateTitles(file && file.filename || '', parsed.title || '')
+    ),
+  ])];
 
-    const r = await axios.get(url, {
-      timeout: 15000,
-      headers: { 'User-Agent': 'Mozilla/5.0' }
-    });
-
-    const results = (r.data.d || [])
-      .filter(item => item.qid === 'movie' || item.qid === 'tvSeries' || item.qid === 'tvMiniSeries')
-      .map(item => ({
-        imdbId:   item.id,
-        title:    item.l,
-        year:     item.y || null,
-        poster:   item.i?.imageUrl ? item.i.imageUrl.replace(/\._V1_.*$/, '._V1_SX1000.jpg') : '',
-        type:     item.qid === 'movie' ? 'movie' : 'series',
-      }));
-
-    if (results.length === 0) return null;
-
-    const yearHint = Number(parsed.messageYear || parsed.year) || null;
-    const yearMatches = yearHint
-      ? results.filter(item => item.year && Math.abs(Number(item.year) - yearHint) <= 2)
-      : results;
-    if (!yearMatches.length) return null;
-
-    const normalizedQuery = cleanTitleForApi(parsed.rawTitle || parsed.title).toLowerCase();
-    const compactLength = normalizedQuery.replace(/[^a-z0-9]/g, '').length;
-    const ranked = yearMatches.map(item => ({
-      item,
-      similarity: sharedStringSimilarity(normalizedQuery, item.title),
-      exact: normalizedQuery.replace(/[^a-z0-9]/g, '') ===
-        cleanTitleForApi(item.title).toLowerCase().replace(/[^a-z0-9]/g, ''),
-    })).filter(row => compactLength <= 4 ? row.exact : (row.exact || row.similarity >= 0.86))
-      .sort((a, b) => Number(b.exact) - Number(a.exact) || b.similarity - a.similarity);
-    if (!ranked.length) return null;
-    const best = ranked[0].item;
-
-    if (!best.poster) return null; // Only use a poster after title/year verification
-
-    return {
-      imdbId: best.imdbId,
-      title: best.title,
-      year: best.year,
-      poster: best.poster,
-      type: best.type,
-      confidence: 50,
-      confidenceReasons: ['Fallback to IMDB Suggestion API'],
-      description: '', rating: 0, genre: [], duration: ''
-    };
-  } catch (err) {
-    return null;
-  }
+  // Only use a poster after title/year/type verification. The same shared
+  // fallback is used by auto-import and the manual importer.
+  return _sharedSearchIMDBSuggestion(title, year, isSeries, { alternateTitles });
 }
 
 // ═══════════════════════════════════════════════════════════════
