@@ -129,3 +129,19 @@ test('real Operation Mole Telegram filename parses to a clean parent title and r
   assert.equal(parsed.downloads[0].size, '12.68GB');
   assert.equal(parsed.downloads[0].filename, 'Operation Mole Udhiram The Blood Wood 2026 1080p NF WEB-DL TEL-HIN-TAM-KAN-MAL DDP5.1 H.264.mkv');
 });
+
+
+test('fetch-meta endpoint shares the bulk identity and poster-validation path', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'routes', 'import.js'), 'utf8');
+  const fetchMetaRoute = source.slice(
+    source.indexOf("router.post('/fetch-meta'"),
+    source.indexOf("router.post('/search-imdb'")
+  );
+  assert.match(fetchMetaRoute, /meta = await fetchMeta\(parsed, tmdbKey, omdbKey\)/);
+  assert.match(fetchMetaRoute, /fetchMeta\(movieParsed, tmdbKey, omdbKey\)/);
+  assert.match(fetchMetaRoute, /fetchMeta\(tvParsed, tmdbKey, omdbKey\)/);
+  assert.match(fetchMetaRoute, /posterSources:\s+meta\.posterSources/);
+  assert.match(source, /posterSources\.tmdb = finalMeta\.poster/);
+  assert.match(source, /posterSources\.omdb = verifiedOmdbPoster/);
+  assert.match(source, /posterSources\.imdb = verifiedPoster/);
+});
