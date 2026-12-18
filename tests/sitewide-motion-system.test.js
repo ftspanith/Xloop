@@ -65,7 +65,7 @@ test('section subtitles and short subheading copy are included in the reveal sca
 
 test('newly inserted selected controls animate and clicks get reliable post-handler feedback',()=>{
   assert.match(app,/function isSelectedState/);
-  assert.match(app,/function registerState\\(element,animateInserted=false\\)/);
+  assert.match(app,/function registerState\(element,animateInserted=false\)/);
   assert.match(app,/scan\\(node,true\\)/);
   assert.ok(app.includes("body.addEventListener('click'"));
   assert.match(css,/body:not\\(\\.admin-body\\) \\.xloop-state-change/);
