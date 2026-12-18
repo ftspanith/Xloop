@@ -10,6 +10,7 @@ const {
   metadataResultsAgree,
 } = require('../utils/import-title-metadata');
 const { validatePosterUrl } = require('../utils/poster-validation');
+const { parseMessageBlock } = require('../utils/parser');
 
 test('filename fallback cleans a noisy Operation Mole release into a searchable title', () => {
   const filename = 'O.M.Operation.Mole.Udhiram.The.Blood.Wood.2026.1080p.NF.WEB-DL.TEL-HIN-TAM-KAN-MAL.DDP5.1.H.264-ALiEN.mkv';
@@ -111,4 +112,20 @@ test('Telegram auto-import rejects conflicting OMDb identity before merging post
   assert.match(source, /omdb = null/);
   assert.match(source, /return validatePosterUrl\(url\)/);
   assert.match(source, /validatePosterUrl/);
+});
+
+
+test('real Operation Mole Telegram filename parses to a clean parent title and readable release filename', () => {
+  const filename = 'O.M.Operation.Mole.Udhiram.The.Blood.Wood.2026.1080p.NF.WEB-DL.TEL-HIN-TAM-KAN-MAL.DDP5.1.H.264-ALiEN.mkv';
+  const parsed = parseMessageBlock([
+    filename + ' [12.68 GB]',
+    'https://gdflix.dev/file/operation-mole-sample',
+  ].join('\n'), 902, '2026-12-18');
+
+  assert.ok(parsed);
+  assert.equal(parsed.title, 'Operation Mole Udhiram The Blood Wood');
+  assert.equal(parsed.downloads.length, 1);
+  assert.equal(parsed.downloads[0].quality, '1080p');
+  assert.equal(parsed.downloads[0].size, '12.68GB');
+  assert.equal(parsed.downloads[0].filename, 'Operation Mole Udhiram The Blood Wood 2026 1080p NF WEB-DL TEL-HIN-TAM-KAN-MAL DDP5.1 H.264.mkv');
 });
