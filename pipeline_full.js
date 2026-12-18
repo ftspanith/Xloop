@@ -42,6 +42,8 @@ const {
 } = require('./utils/parser');
 const { scoreTitleSimilarity, normalizeTitleForMatch } = require('./utils/nearTitleMatch');
 const sharedMetadataSearch = require('./utils/tmdbSearch');
+const { metadataResultsAgree } = require('./utils/import-title-metadata');
+const { validatePosterUrl } = require('./utils/poster-validation');
 const { analyzeVariantSet, rankVariantsForDisplay } = require('./utils/variant-intelligence');
 const { filterEntriesByScope } = require('./utils/pipelineScope');
 
@@ -443,13 +445,7 @@ async function searchGoogleImage(title, year, isSeries) {
 // HEAD request to confirm a poster URL is reachable (returns 200).
 // Returns the url if valid, null otherwise.
 async function validatePoster(url) {
-  if (!url) return null;
-  // TMDB CDN images are always reachable — skip expensive HEAD round-trip
-  if (/image\.tmdb\.org/i.test(url)) return url;
-  try {
-    const r = await axios.head(url, { timeout: 6000, maxRedirects: 3 });
-    return r.status >= 200 && r.status < 400 ? url : null;
-  } catch { return null; }
+  return validatePosterUrl(url);
 }
 
 function recomputeAggregates(doc) {
@@ -1015,6 +1011,14 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         omdb = await searchOMDB(candidate, tmdbTitleYear, isSer, yearHints);
         if (omdb) break;
       }
+      // A second provider can enrich metadata only when it identifies the same
+      // work. Same-name remakes and movie/series collisions must never donate
+      // their poster or descriptive fields to the selected TMDB identity.
+      if (tmdb && omdb && !metadataResultsAgree(tmdb, omdb, { isSeries: isSer })) {
+        _emitter('[META] OMDb result rejected: title/year/type/IMDb identity differs from the selected TMDB result.');
+        omdb = null;
+      }
+
       if (!tmdb && omdb && omdb.imdbId) {
         const tmdbByImdb = await searchTMDB(
           cleanTitle, tmdbTitleYear, isSer, rep.season, group.msgDate,
