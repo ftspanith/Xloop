@@ -1,6 +1,7 @@
 'use strict';
 
 const { sanitizeExtractedSize } = require('./parser');
+const { normalizeReleaseFilename } = require('./filename-normalizer');
 
 function isBlank(value) {
   return value == null ||
@@ -21,6 +22,15 @@ function buildMissingMetadataUpdate(existing = {}, incoming = {}) {
   for (const field of fillOnlyWhenBlank) {
     if (isBlank(existing[field]) && !isBlank(incoming[field])) {
       set[field] = incoming[field];
+    }
+  }
+
+  // Re-normalize an existing filename on re-import. This cleans legacy dot/underscore
+  // names and strips a trailing ripper tag without replacing its actual file identity.
+  if (!isBlank(existing.filename)) {
+    const normalizedFilename = normalizeReleaseFilename(existing.filename);
+    if (normalizedFilename && normalizedFilename !== existing.filename) {
+      set.filename = normalizedFilename;
     }
   }
 
