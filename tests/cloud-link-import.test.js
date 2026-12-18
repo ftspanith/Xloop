@@ -58,6 +58,16 @@ test('release filename metadata derives clean title, year, quality, size, codec 
   assert.equal(metadata.filename, 'Operation Mole Udhiram The Blood Wood 2026 1080p NF WEB-DL TEL-HIN-TAM-KAN-MAL DDP5.1 H.264.mkv');
 });
 
+test('verified provider sizes below the legacy 40MB stale-size threshold are preserved', () => {
+  const metadata = buildReleaseMetadata(
+    'The.Small.Release.2024.1080p.WEB-DL.mkv',
+    '5MB',
+    'https://gdflix.vip/file/example',
+    'verified-download-response'
+  );
+  assert.equal(metadata.size, '5MB');
+});
+
 test('cloud page scraper fetches only supported hosts and extracts a real filename', async () => {
   const calls = [];
   const result = await scrapeCloudLinkMetadata('https://gdflix.dev/file/example', {
