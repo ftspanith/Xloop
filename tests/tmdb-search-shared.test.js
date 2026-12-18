@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
 const { buildTitleCandidates, stringSimilarity, searchTMDB, searchOMDB } = require('../utils/tmdbSearch');
+const { cleanTitleForApi, parseMessageBlock } = require('../utils/parser');
 
 test('shared title engine includes sequel, Roman numeral and spelling variants', () => {
   const pushpa = buildTitleCandidates('Pushpa 2 The Rule', 'Pushpa 2 The Rule', 2024);
@@ -23,6 +24,32 @@ test('shared title engine de-duplicates candidate strings and keeps direct title
   const candidates = buildTitleCandidates('Hanu-Man', 'Hanu-Man', 2024);
   assert.equal(candidates[0], 'Hanu-Man');
   assert.equal(new Set(candidates.map(value => value.toLowerCase())).size, candidates.length);
+});
+
+
+test('removes a redundant dotted initialism when the same filename spells out the full title', () => {
+  const filename = 'O.M.Operation.Mole.Udhiram.The.Blood.Wood.2026.1080p.NF.WEB-DL.TEL-HIN-TAM-KAN-MAL.DDP5.1.H.264-ALiEN.mkv [12.68 GB]';
+  const expected = 'Operation Mole Udhiram The Blood Wood';
+
+  assert.equal(cleanTitleForApi(filename, 2026), expected);
+  const candidates = buildTitleCandidates(filename, cleanTitleForApi(filename, 2026), 2026);
+  assert.equal(candidates[0], expected);
+
+  const parsed = parseMessageBlock([
+    filename,
+    'https://gdflix.vip/file/4C7um3pjEsUkHmW',
+  ].join('\\n'), 9001, '2026-12-18');
+  assert.ok(parsed);
+  assert.equal(parsed.title, expected);
+  assert.equal(parsed.year, 2026);
+  assert.equal(parsed.downloads.length, 1);
+});
+
+test('leading initials are only removed when following words prove the expansion', () => {
+  assert.equal(cleanTitleForApi('A.I. Artificial.Intelligence.2001.1080p.WEB-DL.mkv', 2001), 'Artificial Intelligence');
+  assert.equal(cleanTitleForApi('O.M. Original.Movie.2024.1080p.WEB-DL.mkv', 2024), 'Original Movie');
+  assert.equal(cleanTitleForApi('A Man Called Otto.2022.1080p.WEB-DL.mkv', 2022), 'A Man Called Otto');
+  assert.equal(cleanTitleForApi('Spider-Man.2008.1080p.WEB-DL.mkv', 2008), 'Spider-Man');
 });
 
 test('shared metadata scorer exposes normalized string similarity', () => {
