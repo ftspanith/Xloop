@@ -741,7 +741,7 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     const resultTitle = d.title || d.name || title;
     const resultYear = dateYear(d.release_date || d.first_air_date) || hintYear;
     const imdbPoster = !posterPath
-      ? await searchIMDBSuggestion(resultTitle, resultYear, isTv, { alternateTitles: candidates.slice(0, 6) })
+      ? await searchIMDBSuggestion(resultTitle, resultYear, isTv, { alternateTitles: options.alternateTitles || [] })
       : null;
     return {
       tmdbId:           String(d.id),
