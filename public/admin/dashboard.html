@@ -616,9 +616,10 @@
       </div>
     </section>
 
+    <section class="ap-dash-pipeline" aria-labelledby="dashPipelineHeading">
     <!-- ── Master Orchestrator (full) ── -->
     <div class="dash-section-header" style="margin-bottom:14px;">
-      <span class="dash-section-title">Master Orchestrator</span>
+      <h2 id="dashPipelineHeading" class="dash-section-title">Master Orchestrator</h2>
       <span id="orchStatus2"><span class="status-dot"></span> IDLE</span>
     </div>
 
@@ -742,12 +743,15 @@
     <div id="doneBanner2">
       <h4>Pipeline Complete!</h4>
       <p id="doneSummary2">All steps finished successfully.</p>
-      <p style="margin-top:10px;"><a href="/admin/manager.html">&rarr; Open Content Manager</a> &nbsp;|&nbsp; <a href="/admin/fix-posters.html">&rarr; Fix Missing Posters</a></p>
+      <p style="margin-top:10px;"><a href="/admin/manager.html">&rarr; Open Content Manager</a> &nbsp;|&nbsp; <a href="/admin/fix-posters.html">&rarr; Fix Missing Posters<    </section>
+
+/a></p>
     </div>
 
 
+    <section class="ap-dash-sync" aria-labelledby="dashSyncHeading">
     <div class="dash-section-header ap-sync-section-heading">
-      <span class="dash-section-title">Database &amp; Source Sync</span>
+      <h2 id="dashSyncHeading" class="dash-section-title">Database &amp; Source Sync</h2>
       <span style="font-size:.7rem;color:var(--ap-muted);">Account health &amp; export tools</span>
     </div>
     <!-- ── Upload Both Accounts & Run Pipeline ── -->
@@ -826,9 +830,12 @@
       </div>
 
     </div>
+    </section>
+
+    <section class="ap-dash-recent" aria-labelledby="dashRecentHeading">
     <!-- ── Recent Content ── -->
     <div class="dash-section-header">
-      <span class="dash-section-title">Recent Content <span class="live-dot" style="animation-delay:.6s"></span></span>
+      <h2 id="dashRecentHeading" class="dash-section-title">Recent Content <span class="live-dot" style="animation-delay:.6s"></span></h2>
       <a href="/admin/manager.html" class="orch-full-link">
         View All
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 18 6-6-6-6"/></svg>
@@ -836,7 +843,8 @@
     </div>
 
     <!-- Poster grid replaces boring table -->
-    <div id="recentGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:14px; margin-bottom:28px;"></div>
+    <div id="recentGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:14px; margin-bottom:28px;"></div>    </section>
+
 
 
 
