@@ -144,4 +144,8 @@ test('fetch-meta endpoint shares the bulk identity and poster-validation path', 
   assert.match(source, /posterSources\.tmdb = finalMeta\.poster/);
   assert.match(source, /posterSources\.omdb = verifiedOmdbPoster/);
   assert.match(source, /posterSources\.imdb = verifiedPoster/);
+  const posterSourcesDeclaration = source.indexOf('const posterSources = {');
+  const omdbPosterAssignment = source.indexOf('posterSources.omdb = verifiedOmdbPoster');
+  assert.ok(posterSourcesDeclaration >= 0 && posterSourcesDeclaration < omdbPosterAssignment,
+    'poster source tracking must be initialized before the OMDb fallback can write to it');
 });
