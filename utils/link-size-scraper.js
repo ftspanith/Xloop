@@ -235,5 +235,8 @@ module.exports = {
   normalizeSizeToken,
   extractFileSize,
   formatContentLength,
+  parseTargetUrl,
+  requestPage,
+  readFileSizeFromLink,
   resolveMissingSizes
 };
