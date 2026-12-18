@@ -38,7 +38,7 @@ test('removes a redundant dotted initialism when the same filename spells out th
   const parsed = parseMessageBlock([
     filename,
     'https://gdflix.vip/file/4C7um3pjEsUkHmW',
-  ].join('\\n'), 9001, '2026-12-18');
+  ].join('\n'), 9001, '2026-12-18');
   assert.ok(parsed);
   assert.equal(parsed.title, expected);
   assert.equal(parsed.year, 2026);
