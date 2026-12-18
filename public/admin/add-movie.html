@@ -550,7 +550,6 @@
       const card = document.getElementById('addContentCloudSuccess');
       const content = savedContent || {};
       const title = content.title || draft?.meta?.title || draft?.scraped?.title || draft?.title || 'Content';
-      const poster = content.poster || draft?.meta?.poster || '';
       const id = content._id || content.id || '';
       document.getElementById('addContentCloudSuccessTitle').textContent = (updated ? 'Content updated · ' : 'Added to XLOOP · ') + title;
       document.getElementById('addContentCloudSuccessDetails').textContent =
@@ -751,29 +750,6 @@
       }
       document.getElementById('contentForm').requestSubmit();
     }
-
-    function showAddContentCloudSuccess(draft, savedContent, updated = false) {
-      const card = document.getElementById('addContentCloudSuccess');
-      const content = savedContent || {};
-      const title = content.title || draft?.meta?.title || draft?.scraped?.title || draft?.displayTitle || 'Content';
-      const poster = content.poster || draft?.meta?.poster || '';
-      const id = content._id || content.id || '';
-      document.getElementById('addContentCloudSuccessTitle').textContent = (updated ? 'Content updated · ' : 'Added to XLOOP · ') + title;
-      document.getElementById('addContentCloudSuccessDetails').textContent =
-        [content.year || draft?.meta?.year || draft?.scraped?.year, draft?.scraped?.quality, draft?.scraped?.size].filter(Boolean).join(' · ');
-      const link = document.getElementById('addContentCloudSuccessLink');
-      if (id) {
-        link.href = '/watch?id=' + encodeURIComponent(id);
-        link.hidden = false;
-      } else {
-        link.hidden = true;
-      }
-      card.hidden = false;
-      card.classList.remove('aci-success');
-      void card.offsetWidth;
-      card.classList.add('aci-success');
-    }
-
 
     (function applyUrlType() {
       const p = new URLSearchParams(window.location.search);
