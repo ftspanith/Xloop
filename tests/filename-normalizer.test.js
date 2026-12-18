@@ -15,6 +15,8 @@ test('does not strip title hyphens or technical suffix tokens', () => {
   assert.equal(stripTrailingRipperTag('Spider-Man.2008.1080p.WEB-DL.x264.mkv'), 'Spider-Man.2008.1080p.WEB-DL.x264.mkv');
   assert.equal(stripTrailingRipperTag('Movie.2024.1080p.WEB-DL.mkv'), 'Movie.2024.1080p.WEB-DL.mkv');
   assert.equal(stripTrailingRipperTag('Movie.2024.1080p.WEB-DL.HEVC-Atmos.mkv'), 'Movie.2024.1080p.WEB-DL.HEVC-Atmos.mkv');
+  assert.equal(stripTrailingRipperTag('Movie.2024.1080p.WEB-DL.HEVC.ENG.mkv'), 'Movie.2024.1080p.WEB-DL.HEVC.ENG.mkv');
+  assert.equal(stripTrailingRipperTag('Movie.2024.1080p.NF.WEB-DL.HEVC.mkv'), 'Movie.2024.1080p.NF.WEB-DL.HEVC.mkv');
 });
 
 test('converts dotted and underscored filename words to spaces and keeps extension/decimal title', () => {
