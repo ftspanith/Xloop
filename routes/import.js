@@ -329,6 +329,13 @@ async function fetchMeta(parsed, tmdbKey, omdbKey) {
     finalMeta.poster = await validatePosterUrl(finalMeta.poster) || '';
   }
 
+  const posterSources = {
+    tmdb: '',
+    omdb: '',
+    imdb: '',
+  };
+  if (finalMeta?.poster && tmdb?.poster) posterSources.tmdb = finalMeta.poster;
+
   let verifiedOmdbPoster = '';
   if (omdb?.poster && (!tmdb || omdbAgrees)) {
     verifiedOmdbPoster = await validatePosterUrl(omdb.poster) || '';
@@ -340,13 +347,6 @@ async function fetchMeta(parsed, tmdbKey, omdbKey) {
       finalMeta.posterFallback = verifiedOmdbPoster;
     }
   }
-
-  const posterSources = {
-    tmdb: '',
-    omdb: '',
-    imdb: '',
-  };
-  if (finalMeta?.poster && tmdb?.poster) posterSources.tmdb = finalMeta.poster;
 
   // Final fallback: IMDb results are independently checked for title, year and
   // media type by the shared search engine, then URL-validated before storage.
