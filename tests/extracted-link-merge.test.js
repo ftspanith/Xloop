@@ -114,3 +114,11 @@ test('replaces stale corrupted bitrate/URL-hash sizes without touching valid fil
     {}
   );
 });
+
+test('re-import cleans an existing dotted filename and trailing ripper tag without downgrading it', () => {
+  const update = buildMissingMetadataUpdate(
+    { filename: 'Movie.Name.2024.1080p.WEB-DL.HEVC-TEAMX.mkv', title: 'Movie Name', quality: '1080p' },
+    { filename: 'Movie Name 2024 1080p WEB-DL HEVC.mkv', title: 'Other Title', quality: 'HD' }
+  );
+  assert.deepEqual(update, { filename: 'Movie Name 2024 1080p WEB-DL HEVC.mkv' });
+});
