@@ -557,6 +557,20 @@ async function requestHtmlPage(url, options = {}) {
   });
 }
 
+function filenameFromContentDisposition(header) {
+  const value = String(header || '');
+  const extended = value.match(/filename\\*\\s*=\\s*(?:UTF-8''|utf-8'')?([^;]+)/i);
+  if (extended && extended[1]) {
+    let decoded = extended[1].trim().replace(/^['"]|['"]$/g, '');
+    try { decoded = decodeURIComponent(decoded); } catch (_) {}
+    return decoded.replace(/^.*[\\\\/]/, '').trim();
+  }
+  const quoted = value.match(/filename\\s*=\\s*"((?:\\\\.|[^"])*)"/i);
+  const unquoted = value.match(/filename\\s*=\\s*([^;]+)/i);
+  const raw = quoted ? quoted[1].replace(/\\\\(["\\\\])/g, '$1') : (unquoted ? unquoted[1].trim() : '');
+  return raw.replace(/^.*[\\\\/]/, '').replace(/^['"]+|['"]+$/g, '').trim();
+}
+
 function responseLooksLikeDownload(statusCode, headers, body) {
   if (![200, 206].includes(Number(statusCode))) return false;
   const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
@@ -699,6 +713,11 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
 
         const chunks = [];
         let bytes = 0;
+        const contentRange = String(headers['content-range'] || '').match(/\\/(\\d+)$/);
+        const contentLength = Number(contentRange?.[1] || headers['content-length'] || 0) || 0;
+        const filename = filenameFromContentDisposition(headers['content-disposition']);
+        const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const responseMetadata = { filename, contentLength, contentType };
         response.on('data', chunk => {
           if (settled) return;
           const remaining = DOWNLOAD_PROBE_BYTES - bytes;
@@ -708,13 +727,13 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
             const body = Buffer.concat(chunks);
             const ok = responseLooksLikeDownload(statusCode, headers, body);
             response.destroy();
-            finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response' });
+            finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response', ...responseMetadata });
           }
         });
         response.on('end', () => {
           const body = Buffer.concat(chunks);
           const ok = responseLooksLikeDownload(statusCode, headers, body);
-          finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response' });
+          finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response', ...responseMetadata });
         });
         response.on('error', error => {
           if (!settled) finish(error);
@@ -764,6 +783,9 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
         host: current.hostname,
         statusCode: result.statusCode,
         redirects: hop,
+        filename: result.filename || '',
+        contentLength: Number(result.contentLength) || 0,
+        contentType: result.contentType || '',
       };
     }
     return { ok: false, reason: result && result.reason || 'not-a-file-response', statusCode: result && result.statusCode };
@@ -1017,6 +1039,9 @@ function createDownloadLinkResolver(options = {}) {
           via: 'gdflix-' + optionType,
           redirects: pageRedirects + (Number(probe.redirects) || 0),
           verified: true,
+          filename: String(probe.filename || '').trim(),
+          contentLength: Number(probe.contentLength) || 0,
+          contentType: String(probe.contentType || ''),
           probeDurationMs,
         };
       }
