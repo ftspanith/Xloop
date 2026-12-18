@@ -323,11 +323,28 @@ function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
       out.push(clean);
     }
   };
-  // Canonicalize a raw release filename before looking for alternates. This also
-  // expands redundant leading initials such as "O.M.Operation.Mole..." into
-  // "Operation Mole..." so every importer/search path can resolve the full title.
-  const canonicalRawTitle = cleanTitleForApi(raw);
-  if (canonicalRawTitle) push(canonicalRawTitle);
+  // Add a canonical filename title only when a leading initialism is explicitly
+  // expanded by the following words (for example "O.M.Operation.Mole...").
+  // This avoids treating tags like "AI ENHANCED" as alternate movie titles.
+  const tokens = raw.replace(/[._]+/g, ' ').split(/\\s+/).filter(Boolean);
+  let initials = [];
+  let prefixCount = 0;
+  while (prefixCount < 5 && /^[A-Z]$/i.test(tokens[prefixCount] || '')) {
+    initials.push(tokens[prefixCount].toUpperCase());
+    prefixCount++;
+  }
+  if (initials.length < 2 && /^[A-Z]{2,5}$/.test(tokens[0] || '')) {
+    initials = tokens[0].split('');
+    prefixCount = 1;
+  }
+  const expandedWords = tokens.slice(prefixCount, prefixCount + initials.length);
+  const hasExpandedInitialism = initials.length >= 2 && initials.length <= 5 &&
+    expandedWords.length === initials.length &&
+    expandedWords.every((word, index) => word.length >= 3 && word[0].toUpperCase() === initials[index]);
+  if (hasExpandedInitialism) {
+    const canonicalRawTitle = cleanTitleForApi(raw).replace(/\\s+(?:19|20)\\d{2}$/, '');
+    if (canonicalRawTitle) push(canonicalRawTitle);
+  }
 
   // 1. Parenthesized or bracketed alternate title: "Sankranti.Ko.Anne.Vaale.Hai.(Sankranthiki.Vasthunam).2025" or "YAMUDU(SINGAM)"
   const parenRe = /[\(\[]([^\)\]]{3,55})[\)\]]/g;
