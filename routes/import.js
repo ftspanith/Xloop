@@ -19,6 +19,8 @@ const {
   normalizeQuality: sharedNormalizeQuality,
   normalizeGdflixUrl: sharedNormalizeGdflixUrl,
 } = require('../utils/parser');
+const { buildImportTitleCandidates, metadataResultsAgree } = require('../utils/import-title-metadata');
+const { validatePosterUrl } = require('../utils/poster-validation');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, searchIMDBSuggestion: _sharedSearchIMDBSuggestion, stringSimilarity: sharedStringSimilarity, extractAlternateTitlesFromRaw: _sharedExtractAlternateTitles } = require('../utils/tmdbSearch');
 const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
 const { mergeDownloadVariants } = require('../utils/import-matching');
@@ -199,7 +201,7 @@ function detectIsAnime(meta, parsed) {
   return isAnim && isEastAsian;
 }
 
-async function fetchTMDB(parsed, tmdbKey) {
+async function fetchTMDB(parsed, tmdbKey, titleOverride = '') {
   const isSeries = !!parsed.isSeries || parsed.contentType === 'series' || parsed.contentType === 'anime';
   const yearHints = [...new Set([
     parsed.messageYear, parsed.year, ...(parsed.yearCandidates || []),
@@ -210,12 +212,14 @@ async function fetchTMDB(parsed, tmdbKey) {
     .map(file => file.fileYear || extractYear([file.filename]))
     .filter(Boolean);
   const titleYearHint = isSeries ? (parsed.messageYear || null) : (parsed.messageYear || parsed.year || null);
+  const searchTitle = titleOverride || parsed.rawTitle || parsed.title || '';
   const altTitles = [...new Set([
+    ..._sharedExtractAlternateTitles(searchTitle),
     ..._sharedExtractAlternateTitles(parsed.rawTitle || parsed.title || ''),
     ...(parsed.downloads || []).flatMap(file => _sharedExtractAlternateTitles(file && file.filename || '')),
   ])];
   const result = await _sharedSearchTMDB(
-    parsed.rawTitle || parsed.title,
+    searchTitle,
     titleYearHint,
     isSeries,
     parsed.season || null,
@@ -236,7 +240,7 @@ async function fetchTMDB(parsed, tmdbKey) {
 //  OMDB/IMDB API  (cross-validation & fallback)
 // ═══════════════════════════════════════════════════════════════
 
-async function fetchOMDB(parsed, omdbKey) {
+async function fetchOMDB(parsed, omdbKey, titleOverride = '') {
   const isSeries = !!parsed.isSeries || parsed.contentType === 'series' || parsed.contentType === 'anime';
   const titleYearHint = isSeries ? (parsed.messageYear || null) : (parsed.messageYear || parsed.year || null);
   const yearHints = [...new Set([
@@ -246,16 +250,16 @@ async function fetchOMDB(parsed, omdbKey) {
   // Use only the shared validator. A yearless direct OMDb retry can reintroduce
   // the unrelated same-name film rejected by the TMDB confidence gate.
   return _sharedSearchOMDB(
-    parsed.rawTitle || parsed.title, titleYearHint, isSeries, omdbKey, { yearHints }
+    titleOverride || parsed.rawTitle || parsed.title, titleYearHint, isSeries, omdbKey, { yearHints }
   );
 }
 
 // ═══════════════════════════════════════════════════════════════
 //  IMDB SUGGESTION API (Fallback when TMDB/OMDB fail to find a poster)
 // ═══════════════════════════════════════════════════════════════
-async function fetchIMDB(parsed) {
+async function fetchIMDB(parsed, titleOverride = '') {
   const isSeries = !!parsed.isSeries || parsed.contentType === 'series' || parsed.contentType === 'anime';
-  const title = parsed.title || parsed.rawTitle || '';
+  const title = titleOverride || parsed.title || parsed.rawTitle || '';
   const year = parsed.messageYear || parsed.year || null;
   const alternateTitles = [...new Set([
     ..._sharedExtractAlternateTitles(parsed.rawTitle || title, parsed.title || ''),
@@ -274,36 +278,85 @@ async function fetchIMDB(parsed) {
 // ═══════════════════════════════════════════════════════════════
 
 async function fetchMeta(parsed, tmdbKey, omdbKey) {
-  let tmdb = null, omdb = null;
+  const titleCandidates = buildImportTitleCandidates(parsed);
+  const fallbackTitle = String(parsed.title || parsed.rawTitle || '').trim();
+  if (!titleCandidates.length && fallbackTitle) titleCandidates.push(fallbackTitle);
 
-  if (tmdbKey) tmdb = await fetchTMDB(parsed, tmdbKey);
-  if (omdbKey)  omdb = await fetchOMDB(parsed, omdbKey);
+  const isSeries = !!parsed.isSeries || parsed.contentType === 'series' || parsed.contentType === 'anime';
+  let tmdb = null;
+  let omdb = null;
 
-  // Both found: cross-validate poster/year consistency
-  if (tmdb && omdb) {
-    // Keep TMDB's premiere year authoritative; OMDb may return a run range.
-    if (!tmdb.poster   && omdb.poster)      tmdb.poster      = omdb.poster;
-    if (!tmdb.rating   && omdb.rating)      tmdb.rating      = omdb.rating;
-    if (!tmdb.description && omdb.description) tmdb.description = omdb.description;
-    if (!tmdb.duration && omdb.duration)    tmdb.duration    = omdb.duration;
-    if (!tmdb.genre?.length && omdb.genre?.length) tmdb.genre = omdb.genre;
-    if (omdb.imdbId)   tmdb.imdbId = omdb.imdbId;
+  // Match the standalone pipeline: try the cleaned message title first, then
+  // filename-derived candidates. A single noisy heading must not block a valid
+  // release filename from finding the correct TMDB identity.
+  if (tmdbKey) {
+    for (const candidate of titleCandidates.slice(0, 4)) {
+      tmdb = await fetchTMDB(parsed, tmdbKey, candidate);
+      if (tmdb) break;
+    }
   }
 
-  let finalMeta = tmdb || (omdb ? { ...omdb, tmdbId: '' } : null);
-
-  // 3-Tier Fallback: If we still don't have a poster, hit IMDB Suggestion API!
-  if (!finalMeta || !finalMeta.poster) {
-    const imdbFallback = await fetchIMDB(parsed);
-    if (imdbFallback) {
-      if (!finalMeta) {
-        finalMeta = { ...imdbFallback, tmdbId: '' };
-      } else {
-        finalMeta.poster = imdbFallback.poster;
-        if (!finalMeta.imdbId) finalMeta.imdbId = imdbFallback.imdbId;
-        finalMeta.confidenceReasons = [...(finalMeta.confidenceReasons || []), 'Poster scraped via IMDB Fallback'];
+  // OMDb is a secondary metadata source. Only merge it into TMDB when both
+  // providers identify the same work (IMDb ID, title, type and year checks).
+  if (omdbKey) {
+    for (const candidate of titleCandidates.slice(0, 2)) {
+      const result = await fetchOMDB(parsed, omdbKey, candidate);
+      if (!result) continue;
+      if (!tmdb || metadataResultsAgree(tmdb, result, { isSeries })) {
+        omdb = result;
+        break;
       }
-          }
+    }
+  }
+
+  const omdbAgrees = !!(tmdb && omdb && metadataResultsAgree(tmdb, omdb, { isSeries }));
+  if (tmdb && omdbAgrees) {
+    // Keep TMDB's premiere year authoritative; OMDb may return a series run range.
+    if (!tmdb.rating && omdb.rating) tmdb.rating = omdb.rating;
+    if (!tmdb.description && omdb.description) tmdb.description = omdb.description;
+    if (!tmdb.duration && omdb.duration) tmdb.duration = omdb.duration;
+    if (!tmdb.genre?.length && omdb.genre?.length) tmdb.genre = omdb.genre;
+    if (!tmdb.imdbId && omdb.imdbId) tmdb.imdbId = omdb.imdbId;
+  }
+
+  let finalMeta = tmdb
+    ? { ...tmdb }
+    : (omdb ? { ...omdb, tmdbId: '' } : null);
+
+  // Never persist a broken, non-image, or unrelated-host poster. TMDB is
+  // trusted by CDN identity; IMDb/OMDb posters are checked with a bounded HEAD.
+  if (finalMeta?.poster) {
+    finalMeta.poster = await validatePosterUrl(finalMeta.poster) || '';
+  }
+
+  let verifiedOmdbPoster = '';
+  if (omdb?.poster && (!tmdb || omdbAgrees)) {
+    verifiedOmdbPoster = await validatePosterUrl(omdb.poster) || '';
+  }
+  if (verifiedOmdbPoster && finalMeta) {
+    if (!finalMeta.poster) finalMeta.poster = verifiedOmdbPoster;
+    else if (verifiedOmdbPoster !== finalMeta.poster && !finalMeta.posterFallback) {
+      finalMeta.posterFallback = verifiedOmdbPoster;
+    }
+  }
+
+  // Final fallback: IMDb results are independently checked for title, year and
+  // media type by the shared search engine, then URL-validated before storage.
+  if (!finalMeta?.poster) {
+    for (const candidate of titleCandidates.slice(0, 3)) {
+      const imdbFallback = await fetchIMDB(parsed, candidate);
+      const verifiedPoster = await validatePosterUrl(imdbFallback?.poster);
+      if (!imdbFallback || !verifiedPoster) continue;
+
+      if (!finalMeta) finalMeta = { ...imdbFallback, tmdbId: '' };
+      finalMeta.poster = verifiedPoster;
+      if (!finalMeta.imdbId && imdbFallback.imdbId) finalMeta.imdbId = imdbFallback.imdbId;
+      finalMeta.confidenceReasons = [
+        ...(finalMeta.confidenceReasons || []),
+        'Title/year/type-verified IMDb poster fallback',
+      ];
+      break;
+    }
   }
 
   return finalMeta || {};
@@ -608,6 +661,7 @@ router.post('/bulk', auth, async (req, res) => {
       originalLanguage:    meta.originalLanguage || '',
       description:        meta.description  || '',
       poster:             meta.poster        || '',
+      posterFallback:     meta.posterFallback || '',
       backdrop:           meta.backdrop      || '',
       rating:             meta.rating        || 0,
       year:               meta.year || parsed.messageYear || (isSeries ? null : (year || null)),
@@ -622,7 +676,7 @@ router.post('/bulk', auth, async (req, res) => {
       downloads,
       telegramMessageIds: msgObj.id ? [msgObj.id] : [],
       _importMeta: {
-        confidence:        meta.confidence || 100,
+        confidence:        meta.confidence || 0,
         confidenceReasons: meta.confidenceReasons || [],
         contentType:       parsed.contentType,
       }
