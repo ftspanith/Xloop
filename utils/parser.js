@@ -19,6 +19,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 'use strict';
 
+const { stripTrailingRipperTag, normalizeReleaseFilename } = require('./filename-normalizer');
+
 // ─── EMOJI STRIP ─────────────────────────────────────────────────────────────
 function stripEmojis(str) {
   if (!str) return '';
@@ -1114,7 +1116,7 @@ function stripLeadingTitleNoise(raw) {
 
 function cleanTitleForApi(title, year = null) {
   if (!title) return '';
-  let rawClean = stripLeadingTitleNoise(title);
+  let rawClean = stripLeadingTitleNoise(stripTrailingRipperTag(title));
   rawClean = rawClean.replace(/[._]/g, ' ').replace(/\bBD(?:25|50|RIP)\b/ig, ' ')
     .replace(/\b(?:complete|full)\s+(?:tv\s+)?(?:series|season)\b/ig, ' ')
     .replace(/\b(?:tv\s*show|television\s+series|all\s+seasons?|season\s+pack|series\s+pack)\b/ig, ' ')
@@ -2368,7 +2370,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     const container = detectContainer(rawFn) || null;
     if (!fileMap[key]) fileMap[key]={
       quality,size,hdr,codec,container,audio,bitDepth,audioChannels,audioTracks,source,
-      filename:stripEmojis(rawFn).trim()||cleanedTitle,
+      filename:normalizeReleaseFilename(stripEmojis(rawFn).trim())||cleanedTitle,
       language:fileLang, languages:effectiveLangInfo.languages,
       languageType:effectiveLangInfo.languageType, languageCount:effectiveLangInfo.languageCount,
       isRepack:releaseMeta.isRepack, releaseType:releaseMeta.releaseType,
@@ -2669,7 +2671,7 @@ module.exports = {
 // Returns { title, year, quality, size, codec, hdr, audio, audioBitrate, language, season, episode, type, ... }
 function parseManualInput(line) {
   if (!line || !line.trim()) return null;
-  const raw = line.trim();
+  const raw = normalizeReleaseFilename(line.trim());
 
   const size = extractSize(raw);
   const quality = normalizeQuality(raw) || 'HD';
