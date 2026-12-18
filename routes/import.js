@@ -334,11 +334,19 @@ async function fetchMeta(parsed, tmdbKey, omdbKey) {
     verifiedOmdbPoster = await validatePosterUrl(omdb.poster) || '';
   }
   if (verifiedOmdbPoster && finalMeta) {
+    posterSources.omdb = verifiedOmdbPoster;
     if (!finalMeta.poster) finalMeta.poster = verifiedOmdbPoster;
     else if (verifiedOmdbPoster !== finalMeta.poster && !finalMeta.posterFallback) {
       finalMeta.posterFallback = verifiedOmdbPoster;
     }
   }
+
+  const posterSources = {
+    tmdb: '',
+    omdb: '',
+    imdb: '',
+  };
+  if (finalMeta?.poster && tmdb?.poster) posterSources.tmdb = finalMeta.poster;
 
   // Final fallback: IMDb results are independently checked for title, year and
   // media type by the shared search engine, then URL-validated before storage.
@@ -350,6 +358,7 @@ async function fetchMeta(parsed, tmdbKey, omdbKey) {
 
       if (!finalMeta) finalMeta = { ...imdbFallback, tmdbId: '' };
       finalMeta.poster = verifiedPoster;
+      posterSources.imdb = verifiedPoster;
       if (!finalMeta.imdbId && imdbFallback.imdbId) finalMeta.imdbId = imdbFallback.imdbId;
       finalMeta.confidenceReasons = [
         ...(finalMeta.confidenceReasons || []),
@@ -359,6 +368,7 @@ async function fetchMeta(parsed, tmdbKey, omdbKey) {
     }
   }
 
+  if (finalMeta) finalMeta.posterSources = posterSources;
   return finalMeta || {};
 }
 
@@ -774,81 +784,62 @@ router.post('/fetch-meta', auth, async (req, res) => {
   });
 
   let parsed = makeParsed(Boolean(isSeries));
-  let tmdb = null, omdb = null;
+  let meta = {};
 
   if (autoDetect) {
-    // Query both movie and TV in parallel so unified Add Content auto-detects accurate type
+    // Keep movie and TV searches independent, but run each through the same
+    // title-candidate, provider-identity and poster-validation pipeline.
     const movieParsed = makeParsed(false);
     const tvParsed = makeParsed(true);
-    const [mvTmdb, tvTmdb, mvOmdb, tvOmdb] = await Promise.all([
-      tmdbKey ? fetchTMDB(movieParsed, tmdbKey) : Promise.resolve(null),
-      tmdbKey ? fetchTMDB(tvParsed, tmdbKey) : Promise.resolve(null),
-      omdbKey ? fetchOMDB(movieParsed, omdbKey) : Promise.resolve(null),
-      omdbKey ? fetchOMDB(tvParsed, omdbKey) : Promise.resolve(null),
+    const [movieMeta, tvMeta] = await Promise.all([
+      fetchMeta(movieParsed, tmdbKey, omdbKey),
+      fetchMeta(tvParsed, tmdbKey, omdbKey),
     ]);
-
-    const mvScore = (mvTmdb ? (mvTmdb.confidence || 60) : 0) + (mvTmdb && mvOmdb && mvTmdb.imdbId && mvOmdb.imdbId && mvTmdb.imdbId === mvOmdb.imdbId ? 10 : 0);
-    const tvScore = (tvTmdb ? (tvTmdb.confidence || 60) : 0) + (season != null ? 15 : 0) + (tvTmdb && tvOmdb && tvTmdb.imdbId && tvOmdb.imdbId && tvTmdb.imdbId === tvOmdb.imdbId ? 10 : 0);
-
-    const pickTv = (!mvTmdb && tvTmdb) || (tvTmdb && mvTmdb && tvScore > mvScore) || (!mvTmdb && !mvOmdb && (tvTmdb || tvOmdb));
+    const hasIdentity = value => !!(value && (value.tmdbId || value.imdbId || value.poster));
+    const movieScore = hasIdentity(movieMeta) ? (Number(movieMeta.confidence) || 50) : 0;
+    const tvScore = hasIdentity(tvMeta)
+      ? (Number(tvMeta.confidence) || 50) + (season != null ? 15 : 0)
+      : 0;
+    const pickTv = (!hasIdentity(movieMeta) && hasIdentity(tvMeta)) ||
+      (hasIdentity(movieMeta) && hasIdentity(tvMeta) && tvScore > movieScore);
     parsed = pickTv ? tvParsed : movieParsed;
-    tmdb = pickTv ? tvTmdb : mvTmdb;
-    omdb = pickTv ? tvOmdb : mvOmdb;
+    meta = pickTv ? tvMeta : movieMeta;
   } else {
-    const [tmdbResult, omdbResult] = await Promise.all([
-      tmdbKey ? fetchTMDB(parsed, tmdbKey) : Promise.resolve(null),
-      omdbKey ? fetchOMDB(parsed, omdbKey) : Promise.resolve(null),
-    ]);
-    tmdb = tmdbResult;
-    omdb = omdbResult;
+    meta = await fetchMeta(parsed, tmdbKey, omdbKey);
   }
 
-  let imdbFallback = null;
-  if (!(tmdb && tmdb.poster) && !(omdb && omdb.poster)) {
-    imdbFallback = await fetchIMDB(parsed);
-  }
-
-  if (!tmdb && !omdb && !imdbFallback) {
+  if (!meta || (!meta.title && !meta.poster && !meta.tmdbId && !meta.imdbId)) {
     return res.status(404).json({ message: `No results found for "${title}" on TMDB, OMDB, or IMDB` });
   }
 
-  const baseType = tmdb?.type || omdb?.type || imdbFallback?.type || (parsed.isSeries ? 'series' : 'movie');
-  const mergedGenres = tmdb?.genre?.length ? tmdb.genre : (omdb?.genre || []);
-  const isAnime = detectIsAnime({ genre: mergedGenres, originalLanguage: (tmdb?.originalLanguage || ''), isAnime: tmdb?.isAnime }, parsed);
+  const baseType = meta.type || (parsed.isSeries ? 'series' : 'movie');
+  const mergedGenres = meta.genre || [];
+  const isAnime = detectIsAnime({ genre: mergedGenres, originalLanguage: meta.originalLanguage || '', isAnime: meta.isAnime }, parsed);
   const detectedType = isAnime ? 'anime' : (baseType === 'series' ? 'series' : 'movie');
 
   const result = {
-    title:            (tmdb?.title || omdb?.title || title),
-    year:             (tmdb?.year || omdb?.year || parsed.messageYear || (parsed.isSeries ? null : year) || null),
-    releaseDate:      (tmdb?.releaseDate || ''),
-    seasonYear:       (tmdb?.seasonYear || null),
-    totalSeasons:     (tmdb?.totalSeasons || 0),
-    originalLanguage: (tmdb?.originalLanguage || ''),
-    poster:           (tmdb?.poster    || omdb?.poster    || ''),
-    backdrop:         (tmdb?.backdrop  || ''),
-    rating:           (tmdb?.rating    || omdb?.rating    || 0),
-    description:      (tmdb?.description || omdb?.description || ''),
+    title:            (meta.title || title),
+    year:             (meta.year || parsed.messageYear || (parsed.isSeries ? null : year) || null),
+    releaseDate:      (meta.releaseDate || ''),
+    seasonYear:       (meta.seasonYear || null),
+    totalSeasons:     (meta.totalSeasons || 0),
+    originalLanguage: (meta.originalLanguage || ''),
+    poster:           (meta.poster || ''),
+    posterFallback:   (meta.posterFallback || ''),
+    backdrop:         (meta.backdrop || ''),
+    rating:           (meta.rating || 0),
+    description:      (meta.description || ''),
     genre:            mergedGenres,
-    duration:         (tmdb?.duration  || omdb?.duration  || ''),
-    tmdbId:           (tmdb?.tmdbId    || ''),
-    imdbId:           (omdb?.imdbId    || tmdb?.imdbId   || imdbFallback?.imdbId || ''),
+    duration:         (meta.duration || ''),
+    tmdbId:           (meta.tmdbId || ''),
+    imdbId:           (meta.imdbId || ''),
     type:             baseType,
     isAnime,
     detectedType,
-    confidence:       (tmdb?.confidence || 0),
-    posterSources: {
-      tmdb: tmdb?.poster   || '',
-      omdb: omdb?.poster   || '',
-      imdb: imdbFallback?.poster || '',
-    },
-    backdropSources: {
-      tmdb: tmdb?.backdrop || '',
-    },
+    confidence:       (meta.confidence || 0),
+    posterSources:    meta.posterSources || { tmdb: '', omdb: '', imdb: '' },
+    backdropSources:  { tmdb: meta.backdrop || '' },
   };
-
-  if (!result.poster) {
-    result.poster = imdbFallback?.poster || '';
-  }
 
   res.json(result);
 });
