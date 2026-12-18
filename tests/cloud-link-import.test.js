@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const {
   filenameFromContentDisposition,
@@ -176,6 +177,16 @@ test('Add Content uses preview-first single-cloud import and shows one-item succ
   assert.match(html, /@keyframes aciReveal/);
   assert.match(html, /@keyframes aciSuccess/);
   assert.match(html, /prefers-reduced-motion:\\s*reduce/);
+});
+
+test('Add Content inline script parses after cloud preview integration', () => {
+  const root = path.join(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'public', 'admin', 'add-movie.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]);
+  const adminScript = scripts.find(source => source.includes('scrapeAddContentCloudLink'));
+
+  assert.ok(adminScript, 'main Add Content script is present');
+  assert.doesNotThrow(() => new vm.Script(adminScript));
 });
 
 test('Smart Add exposes a one-click cloud scrape and delegates final metadata import to bulk', () => {
