@@ -344,7 +344,7 @@ function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
     expandedWords.length === initials.length &&
     expandedWords.every((word, index) => word.length >= 3 && word[0].toUpperCase() === initials[index]);
   if (hasExpandedInitialism) {
-    const canonicalRawTitle = cleanTitleForApi(raw).replace(/\s+(?:19|20)\d{2}$/, '');
+    const canonicalRawTitle = cleanTitleForApi(raw, extractYear([raw]));
     if (canonicalRawTitle) push(canonicalRawTitle, true);
   }
 
