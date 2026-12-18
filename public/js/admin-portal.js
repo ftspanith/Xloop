@@ -144,9 +144,14 @@
     }
     backdrop.id = 'sidebarBackdrop';
     backdrop.setAttribute('aria-hidden', 'true');
-    backdrop.addEventListener('click', () => {
+    backdrop.onclick = () => {
       if (typeof window.closeMobileSidebar === 'function') window.closeMobileSidebar();
-    }, { once: true });
+      else {
+        sidebar.classList.remove('open');
+        backdrop.classList.remove('visible');
+        backdrop.setAttribute('aria-hidden', 'true');
+      }
+    };
 
     const meta = PAGE_META[pageKey] || ['Admin', 'Workspace'];
     if (!main.querySelector('.ap-topbar')) {
