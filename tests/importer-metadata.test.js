@@ -137,10 +137,13 @@ test('recognizes additional surround channel layouts without guessing from forma
   assert.equal(detectAudioChannels('Movie.1080p.DDP.mkv'), null);
 });
 
-test('MongoDB-only importer calls the shared TMDB/OMDb engine and poster fallback chain', () => {
+test('auto and manual import share title-verified IMDb poster fallback after TMDB/OMDb', () => {
   assert.match(pipelineSource, /sharedMetadataSearch\.searchTMDB\(/);
   assert.match(pipelineSource, /sharedMetadataSearch\.searchOMDB\(/);
-  assert.match(pipelineSource, /No verified TMDB\/OMDb poster/);
+  assert.match(pipelineSource, /sharedMetadataSearch\.searchIMDBSuggestion\(/);
+  assert.match(pipelineSource, /No verified TMDB\/OMDb\/IMDb poster/);
+  assert.match(importSource, /_sharedSearchIMDBSuggestion/);
+  assert.match(importSource, /Only use a poster after title\/year verification/);
   assert.doesNotMatch(pipelineSource, /searchGoogleImage\(rep\.title/);
   assert.match(pipelineSource, /buildTrustedMetadataUpdate\(dbRec/);
   assert.match(pipelineSource, /shouldSplitMetadataIdentity\(existing, tmdb, parentYearHint\)/);
