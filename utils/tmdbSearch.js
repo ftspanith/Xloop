@@ -1314,16 +1314,16 @@ async function searchIMDBSuggestion(title, year, isSeries, options = {}) {
   const expectedType = isSeries ? 'series' : 'movie';
 
   for (const candidate of candidates.slice(0, 5)) {
-    const query = candidate.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\\s+/g, ' ').trim();
+    const query = candidate.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
     if (query.length < 3) continue;
     const firstLetter = query[0];
-    const url = `https://v2.sg.media-imdb.com/suggestion/${firstLetter}/${encodeURIComponent(query)}.json`;
+    const url = 'https://v2.sg.media-imdb.com/suggestion/' + firstLetter + '/' + encodeURIComponent(query) + '.json';
     const response = await fetchWithRetry(() => axios.get(url, {
       timeout: 10000,
       headers: { 'User-Agent': 'Mozilla/5.0' },
     }), 1, 300);
     const items = Array.isArray(response?.data?.d) ? response.data.d : [];
-    const compactQuery = normalizeMatchTitle(candidate).replace(/\\s+/g, '');
+    const compactQuery = normalizeMatchTitle(candidate).replace(/\s+/g, '');
     const ranked = items
       .filter(item => expectedType === 'series'
         ? ['tvSeries', 'tvMiniSeries'].includes(item.qid)
@@ -1331,7 +1331,7 @@ async function searchIMDBSuggestion(title, year, isSeries, options = {}) {
       .map(item => {
         const returnedTitle = String(item.l || '');
         const returnedYear = Number(item.y) || null;
-        const compactReturned = normalizeMatchTitle(returnedTitle).replace(/\\s+/g, '');
+        const compactReturned = normalizeMatchTitle(returnedTitle).replace(/\s+/g, '');
         const exact = compactQuery === compactReturned;
         const similarity = stringSimilarity(candidate, returnedTitle);
         const phonetic = compactQuery.length >= 5 &&
@@ -1347,7 +1347,7 @@ async function searchIMDBSuggestion(title, year, isSeries, options = {}) {
           poster: String(item.i?.imageUrl || '').trim(),
         };
       })
-      .filter(row => row.yearMatches && row.titleMatches && /^https?:\\/\\//i.test(row.poster))
+      .filter(row => row.yearMatches && row.titleMatches && /^https?:\/\//i.test(row.poster))
       .sort((a, b) =>
         Number(b.exact) - Number(a.exact) ||
         b.similarity - a.similarity ||
@@ -1360,7 +1360,7 @@ async function searchIMDBSuggestion(title, year, isSeries, options = {}) {
         imdbId: String(best.id || ''),
         title: String(best.l || candidate),
         year: Number(best.y) || wantedYear,
-        poster: ranked[0].poster.replace(/^http:\\/\\//i, 'https://'),
+        poster: ranked[0].poster.replace(/^http:\/\//i, 'https://'),
         type: expectedType,
         confidence: 55,
         confidenceReasons: ['Title/year-verified IMDb poster fallback'],
