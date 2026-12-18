@@ -2655,7 +2655,7 @@ function extractVideoVariants(fn) {
 
 module.exports = {
   splitMultiTitleMessage,
-  parseMessageBlock,classifyUrl,stripEmojis,cleanTitleForApi,normalizeQuality,
+  parseMessageBlock,classifyUrl,stripEmojis,cleanTitleForApi,stripTrailingRipperTag,normalizeReleaseFilename,normalizeQuality,
   extractSize,sanitizeExtractedSize,toMB,detectHost,detectLanguage,detectAllLanguages,detectContentType,
   extractSeasonEpisode,detectCodec,detectContainer,detectHDR,detectBitDepth,detectAudioChannels,extractAudio,extractAudioBitrate,detectSource,detectDetailedSource,extractVideoVariants,
   isJunkTitle,isGenericTitleCandidate,isMetadataLine,pickBestTitleFromSources,
