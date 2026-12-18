@@ -779,7 +779,7 @@ router.post('/cloud-preview', auth, async (req, res) => {
     const fileLine = scraped.size
       ? scraped.filename + ' [' + scraped.size + ']'
       : scraped.filename;
-    const importText = fileLine + '\\n' + scraped.url;
+    const importText = fileLine + '\n' + scraped.url;
     const parsed = parseMessageBlock(importText);
     if (!parsed || !parsed.title || !Array.isArray(parsed.downloads) || !parsed.downloads.length) {
       return res.status(422).json({
