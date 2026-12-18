@@ -153,6 +153,31 @@ test('scraped cloud filename is compatible with the existing bulk importer parse
   assert.equal(parsed.downloads[0].links[0].url, 'https://gdflix.dev/file/example');
 });
 
+test('Add Content uses preview-first single-cloud import and shows one-item success feedback', () => {
+  const root = path.join(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'public', 'admin', 'add-movie.html'), 'utf8');
+  const flowStart = html.indexOf('async function scrapeAddContentCloudLink()');
+  const flowEnd = html.indexOf('function cancelAddContentCloudPreview()', flowStart);
+  const flow = html.slice(flowStart, flowEnd);
+
+  assert.ok(flowStart >= 0, 'Add Content cloud scraper is present');
+  assert.ok(flowEnd > flowStart, 'Add Content cloud scraper has a bounded implementation');
+  assert.match(html, /id="addContentCloudUrl"/);
+  assert.match(html, /id="addContentCloudPreview"/);
+  assert.match(html, /id="addContentCloudFilename"/);
+  assert.match(html, /id="addContentCloudPoster"/);
+  assert.match(html, /id="addContentCloudConfirmBtn"/);
+  assert.match(html, /id="addContentCloudSuccess"/);
+  assert.match(flow, /\\/api\\/import\\/cloud-preview/);
+  assert.match(flow, /\\/api\\/import\\/fetch-meta/);
+  assert.match(flow, /addDlRow\\(/);
+  assert.match(html, /requestSubmit\\(\\)/);
+  assert.doesNotMatch(flow, /\\/api\\/import\\/bulk/);
+  assert.match(html, /@keyframes aciReveal/);
+  assert.match(html, /@keyframes aciSuccess/);
+  assert.match(html, /prefers-reduced-motion:\\s*reduce/);
+});
+
 test('Smart Add exposes a one-click cloud scrape and delegates final metadata import to bulk', () => {
   const root = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(root, 'public', 'admin', 'add-manual.html'), 'utf8');
