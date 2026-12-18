@@ -29,7 +29,7 @@
 const https = require('https');
 const axios = require('axios');
 const DEFAULT_AXIOS_GET = axios.get;
-const { cleanTitleForApi, isGenericTitleCandidate } = require('./parser');
+const { cleanTitleForApi, isGenericTitleCandidate, extractYear } = require('./parser');
 
 // Shared IPv4 Keep-Alive agent & concurrency pacer for live TMDB calls so parallel
 // pipeline workers reuse TLS connections without triggering ISP ECONNRESET drops.
