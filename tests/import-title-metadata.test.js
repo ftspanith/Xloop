@@ -103,3 +103,12 @@ test('bulk importer uses multi-candidate title matching and guarded poster selec
   assert.match(source, /validatePosterUrl\(finalMeta\.poster\)/);
   assert.match(source, /confidence:\s*meta\.confidence\s*\|\|\s*0/);
 });
+
+
+test('Telegram auto-import rejects conflicting OMDb identity before merging poster metadata', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'pipeline_full.js'), 'utf8');
+  assert.match(source, /metadataResultsAgree\(tmdb, omdb, \{ isSeries: isSer \} \)/);
+  assert.match(source, /omdb = null/);
+  assert.match(source, /return validatePosterUrl\(url\)/);
+  assert.match(source, /validatePosterUrl/);
+});
