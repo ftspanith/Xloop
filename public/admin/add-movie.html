@@ -250,7 +250,7 @@
     .aci-chip.size { border-color:rgba(16,185,129,.2); background:rgba(16,185,129,.075); color:#6ee7b7; }
     .aci-preview-actions { display:flex; align-items:center; justify-content:space-between; gap:9px; flex-wrap:wrap; padding:0 13px 13px; }
     .aci-preview-note { color:var(--text2); font-size:.67rem; line-height:1.45; flex:1 1 170px; }
-    .aci-confirm-btn { min-height:39px; padding:0 16px; border:1px solid rgba(16,185,129,.32); border-radius:9px; background:linear-gradient(135deg,#059669,#0f766e); color:#fff; font-size:.77rem; font-weight:850; cursor:pointer; box-shadow:0 5px 16px rgba(5,150,105,.16); transition:transform .18s,box-shadow .18s,opacity .18s; }
+    .aci-confirm-btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:39px; padding:0 16px; border:1px solid rgba(16,185,129,.32); border-radius:9px; background:linear-gradient(135deg,#059669,#0f766e); color:#fff; font-size:.77rem; font-weight:850; cursor:pointer; box-shadow:0 5px 16px rgba(5,150,105,.16); transition:transform .18s,box-shadow .18s,opacity .18s; }
     .aci-confirm-btn:hover { transform:translateY(-1px); box-shadow:0 8px 19px rgba(5,150,105,.25); }
     .aci-cancel-btn { min-height:36px; padding:0 10px; border:1px solid rgba(255,255,255,.1); border-radius:8px; background:transparent; color:var(--text2); font-size:.72rem; font-weight:700; cursor:pointer; }
     .aci-confirm-btn:disabled { opacity:.5; cursor:wait; transform:none; }
@@ -344,13 +344,13 @@
           <p class="aci-description">Paste one supported cloud link. XLOOP cleans the real filename, looks up TMDB/OMDb details and shows one content preview before adding it.</p>
           <div class="aci-input-row">
             <input type="url" id="addContentCloudUrl" placeholder="https://gdflix... / HubCloud / TMBCloud link" autocomplete="off" inputmode="url">
-            <button type="button" class="aci-scrape-btn" id="addContentCloudScrapeBtn" onclick="scrapeAddContentCloudLink()">✦ Scrape &amp; Preview</button>
+            <button type="button" class="aci-scrape-btn" id="addContentCloudScrapeBtn" onclick="scrapeAddContentCloudLink()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg>Scrape &amp; Preview</button>
           </div>
           <p class="aci-status" id="addContentCloudStatus" role="status" aria-live="polite">Only the detected content will be added. The source link and cleaned file details stay together.</p>
           <div class="aci-preview" id="addContentCloudPreview" hidden>
             <div class="aci-preview-top">
               <div class="aci-poster-box">
-                <span id="addContentCloudPosterFallback" aria-hidden="true">▶</span>
+                <span id="addContentCloudPosterFallback" aria-hidden="true" style="font-size:.58rem;font-weight:800;letter-spacing:.1em;">MEDIA</span>
                 <img id="addContentCloudPoster" alt="Matched content poster" hidden>
               </div>
               <div>
@@ -368,7 +368,7 @@
             <div class="aci-preview-actions">
               <span class="aci-preview-note" id="addContentCloudPreviewNote">One content entry and this one download link will be added.</span>
               <button type="button" class="aci-cancel-btn" onclick="cancelAddContentCloudPreview()">Cancel</button>
-              <button type="button" class="aci-confirm-btn" id="addContentCloudConfirmBtn" onclick="addContentFromCloudPreview()">✓ Add this content</button>
+              <button type="button" class="aci-confirm-btn" id="addContentCloudConfirmBtn" onclick="addContentFromCloudPreview()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Add this content</button>
             </div>
           </div>
         </section>
@@ -704,7 +704,7 @@
         }).join('');
 
         document.getElementById('addContentCloudMetaBadge').textContent =
-          metadataMatched ? '✓ TMDB / OMDb metadata matched' : 'Filename cleaned · metadata needs review';
+          metadataMatched ? 'TMDB / OMDb metadata matched' : 'Filename cleaned · metadata needs review';
         document.getElementById('addContentCloudPreviewNote').textContent = metadataMatched
           ? 'One content entry and this one download link will be added.'
           : (metadataError || 'No confident metadata match. Review the title and details below before adding.');
@@ -729,7 +729,7 @@
         publishBtn.style.display = '';
       } finally {
         button.disabled = false;
-        button.textContent = '✦ Scrape & Preview';
+        button.textContent = 'Scrape & Preview';
       }
     }
 
