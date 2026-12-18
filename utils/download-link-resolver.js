@@ -716,8 +716,10 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
 
         const chunks = [];
         let bytes = 0;
-        const contentRange = String(headers['content-range'] || '').match(/\\/(\\d+)$/);
-        const contentLength = Number(contentRange?.[1] || headers['content-length'] || 0) || 0;
+        const contentRangeValue = String(headers['content-range'] || '');
+        const contentRangeSlash = contentRangeValue.lastIndexOf('/');
+        const contentRangeLength = contentRangeSlash >= 0 ? Number(contentRangeValue.slice(contentRangeSlash + 1)) : 0;
+        const contentLength = contentRangeLength || Number(headers['content-length'] || 0) || 0;
         const filename = filenameFromContentDisposition(headers['content-disposition']);
         const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
         const responseMetadata = { filename, contentLength, contentType };
