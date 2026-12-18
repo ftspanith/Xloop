@@ -68,7 +68,7 @@ test('newly inserted selected controls animate and clicks get reliable post-hand
   assert.match(app,/function registerState\(element,animateInserted=false\)/);
   assert.ok(app.includes('scan(node,true)'));
   assert.ok(app.includes("body.addEventListener('click'"));
-  assert.match(css,/body:not\\(\\.admin-body\\) \\.xloop-state-change/);
-  assert.match(css,/body:not\\(\\.admin-body\\) \\.xloop-pressing/);
+  assert.ok(css.includes('body:not(.admin-body) .xloop-state-change'));
+  assert.ok(css.includes('body:not(.admin-body) .xloop-pressing'));
   assert.match(css,/xloopButtonStateChange/);
 });
