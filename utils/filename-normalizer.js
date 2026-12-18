@@ -3,7 +3,7 @@
 // Shared filename normalization for all XLOOP import paths.
 // Release-group/ripper tags are the final compact token after a hyphen,
 // following a filename that already contains recognizable release metadata.
-const MEDIA_EXTENSION_RE = /\.(?:mkv|mp4|avi|mov|m2ts|ts|webm|iso|zip|rar|7z)$/i;
+const MEDIA_EXTENSION_RE = /\.(?:mkv|mp4|m4v|avi|mov|m2ts|ts|webm|wmv|flv|mpg|mpeg|3gp|iso|zip|rar|7z)$/i;
 
 const PROTECTED_SUFFIXES = new Set([
   'dl', 'web', 'webdl', 'webrip', 'rip', 'ray', 'bluray', 'brrip', 'bdrip',
@@ -14,6 +14,8 @@ const PROTECTED_SUFFIXES = new Set([
   '8bit', '10bit', '12bit', '14bit', '16bit', '60fps', '120fps', '144fps', '240fps',
   'esub', 'esubs', 'msub', 'msubs', 'multi', 'dual',
   'telugu', 'tamil', 'hindi', 'malayalam', 'kannada', 'english', 'japanese', 'korean',
+  'eng', 'hin', 'tam', 'tel', 'mal', 'kan', 'ben', 'pun', 'jpn', 'kor', 'ara', 'spa', 'fra', 'ger', 'ita', 'rus', 'chi',
+  'amzn', 'nf', 'dsnp', 'zee5', 'sunnxt', 'snxt', 'jiohs', 'jhs', 'aha', 'sony', 'etvwin', 'hotstar', 'dplus', 'hmax', 'pcok', 'mgmplus', 'appletv',
   'extended', 'uncut', 'unrated', 'repack', 'proper', 'imax', 'hybrid', 'internal',
   'final', 'part', 'two', 'one', 'edition', 'cut', 'version', 'movie', 'film', 'series'
 ]);
