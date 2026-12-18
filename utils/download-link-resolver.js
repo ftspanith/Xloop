@@ -559,16 +559,16 @@ async function requestHtmlPage(url, options = {}) {
 
 function filenameFromContentDisposition(header) {
   const value = String(header || '');
-  const extended = value.match(/filename\\*\\s*=\\s*(?:UTF-8''|utf-8'')?([^;]+)/i);
+  const extended = value.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;]+)/i);
   if (extended && extended[1]) {
     let decoded = extended[1].trim().replace(/^['"]|['"]$/g, '');
     try { decoded = decodeURIComponent(decoded); } catch (_) {}
-    return decoded.replace(/^.*[\\\\/]/, '').trim();
+    return decoded.replace(/^.*[\\/]/, '').trim();
   }
-  const quoted = value.match(/filename\\s*=\\s*"((?:\\\\.|[^"])*)"/i);
-  const unquoted = value.match(/filename\\s*=\\s*([^;]+)/i);
-  const raw = quoted ? quoted[1].replace(/\\\\(["\\\\])/g, '$1') : (unquoted ? unquoted[1].trim() : '');
-  return raw.replace(/^.*[\\\\/]/, '').replace(/^['"]+|['"]+$/g, '').trim();
+  const quoted = value.match(/filename\s*=\s*"((?:\\.|[^"])*)"/i);
+  const unquoted = value.match(/filename\s*=\s*([^;]+)/i);
+  const raw = quoted ? quoted[1].replace(/\\(["\\])/g, '$1') : (unquoted ? unquoted[1].trim() : '');
+  return raw.replace(/^.*[\\/]/, '').replace(/^['"]+|['"]+$/g, '').trim();
 }
 
 function responseLooksLikeDownload(statusCode, headers, body) {
