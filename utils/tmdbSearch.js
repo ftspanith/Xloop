@@ -315,8 +315,10 @@ const COMMON_TITLE_SKIP_PARENS_RE = /^(?:telugu|tamil|hindi|malayalam|kannada|be
 function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
   const out = [];
   const raw = String(rawTitle || '').trim();
-  const push = (v) => {
-    const clean = cleanTitleForApi(String(v || '').replace(/[._]+/g, ' ').trim());
+  const push = (v, alreadyClean = false) => {
+    const clean = alreadyClean
+      ? String(v || '').replace(/\s+/g, ' ').trim()
+      : cleanTitleForApi(String(v || '').replace(/[._]+/g, ' ').trim());
     if (clean && clean.length >= 2 && !/^\d{1,4}(?:[-./\s]+\d{1,4})+$/.test(clean) &&
         clean.toLowerCase() !== String(cleanedTitle || '').toLowerCase() &&
         !COMMON_TITLE_SKIP_PARENS_RE.test(clean) && !out.some(x => x.toLowerCase() === clean.toLowerCase())) {
@@ -343,7 +345,7 @@ function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
     expandedWords.every((word, index) => word.length >= 3 && word[0].toUpperCase() === initials[index]);
   if (hasExpandedInitialism) {
     const canonicalRawTitle = cleanTitleForApi(raw).replace(/\s+(?:19|20)\d{2}$/, '');
-    if (canonicalRawTitle) push(canonicalRawTitle);
+    if (canonicalRawTitle) push(canonicalRawTitle, true);
   }
 
   // 1. Parenthesized or bracketed alternate title: "Sankranti.Ko.Anne.Vaale.Hai.(Sankranthiki.Vasthunam).2025" or "YAMUDU(SINGAM)"
