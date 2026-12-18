@@ -323,6 +323,12 @@ function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
       out.push(clean);
     }
   };
+  // Canonicalize a raw release filename before looking for alternates. This also
+  // expands redundant leading initials such as "O.M.Operation.Mole..." into
+  // "Operation Mole..." so every importer/search path can resolve the full title.
+  const canonicalRawTitle = cleanTitleForApi(raw);
+  if (canonicalRawTitle) push(canonicalRawTitle);
+
   // 1. Parenthesized or bracketed alternate title: "Sankranti.Ko.Anne.Vaale.Hai.(Sankranthiki.Vasthunam).2025" or "YAMUDU(SINGAM)"
   const parenRe = /[\(\[]([^\)\]]{3,55})[\)\]]/g;
   let pm;
