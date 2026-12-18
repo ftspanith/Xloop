@@ -24,4 +24,5 @@ test('converts dotted and underscored filename words to spaces and keeps extensi
   assert.equal(normalizeReleaseFilename('2.0.2020.1080p.WEB-DL.x265-PAHE.mkv'), '2.0 2020 1080p WEB-DL x265.mkv');
   assert.equal(normalizeReleaseFilename('Movie.Name.2024.1080p.WEB-DL.x264.PAHE.mkv'), 'Movie Name 2024 1080p WEB-DL x264.mkv');
   assert.equal(normalizeReleaseFilename('Show_Name_S01E01_1080p_WEB-DL_HEVC.mkv'), 'Show Name S01E01 1080p WEB-DL HEVC.mkv');
+  assert.equal(normalizeReleaseFilename('Movie.Name.2024.1080p.WEB-DL.H.264-TEAMX.mkv'), 'Movie Name 2024 1080p WEB-DL H.264.mkv');
 });
