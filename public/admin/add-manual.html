@@ -13,6 +13,14 @@
    background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08);
    border-radius:16px; padding:20px;
  }
+ .cloud-link-card{margin:0 0 20px;border-color:rgba(99,179,237,.22);background:linear-gradient(145deg,rgba(99,179,237,.06),rgba(255,255,255,.025) 54%)}
+ .cloud-link-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+ .cloud-link-row input{flex:1 1 280px;min-width:0;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.12);border-radius:9px;padding:12px 14px;color:#fff;font-size:.84rem}
+ .cloud-link-row input:focus{outline:none;border-color:rgba(99,179,237,.55)}
+ #cloudLinkImportStatus{min-height:18px;margin:10px 0 0;color:rgba(255,255,255,.48);font-size:.76rem;line-height:1.6}
+ #cloudLinkImportStatus[data-state="success"]{color:#86efac}
+ #cloudLinkImportStatus[data-state="error"]{color:#fca5a5}
+
  .paste-card h3 { font-size:0.9rem; font-weight:700; color:rgba(255,255,255,0.6); text-transform:uppercase; letter-spacing:.06em; margin:0 0 12px; }
 
  #pasteInput {
@@ -139,6 +147,16 @@
    </div>
   </div>
 
+  <section class="paste-card cloud-link-card" aria-labelledby="cloudLinkImportHeading">
+   <h3 id="cloudLinkImportHeading">Import from Cloud Link</h3>
+   <p class="parse-hint" style="margin-top:0;">Paste only a supported cloud/provider link. XLOOP will scrape the actual media filename, detect release details, fetch TMDB/OMDb metadata and import it into the catalogue.</p>
+   <div class="cloud-link-row">
+    <input type="url" id="cloudLinkOnlyInput" placeholder="https://gdflix... / HubCloud / TMBCloud link" autocomplete="off">
+    <button class="btn-submit" type="button" id="cloudLinkImportBtn" onclick="scrapeAndImportCloudLink()">✦ Scrape &amp; Import</button>
+   </div>
+   <p id="cloudLinkImportStatus" role="status" aria-live="polite">Filename is required before importing. If the provider does not expose one, XLOOP will stop instead of guessing.</p>
+  </section>
+
   <div class="manual-grid">
    <!-- Left: Input -->
    <div>
@@ -219,6 +237,57 @@
 <script>
 // ─── State ───────────────────────────────────────────────────────────────────
 let groups = [];  // Array of { title, year, type, quality, size, codec, hdr, audio, language, season, episode, links:[] }
+
+async function scrapeAndImportCloudLink() {
+  const input = document.getElementById('cloudLinkOnlyInput');
+  const button = document.getElementById('cloudLinkImportBtn');
+  const status = document.getElementById('cloudLinkImportStatus');
+  const url = String(input?.value || '').trim();
+  if (!url) {
+    showToast('Paste a cloud link first', true);
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = 'Scraping…';
+  status.dataset.state = 'loading';
+  status.textContent = 'Opening the provider page and looking for its real filename…';
+
+  try {
+    const scraped = await apiFetch('/api/import/cloud-preview', {
+      method: 'POST',
+      body: JSON.stringify({ url })
+    });
+
+    status.textContent = 'Found ' + scraped.filename + ' · ' + (scraped.quality || 'HD') +
+      (scraped.size ? ' · ' + scraped.size : '') + '. Fetching TMDB/OMDb metadata and importing…';
+
+    const tmdbKey = localStorage.getItem('tmdb_key') || '';
+    const omdbKey = localStorage.getItem('omdb_key') || '';
+    const imported = await apiFetch('/api/import/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        messages: [{ text: scraped.importText }],
+        tmdbKey,
+        omdbKey
+      })
+    });
+
+    const item = Array.isArray(imported.matchedCards) ? imported.matchedCards[0] : null;
+    const action = item?.action ? ' · ' + item.action.toUpperCase() : '';
+    const finalTitle = item?.title || scraped.title;
+    status.dataset.state = (imported.successCount || imported.updatedCount) ? 'success' : 'error';
+    status.textContent = 'Scraped ' + scraped.filename + ' → ' + finalTitle + action + '. ' + imported.message;
+    showToast(imported.message || 'Cloud link import finished', !(imported.successCount || imported.updatedCount));
+  } catch (error) {
+    status.dataset.state = 'error';
+    status.textContent = error.message || 'Cloud link import failed.';
+    showToast(status.textContent, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = '✦ Scrape & Import';
+  }
+}
 
 // ─── Parser (synced with server-side utils/parser.js via XloopFormats) ───────
 const QUALITY_RE = XloopFormats.QUALITY_RE;
