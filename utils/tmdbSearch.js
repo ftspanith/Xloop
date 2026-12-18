@@ -738,14 +738,19 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
   // ── Result builder ──────────────────────────────────────────────────────────
   async function buildResult(d, isTv, extra = {}, confidence = 100, algo = 'direct') {
     const posterPath = d.poster_path || await fetchPosterFromImages(d.id, isTv, d.original_language);
+    const resultTitle = d.title || d.name || title;
+    const resultYear = dateYear(d.release_date || d.first_air_date) || hintYear;
+    const imdbPoster = !posterPath
+      ? await searchIMDBSuggestion(resultTitle, resultYear, isTv, { alternateTitles: candidates.slice(0, 6) })
+      : null;
     return {
       tmdbId:           String(d.id),
-      imdbId:           d.imdb_id || d.external_ids?.imdb_id || '',
+      imdbId:           d.imdb_id || d.external_ids?.imdb_id || imdbPoster?.imdbId || '',
       type:             isTv ? 'series' : 'movie',
       totalSeasons:     d.number_of_seasons || 0,
-      title:            d.title || d.name || title,
+      title:            resultTitle,
       description:      d.overview || extra.seasonOverview || '',
-      poster:           posterPath ? `https://image.tmdb.org/t/p/w500${posterPath}` : '',
+      poster:           posterPath ? `https://image.tmdb.org/t/p/w500${posterPath}` : (imdbPoster?.poster || ''),
       seasonPoster:     extra.seasonPoster || '',
       seasonAirDate:    extra.seasonAirDate || '',
       seasonYear:       extra.seasonYear || null,
@@ -1282,11 +1287,95 @@ async function searchOMDB(title, year, isSeries, omdbKey, options = {}) {
   return null;
 }
 
+// IMDb Suggestion API fallback. Used only after a TMDB identity has been
+// selected but TMDB itself has no usable poster (or by the auto-import fallback).
+// Every returned image is tied to a title/type/year-checked IMDb result.
+async function searchIMDBSuggestion(title, year, isSeries, options = {}) {
+  const cleanTitle = cleanTitleForApi(title, year);
+  if (!cleanTitle || cleanTitle.length < 3) return null;
+
+  const addCandidate = (value, list) => {
+    const candidate = cleanTitleForApi(value, year);
+    if (candidate && candidate.length >= 3 &&
+        !list.some(item => normalizeMatchTitle(item) === normalizeMatchTitle(candidate))) {
+      list.push(candidate);
+    }
+  };
+  const candidates = [];
+  addCandidate(cleanTitle, candidates);
+  for (const value of (options.alternateTitles || []).slice(0, 8)) {
+    addCandidate(value, candidates);
+  }
+  for (const value of buildTitleCandidates(title, cleanTitle, year).slice(1, 5)) {
+    addCandidate(value, candidates);
+  }
+
+  const wantedYear = Number(year) >= 1900 && Number(year) <= 2099 ? Number(year) : null;
+  const expectedType = isSeries ? 'series' : 'movie';
+
+  for (const candidate of candidates.slice(0, 5)) {
+    const query = candidate.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\\s+/g, ' ').trim();
+    if (query.length < 3) continue;
+    const firstLetter = query[0];
+    const url = `https://v2.sg.media-imdb.com/suggestion/${firstLetter}/${encodeURIComponent(query)}.json`;
+    const response = await fetchWithRetry(() => axios.get(url, {
+      timeout: 10000,
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+    }), 1, 300);
+    const items = Array.isArray(response?.data?.d) ? response.data.d : [];
+    const compactQuery = normalizeMatchTitle(candidate).replace(/\\s+/g, '');
+    const ranked = items
+      .filter(item => expectedType === 'series'
+        ? ['tvSeries', 'tvMiniSeries'].includes(item.qid)
+        : item.qid === 'movie')
+      .map(item => {
+        const returnedTitle = String(item.l || '');
+        const returnedYear = Number(item.y) || null;
+        const compactReturned = normalizeMatchTitle(returnedTitle).replace(/\\s+/g, '');
+        const exact = compactQuery === compactReturned;
+        const similarity = stringSimilarity(candidate, returnedTitle);
+        const phonetic = compactQuery.length >= 5 &&
+          toPhoneticKey(candidate) === toPhoneticKey(returnedTitle);
+        const yearMatches = wantedYear == null
+          ? true
+          : (returnedYear != null && Math.abs(returnedYear - wantedYear) <= 2);
+        const titleMatches = compactQuery.length <= 4
+          ? exact
+          : (exact || phonetic || similarity >= 0.86);
+        return {
+          item, exact, similarity, yearMatches, titleMatches,
+          poster: String(item.i?.imageUrl || '').trim(),
+        };
+      })
+      .filter(row => row.yearMatches && row.titleMatches && /^https?:\\/\\//i.test(row.poster))
+      .sort((a, b) =>
+        Number(b.exact) - Number(a.exact) ||
+        b.similarity - a.similarity ||
+        Number(b.item.y || 0) - Number(a.item.y || 0)
+      );
+
+    if (ranked.length) {
+      const best = ranked[0].item;
+      return {
+        imdbId: String(best.id || ''),
+        title: String(best.l || candidate),
+        year: Number(best.y) || wantedYear,
+        poster: ranked[0].poster.replace(/^http:\\/\\//i, 'https://'),
+        type: expectedType,
+        confidence: 55,
+        confidenceReasons: ['Title/year-verified IMDb poster fallback'],
+      };
+    }
+  }
+  return null;
+}
+
 module.exports = {
   buildTitleCandidates,
   extractAlternateTitlesFromRaw,
   searchTMDB,
   searchOMDB,
+  searchIMDBSuggestion,
   stringSimilarity,
   parseFileSizeToBytes,
   validateFileSizeVsQuality,
