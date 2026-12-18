@@ -85,7 +85,7 @@ test('cloud page scraper fetches only supported hosts and extracts a real filena
 });
 
 test('GDFlix resolver fallback can contribute its verified response filename', async () => {
-  const result = await scrapeCloudLinkMetadata('https://gdflix.vip/file/opaque-id', {
+  const result = await scrapeCloudLinkMetadata('https://gdflix.xyz/file/opaque-id', {
     requestPage: async (_url, method) => method === 'HEAD'
       ? { status: 405, headers: {}, data: '' }
       : { status: 200, headers: { 'content-type': 'text/html' }, data: '<html><body>Cloud download options</body></html>' },
