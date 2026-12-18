@@ -732,7 +732,7 @@ router.post('/telegram-sync/chunk', auth, express.json({ limit: '3mb' }), async 
         episode: safeNum(item.episode),
         fileYear: safeNum(item.fileYear),
         type: allowedString(item.type, 30) || 'movie',
-        filename: allowedString(item.filename, 1000),
+        filename: normalizeReleaseFilename(allowedString(item.filename, 1000)),
         codec: allowedString(item.codec, 80),
         hdr: allowedString(item.hdr, 80),
         audio: allowedString(item.audio, 120),
