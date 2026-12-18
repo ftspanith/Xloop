@@ -902,3 +902,151 @@ body:has(.admin-layout) {
 }
 .admin-content .orch-btn-wipe:hover,
 .admin-content .orch-btn-wipe-sm:hover { background:rgba(213,169,102,.12) !important; }
+
+
+/* Dashboard — explicit visual grouping for the three operational zones. */
+.ap-dash-shortcuts {
+  margin:0 0 27px;
+  padding:17px;
+  border:1px solid var(--ap-border);
+  border-radius:var(--ap-radius-lg);
+  background:linear-gradient(145deg,rgba(255,255,255,.023),rgba(255,255,255,.008));
+}
+.ap-dash-shortcuts-head {
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:12px;
+  margin-bottom:13px;
+}
+.ap-dash-eyebrow,
+.ap-dash-maintenance-label {
+  color:#737b87;
+  font-size:.61rem;
+  font-weight:820;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+}
+.ap-dash-shortcuts-head h2 {
+  margin:4px 0 0;
+  color:#f3f4f6;
+  font-size:.98rem;
+  font-weight:780;
+  letter-spacing:-.03em;
+}
+.ap-dash-shortcuts-note { color:#68707c; font-size:.68rem; }
+.ap-dash-action-grid {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:9px;
+}
+.ap-dash-action {
+  min-width:0;
+  min-height:68px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:11px 12px;
+  border:1px solid rgba(255,255,255,.07);
+  border-radius:10px;
+  background:rgba(255,255,255,.018);
+  color:#eef0f4;
+  text-decoration:none;
+  transition:background .16s ease,border-color .16s ease,transform .16s ease;
+}
+.ap-dash-action:hover {
+  background:rgba(255,255,255,.045);
+  border-color:rgba(229,9,20,.24);
+  color:#fff;
+  transform:translateY(-1px);
+}
+.ap-dash-action-icon {
+  width:34px;height:34px;flex:0 0 34px;
+  display:grid;place-items:center;
+  border:1px solid rgba(229,9,20,.16);
+  border-radius:9px;
+  background:rgba(229,9,20,.075);
+  color:#ec8b91;
+}
+.ap-dash-action-icon svg,
+.ap-dash-action-arrow,
+.ap-dash-tool svg {
+  width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;
+}
+.ap-dash-action-copy { min-width:0;flex:1;display:flex;flex-direction:column;gap:3px; }
+.ap-dash-action-copy strong { color:#e9ebef;font-size:.73rem;font-weight:760;line-height:1.15; }
+.ap-dash-action-copy small { color:#737b87;font-size:.62rem;line-height:1.3; }
+.ap-dash-action-arrow { width:13px;height:13px;flex:0 0 13px;color:#59616d; }
+.ap-dash-maintenance {
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+  margin-top:13px;padding-top:12px;
+  border-top:1px solid var(--ap-border);
+}
+.ap-dash-maintenance-label { margin-right:3px; }
+.ap-dash-tool {
+  min-height:32px;
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  padding:0 10px;
+  border:1px solid var(--ap-border-strong);
+  border-radius:8px;
+  background:rgba(255,255,255,.025);
+  color:#aeb5c0;
+  font:680 .67rem/1 Inter,system-ui,sans-serif;
+  text-decoration:none;
+  cursor:pointer;
+  transition:background .15s ease,border-color .15s ease,color .15s ease;
+}
+.ap-dash-tool svg { width:13px;height:13px;color:#8e97a4; }
+.ap-dash-tool:hover { background:rgba(255,255,255,.065);border-color:rgba(255,255,255,.18);color:#fff; }
+.ap-dash-tool:hover svg { color:#f0a2a7; }
+.ap-dash-pipeline,
+.ap-dash-sync,
+.ap-dash-recent {
+  margin:0 0 23px;
+  padding:17px;
+  border:1px solid var(--ap-border);
+  border-radius:var(--ap-radius-lg);
+  background:linear-gradient(145deg,rgba(255,255,255,.022),rgba(255,255,255,.007));
+}
+.ap-dash-pipeline > .dash-section-header,
+.ap-dash-sync > .dash-section-header,
+.ap-dash-recent > .dash-section-header {
+  margin:0 0 14px !important;
+  padding:0 0 11px;
+  border-bottom:1px solid var(--ap-border);
+}
+.ap-dash-pipeline > .dash-section-header .dash-section-title,
+.ap-dash-sync > .dash-section-header .dash-section-title,
+.ap-dash-recent > .dash-section-header .dash-section-title {
+  margin:0;
+  font-size:.7rem;
+}
+.ap-dash-pipeline .orch-stats { margin-bottom:12px; }
+.ap-dash-pipeline #pipelineScopeRow { margin:12px 0 14px !important; }
+.ap-dash-pipeline #orchProgress { margin:13px 0; }
+.ap-dash-pipeline .orch-actions { margin:12px 0 14px; }
+.ap-dash-pipeline .dash-section-header[style*="margin-top:28px"] { margin-top:0 !important; }
+.ap-dash-pipeline .log-wrap2 { margin-bottom:0; }
+.ap-dash-sync #uploadExportPanel { margin:0 !important; }
+.ap-dash-sync #uploadExportPanel > div:first-child { margin-bottom:0 !important; }
+.ap-dash-recent #recentGrid { margin-bottom:0 !important; }
+.ap-dash-recent { margin-bottom:0; }
+@media(max-width:1100px) {
+  .ap-dash-action-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:620px) {
+  .ap-dash-shortcuts,
+  .ap-dash-pipeline,
+  .ap-dash-sync,
+  .ap-dash-recent { padding:13px; }
+  .ap-dash-shortcuts-head { align-items:flex-start; flex-direction:column; gap:3px; }
+  .ap-dash-action-grid { grid-template-columns:1fr 1fr; gap:7px; }
+  .ap-dash-action { min-height:62px; gap:8px; padding:9px; }
+  .ap-dash-action-copy strong { font-size:.68rem; }
+  .ap-dash-action-copy small { font-size:.58rem; }
+  .ap-dash-maintenance { gap:6px; }
+  .ap-dash-maintenance-label { width:100%;margin-bottom:1px; }
+}
+@media(max-width:380px) {
+  .ap-dash-action-grid { grid-template-columns:1fr; }
+}
