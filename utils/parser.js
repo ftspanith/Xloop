@@ -1119,7 +1119,7 @@ function stripLeadingTitleNoise(raw) {
 function stripRedundantLeadingInitialism(value) {
   const input = String(value || '').trim();
   if (!input) return '';
-  const tokens = input.replace(/[._]+/g, ' ').split(/\\s+/).filter(Boolean);
+  const tokens = input.replace(/[._]+/g, ' ').split(/\s+/).filter(Boolean);
   if (tokens.length < 4) return input;
 
   let initials = [];
