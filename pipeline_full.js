@@ -338,9 +338,17 @@ function buildTrustedMetadataUpdate(existing, incoming, season = null) {
       String(existing.tmdbId) !== String(incoming.tmdbId) || Number(incoming.confidence || 0) < 65) return {};
   const set = {};
   const isTmdbImage = value => String(value || '').startsWith('https://image.tmdb.org/t/p/');
+  const isVerifiedExternalPoster = value => /^https:\/\/(?:m\.media-amazon\.com\/images\/|images-na\.ssl-images-amazon\.com\/images\/)/i.test(String(value || ''));
   if (incoming.poster && isTmdbImage(incoming.poster) && incoming.poster !== existing.poster) {
     if (existing.poster && !existing.posterFallback) set.posterFallback = existing.poster;
     set.poster = incoming.poster;
+  }
+  // Preserve a title/year-verified OMDb/IMDb image as a fallback, but never let
+  // an arbitrary external URL replace the canonical TMDB poster.
+  if (!existing.posterFallback && incoming.posterFallback &&
+      isVerifiedExternalPoster(incoming.posterFallback) &&
+      incoming.posterFallback !== incoming.poster) {
+    set.posterFallback = incoming.posterFallback;
   }
   if (incoming.backdrop && isTmdbImage(incoming.backdrop) && incoming.backdrop !== existing.backdrop) set.backdrop = incoming.backdrop;
   if (incoming.year && incoming.releaseDate && Number(existing.year || 0) !== Number(incoming.year)) {
