@@ -796,3 +796,109 @@ body:has(.admin-layout) {
 @media (max-width:900px) {
   .ap-legacy-menu-hidden { display:none !important; }
 }
+
+
+/* Legacy inline option controls brought into the same interaction palette. */
+.admin-content .scope-btn,
+.admin-content .date-shortcut,
+.admin-content .chip-action-btn,
+.admin-content .dash-contact-copy,
+.admin-content .modal-cancel,
+.admin-content .term-clear-btn,
+.admin-content .copy-btn,
+.admin-content .btn-clear,
+.admin-content .poster-btn {
+  border:1px solid var(--ap-border-strong) !important;
+  border-radius:8px !important;
+  background:rgba(255,255,255,.035) !important;
+  color:#bfc5ce !important;
+  box-shadow:none !important;
+  transition:background .15s ease,border-color .15s ease,color .15s ease !important;
+}
+.admin-content .scope-btn.scope-active,
+.admin-content .date-shortcut.active {
+  background:rgba(229,9,20,.13) !important;
+  border-color:rgba(229,9,20,.32) !important;
+  color:#fff !important;
+}
+.admin-content .scope-btn:hover,
+.admin-content .date-shortcut:hover,
+.admin-content .chip-action-btn:hover,
+.admin-content .dash-contact-copy:hover,
+.admin-content .modal-cancel:hover,
+.admin-content .term-clear-btn:hover,
+.admin-content .copy-btn:hover,
+.admin-content .btn-clear:hover,
+.admin-content .poster-btn:hover {
+  background:rgba(255,255,255,.075) !important;
+  border-color:rgba(255,255,255,.2) !important;
+  color:#fff !important;
+}
+.admin-content .modal-confirm-wipe,
+.admin-content .btn-wipe,
+.admin-content .btn-dl-remove,
+.admin-content .rm-btn,
+.admin-content .remove-btn {
+  background:rgba(229,9,20,.09) !important;
+  border:1px solid rgba(229,9,20,.26) !important;
+  color:#e8a0a4 !important;
+  box-shadow:none !important;
+}
+.admin-content .modal-confirm-wipe:hover,
+.admin-content .btn-wipe:hover,
+.admin-content .rm-btn:hover,
+.admin-content .remove-btn:hover {
+  background:rgba(229,9,20,.16) !important;
+  border-color:rgba(229,9,20,.4) !important;
+  color:#ffd1d3 !important;
+}
+.admin-content .poster-btn.primary,
+.admin-content .btn-primary.orch-btn,
+.admin-content .orch-btn-start {
+  background:var(--ap-red) !important;
+  border:1px solid var(--ap-red) !important;
+  color:#fff !important;
+}
+.admin-content #continueBtn {
+  background:rgba(255,255,255,.04) !important;
+  border:1px solid var(--ap-border-strong) !important;
+  color:#c0c6d0 !important;
+  box-shadow:none !important;
+}
+.admin-content #acc1BtnAuto,
+.admin-content #acc2BtnAuto {
+  background:rgba(229,9,20,.12) !important;
+  border-color:rgba(229,9,20,.28) !important;
+  color:#f4b0b4 !important;
+}
+.admin-content #acc1BtnFile,
+.admin-content #acc2BtnFile {
+  background:rgba(255,255,255,.035) !important;
+  border-color:var(--ap-border) !important;
+  color:#aeb4be !important;
+}
+.admin-content #uploadExportPanel {
+  background:linear-gradient(145deg,rgba(255,255,255,.025),rgba(255,255,255,.008)) !important;
+  border-color:var(--ap-border) !important;
+  border-radius:var(--ap-radius-lg) !important;
+  box-shadow:none !important;
+}
+.admin-content #uploadExportPanel svg { stroke:#9aa2ae !important; }
+.admin-content #uploadExportPanel button { min-height:34px; }
+.admin-content .mode-card .mode-icon,
+.admin-content .orch-mode-card .mode-icon {
+  background:rgba(229,9,20,.085) !important;
+  border-color:rgba(229,9,20,.17) !important;
+  color:#ee8f95 !important;
+}
+.admin-content .mode-badge.blue,
+.admin-content .mode-badge.green { filter:saturate(.75); }
+.admin-content .orch-btn-wipe,
+.admin-content .orch-btn-wipe-sm {
+  background:rgba(213,169,102,.07) !important;
+  border-color:rgba(213,169,102,.22) !important;
+  color:#d5b27d !important;
+  box-shadow:none !important;
+}
+.admin-content .orch-btn-wipe:hover,
+.admin-content .orch-btn-wipe-sm:hover { background:rgba(213,169,102,.12) !important; }
