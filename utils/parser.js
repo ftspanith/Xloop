@@ -2139,6 +2139,12 @@ function parseMessageBlock(rawText, messageId, msgDate) {
   if (hasSequentialListNumbers(lines) && masterTitle) {
     masterTitle = masterTitle.replace(/^\s*\d{1,3}\.\s*(?=[A-Za-z])/g, '');
   }
+  // File rows sometimes carry the size after the extension, e.g.
+  // "Release.mkv [12.68 GB]". Strip the size/ripper suffix before title cleanup;
+  // the original row is still used below to extract the exact file size.
+  if (masterTitle && isFileDesc(masterTitle)) {
+    masterTitle = stripTrailingRipperTag(masterTitle);
+  }
 
   // Fallback: extract from streaming URL slug
   if (!masterTitle||isJunkTitle(masterTitle, masterCheckYear, masterHasMedia)||cleanTitleForApi(masterTitle, masterCheckYear).length<1) {
