@@ -1114,6 +1114,39 @@ function stripLeadingTitleNoise(raw) {
     .replace(/^\s*(\d{1,2})\.(\d{1,2})(?!\.\d{1,2}(?:[\s.(\[]|$))(?=[\s.(\[]|$)/, '$1xdecdotx$2');
 }
 
+// Remove a redundant leading initialism when the filename repeats it as the first
+// letters of the full title, e.g. "O.M.Operation.Mole..." -> "Operation Mole...".
+function stripRedundantLeadingInitialism(value) {
+  const input = String(value || '').trim();
+  if (!input) return '';
+  const tokens = input.replace(/[._]+/g, ' ').split(/\\s+/).filter(Boolean);
+  if (tokens.length < 4) return input;
+
+  let initials = [];
+  let prefixTokenCount = 0;
+  while (prefixTokenCount < 5 && /^[A-Za-z]$/.test(tokens[prefixTokenCount] || '')) {
+    initials.push(tokens[prefixTokenCount].toUpperCase());
+    prefixTokenCount++;
+  }
+
+  // Also handle compact aliases such as "OM Operation Mole".
+  if (initials.length < 2 && /^[A-Z]{2,5}$/.test(tokens[0] || '')) {
+    initials = tokens[0].split('');
+    prefixTokenCount = 1;
+  }
+
+  if (initials.length < 2 || initials.length > 5) return input;
+  const expandedWords = tokens.slice(prefixTokenCount, prefixTokenCount + initials.length);
+  if (expandedWords.length !== initials.length) return input;
+  const matches = expandedWords.every((word, index) =>
+    word.length >= 3 && word[0].toUpperCase() === initials[index]
+  );
+  if (!matches) return input;
+
+  const expanded = tokens.slice(prefixTokenCount).join(' ').trim();
+  return expanded.length >= 4 ? expanded : input;
+}
+
 function cleanTitleForApi(title, year = null) {
   if (!title) return '';
   let rawClean = stripLeadingTitleNoise(stripTrailingRipperTag(title));
@@ -1130,6 +1163,8 @@ function cleanTitleForApi(title, year = null) {
     if (techMatch && techMatch.index > 3) rawClean = spaced.substring(0, techMatch.index);
     else rawClean = spaced;
   }
+
+  rawClean = stripRedundantLeadingInitialism(rawClean);
 
   const maxReleaseYear = new Date().getFullYear() + 2;
   if (year && Number(year) <= maxReleaseYear) {
@@ -2236,6 +2271,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
     .replace(/[\(\[\-\u2013\u2014\s]+$/,'').trim();
 
   cleanedTitle=stripEmojis(cleanedTitle).replace(/^\s*[-–—:|]+\s*/g, '').replace(/xdecdotx/g, '.').trim();
+  cleanedTitle = stripRedundantLeadingInitialism(cleanedTitle);
   const hasMediaContext = /[.~](?:mkv|mp4|avi|mov|m2ts|ts|iso|zip|rar|tar|7z)\b/i.test(masterTitle || firstFn);
   // Final guard: protect numeric series/movie titles ("1923", "300", "9", "1917")
   const _rawMasterTrimmed = stripEmojis(masterTitle || '').trim();
