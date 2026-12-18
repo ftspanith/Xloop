@@ -31,6 +31,8 @@ const {
   splitMultiTitleMessage,
 } = require('./parser');
 
+const { normalizeReleaseFilename } = require('./filename-normalizer');
+
 const { normalizeTelegramUrl, isJunkTelegramUrl } = require('./telegram-ingestion');
 
 // Preserve original spacing/units for exact supplied size ("51.33 GB", "3.6 GB", "1016.47 MB")
@@ -132,7 +134,7 @@ function normalizeCleanerHost(url) {
  * @param {object} entry { filename, size?, urls?, fallbackTitle?, fallbackYear?, isFast? }
  */
 function cleanEntry(entry = {}) {
-  const raw = stripEmojis(String(entry.filename || '').trim());
+  const raw = normalizeReleaseFilename(stripEmojis(String(entry.filename || '').trim()));
   const rawSize = String(entry.size || '').trim();
   const urls = Array.isArray(entry.urls)
     ? [...new Set(entry.urls.map(u => String(u || '').trim()).filter(Boolean))]
