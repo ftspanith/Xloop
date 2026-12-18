@@ -6,6 +6,7 @@ const {
   requestPage,
   extractFileSize,
   formatContentLength,
+  normalizeSizeToken,
 } = require('./link-size-scraper');
 const { normalizeReleaseFilename } = require('./filename-normalizer');
 const {
@@ -137,7 +138,12 @@ function buildReleaseMetadata(filename, size, url, source) {
   }
 
   const seasonEpisode = extractSeasonEpisode(normalizedFilename) || {};
-  const cleanedSize = sanitizeExtractedSize(size, normalizedFilename, title)
+  // A page's explicit file-size field or a verified HTTP Content-Length /
+  // Content-Range is stronger evidence than the legacy filename sanitizer.
+  // Preserve small but real files (<40MB) instead of treating them as stale URL noise.
+  const trustedPageSize = normalizeSizeToken(size);
+  const cleanedSize = trustedPageSize
+    || sanitizeExtractedSize(size, normalizedFilename, title)
     || (normalizedFilename ? extractSize(normalizedFilename) : '')
     || '';
 
