@@ -6,7 +6,7 @@ const path=require('node:path');
 const root=path.join(__dirname,'..');
 const app=fs.readFileSync(path.join(root,'public/js/app.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'public/css/motion-system.css'),'utf8');
-const motionCssVersion=(app.match(/motion-system\\.css\\?v=([^'\"]+)/)||[])[1]||'';
+const motionCssVersion=(app.match(/motion-system\.css\?v=([^'\"]+)/)||[])[1]||'';
 const pages=['index','movies','shows','search','anime','watch','collections'];
 
 test('all primary XLOOP pages inject the same six-link mobile navigation',()=>{
