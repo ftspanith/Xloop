@@ -1059,7 +1059,18 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         }
       }
       if (!meta.poster) {
-        _emitter('[IMG] No verified TMDB/OMDb poster for "' + rep.title + '" — leaving poster empty rather than attaching an unverified image.');
+        const imdbPosterMeta = await sharedMetadataSearch.searchIMDBSuggestion(
+          cleanTitle, tmdbTitleYear, isSer,
+          { alternateTitles: [...tmdbSearchCandidates, ...parenAltCandidates] }
+        );
+        const verifiedImdbPoster = await validatePoster(imdbPosterMeta && imdbPosterMeta.poster);
+        if (verifiedImdbPoster) {
+          meta.poster = verifiedImdbPoster;
+          if (!meta.imdbId && imdbPosterMeta.imdbId) meta.imdbId = imdbPosterMeta.imdbId;
+          _emitter('[IMG] Recovered title/year-verified IMDb poster for "' + cleanTitle + '".');
+        } else {
+          _emitter('[IMG] No verified TMDB/OMDb/IMDb poster for "' + rep.title + '" — leaving poster empty rather than attaching an unverified image.');
+        }
       }
     }
 
