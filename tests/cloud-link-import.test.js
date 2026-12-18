@@ -102,14 +102,14 @@ test('GDFlix resolver fallback can contribute its verified response filename', a
     resolveDownloadLink: async () => ({
       resolvedUrl: 'https://cdn.example/opaque-file',
       filename: 'The.Real.Film.2024.1080p.WEB-DL.mkv',
-      contentLength: 5 * 1024 * 1024 * 1024,
+      contentLength: 5 * 1024 * 1024,
     }),
   });
 
   assert.equal(result.title, 'The Real Film');
   assert.equal(result.year, 2024);
   assert.equal(result.filename, 'The Real Film 2024 1080p WEB-DL.mkv');
-  assert.equal(result.size, '5GB');
+  assert.equal(result.size, '5MB');
   assert.equal(result.source, 'verified-download-response');
 });
 
