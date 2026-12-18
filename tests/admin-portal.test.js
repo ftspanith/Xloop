@@ -49,6 +49,23 @@ test('shared navigation groups all existing admin tools without dropping route d
   }
 });
 
+test('dashboard separates shortcuts, orchestration, source sync and recent content', () => {
+  const html = fs.readFileSync(path.join(adminDir, 'dashboard.html'), 'utf8');
+  const zones = [
+    '<section class="ap-dash-shortcuts"',
+    '<section class="ap-dash-pipeline"',
+    '<section class="ap-dash-sync"',
+    '<section class="ap-dash-recent"'
+  ].map(marker => html.indexOf(marker));
+  assert.ok(zones.every(index => index >= 0), 'all dashboard zones are present');
+  assert.deepEqual(zones, [...zones].sort((a, b) => a - b), 'dashboard zones follow a clear workflow order');
+  for (const id of ['statMovies', 'statSeries', 'statAnime', 'statTotal', 'startBtn2', 'resumeBtn2', 'stopBtn2', 'resetFlagBtn2', 'wipeBtn2', 'orchProgress', 'uploadExportPanel', 'syncStatusRow', 'recentGrid', 'logBox2', 'doneBanner2', 'normLinksBtn']) {
+    assert.ok(html.includes('id="' + id + '"'), 'dashboard keeps ' + id);
+  }
+  for (const href of ['/admin/add-movie.html', '/admin/add-manual.html', '/admin/bulk-import.html', '/admin/manager.html']) {
+    assert.ok(html.includes('href="' + href + '"'), 'dashboard quick action links to ' + href);
+  }
+});
 test('legacy Movie Manager is integrated without replacing its interactive DOM', () => {
   const html = fs.readFileSync(path.join(adminDir, 'manager.html'), 'utf8');
   assert.match(shell, /body\.querySelector\('\.header'\)/);
