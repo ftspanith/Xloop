@@ -138,20 +138,20 @@ test('recognizes additional surround channel layouts without guessing from forma
 });
 
 test('auto and manual import share title-verified IMDb poster fallback after TMDB/OMDb', () => {
-  assert.match(pipelineSource, /sharedMetadataSearch\\.searchTMDB\\(/);
-  assert.match(pipelineSource, /sharedMetadataSearch\\.searchOMDB\\(/);
-  assert.match(pipelineSource, /sharedMetadataSearch\\.searchIMDBSuggestion\\(/);
-  assert.match(pipelineSource, /No verified TMDB\\/OMDb\\/IMDb poster/);
+  assert.match(pipelineSource, /sharedMetadataSearch\.searchTMDB\(/);
+  assert.match(pipelineSource, /sharedMetadataSearch\.searchOMDB\(/);
+  assert.match(pipelineSource, /sharedMetadataSearch\.searchIMDBSuggestion\(/);
+  assert.match(pipelineSource, /No verified TMDB\/OMDb\/IMDb poster/);
   assert.match(importSource, /_sharedSearchIMDBSuggestion/);
-  assert.match(importSource, /Only use a poster after title\\/year verification/);
-  assert.doesNotMatch(pipelineSource, /searchGoogleImage\\(rep\\.title/);
-  assert.match(pipelineSource, /buildTrustedMetadataUpdate\\(dbRec/);
-  assert.match(pipelineSource, /shouldSplitMetadataIdentity\\(existing, tmdb, parentYearHint\\)/);
-  assert.match(pipelineSource, /validatePoster\\(meta\\.poster\\)/);
-  assert.match(pipelineSource, /rep\\.imdbId \\|\\| null, rep\\.tmdbIdHint \\|\\| null/);
+  assert.match(importSource, /Only use a poster after title\/year verification/);
+  assert.doesNotMatch(pipelineSource, /searchGoogleImage\(rep\.title/);
+  assert.match(pipelineSource, /buildTrustedMetadataUpdate\(dbRec/);
+  assert.match(pipelineSource, /shouldSplitMetadataIdentity\(existing, tmdb, parentYearHint\)/);
+  assert.match(pipelineSource, /validatePoster\(meta\.poster\)/);
+  assert.match(pipelineSource, /rep\.imdbId \|\| null, rep\.tmdbIdHint \|\| null/);
   assert.match(pipelineSource, /const needsMetadata = !existing/);
-  assert.match(pipelineSource, /analyzeVariantSet\\(group\\.items/);
-  assert.match(pipelineSource, /DIRECT_HOST_RE = \\/gdflix\\|hubcloud\\|tmbcloud\\|/);
+  assert.match(pipelineSource, /analyzeVariantSet\(group\.items/);
+  assert.match(pipelineSource, /DIRECT_HOST_RE = \/gdflix\|hubcloud\|tmbcloud\|/);
 });
 
 test('download importer infers missing technical metadata from filenames', () => {
