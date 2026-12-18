@@ -21,6 +21,7 @@ const {
 } = require('../utils/parser');
 const { buildImportTitleCandidates, metadataResultsAgree } = require('../utils/import-title-metadata');
 const { validatePosterUrl } = require('../utils/poster-validation');
+const { scrapeCloudLinkMetadata } = require('../utils/cloud-link-metadata');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, searchIMDBSuggestion: _sharedSearchIMDBSuggestion, stringSimilarity: sharedStringSimilarity, extractAlternateTitlesFromRaw: _sharedExtractAlternateTitles } = require('../utils/tmdbSearch');
 const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
 const { mergeDownloadVariants } = require('../utils/import-matching');
@@ -760,6 +761,57 @@ router.post('/preview', auth, async (req, res) => {
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+// ── POST /api/import/cloud-preview ────────────────────────────────────────
+// Scrape a supported cloud/provider page for its actual media filename. The
+// caller then passes importText into /bulk, preserving the hardened metadata
+// matching, deduplication and catalogue-save pipeline.
+router.post('/cloud-preview', auth, async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  if (!rawUrl || rawUrl.length > 2048) {
+    return res.status(400).json({ message: 'A valid cloud link is required.' });
+  }
+
+  try {
+    const scraped = await scrapeCloudLinkMetadata(rawUrl);
+    const fileLine = scraped.size
+      ? scraped.filename + ' [' + scraped.size + ']'
+      : scraped.filename;
+    const importText = fileLine + '\\n' + scraped.url;
+    const parsed = parseMessageBlock(importText);
+    if (!parsed || !parsed.title || !Array.isArray(parsed.downloads) || !parsed.downloads.length) {
+      return res.status(422).json({
+        message: 'The filename was scraped, but XLOOP could not pair it with this provider URL. Nothing was imported.',
+      });
+    }
+
+    return res.json({
+      filename: scraped.filename,
+      title: parsed.title || scraped.title,
+      year: parsed.messageYear || parsed.year || scraped.year || null,
+      quality: parsed.quality || scraped.quality || 'HD',
+      size: scraped.size || parsed.downloads[0]?.size || '',
+      codec: parsed.downloads[0]?.codec || scraped.codec || 'Other',
+      hdr: parsed.downloads[0]?.hdr || scraped.hdr || '',
+      audio: parsed.downloads[0]?.audio || scraped.audio || '',
+      language: parsed.downloads[0]?.language || (scraped.languages || []).join(', '),
+      season: parsed.season ?? scraped.season ?? null,
+      episode: parsed.episode ?? scraped.episode ?? null,
+      host: scraped.host,
+      source: scraped.source,
+      importText,
+    });
+  } catch (error) {
+    const code = error && error.code ? error.code : '';
+    const status = code === 'UNSUPPORTED_CLOUD_LINK' ? 400
+      : code === 'FILENAME_NOT_FOUND' || code === 'TITLE_NOT_IDENTIFIED' ? 422
+      : 502;
+    return res.status(status).json({
+      code: code || 'CLOUD_SCRAPE_FAILED',
+      message: error && error.message ? error.message : 'Could not scrape this cloud link.',
+    });
   }
 });
 
