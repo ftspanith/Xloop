@@ -686,3 +686,31 @@ test('fastest option ranking includes the time spent opening provider intermedia
   assert.equal(result.resolvedUrl, instantUrl,
     'the direct Instant option should win because Cloud intermediate-page time is included');
 });
+
+
+test('verified Cloud response carries Content-Disposition filename and content length through the resolver', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/sample-file-metadata';
+  const directUrl = 'https://cdn.example/files/opaque-id';
+  const filename = 'The.Real.Film.2024.1080p.WEB-DL.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage('<a href="' + directUrl + '">Instant DL</a>'),
+    probeDownload: async url => url === directUrl
+      ? {
+          ok: true,
+          resolvedUrl: directUrl,
+          host: 'cdn.example',
+          redirects: 0,
+          filename,
+          contentLength: 5 * 1024 * 1024,
+          contentType: 'video/x-matroska',
+        }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.filename, filename);
+  assert.equal(result.contentLength, 5 * 1024 * 1024);
+  assert.equal(result.contentType, 'video/x-matroska');
+});
