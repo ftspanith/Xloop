@@ -169,14 +169,14 @@ test('Add Content uses preview-first single-cloud import and shows one-item succ
   assert.match(html, /id="addContentCloudPoster"/);
   assert.match(html, /id="addContentCloudConfirmBtn"/);
   assert.match(html, /id="addContentCloudSuccess"/);
-  assert.match(flow, /\\/api\\/import\\/cloud-preview/);
-  assert.match(flow, /\\/api\\/import\\/fetch-meta/);
-  assert.match(flow, /addDlRow\\(/);
-  assert.match(html, /requestSubmit\\(\\)/);
-  assert.doesNotMatch(flow, /\\/api\\/import\\/bulk/);
+  assert.ok(flow.includes('/api/import/cloud-preview'));
+  assert.ok(flow.includes('/api/import/fetch-meta'));
+  assert.ok(flow.includes('addDlRow('));
+  assert.ok(html.includes('requestSubmit()'));
+  assert.ok(!flow.includes('/api/import/bulk'));
   assert.match(html, /@keyframes aciReveal/);
   assert.match(html, /@keyframes aciSuccess/);
-  assert.match(html, /prefers-reduced-motion:\\s*reduce/);
+  assert.match(html, /prefers-reduced-motion:\s*reduce/);
 });
 
 test('Add Content inline script parses after cloud preview integration', () => {
