@@ -575,7 +575,10 @@ function responseLooksLikeDownload(statusCode, headers, body) {
   if (![200, 206].includes(Number(statusCode))) return false;
   const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   const disposition = String(headers['content-disposition'] || '').toLowerCase();
-  const contentRange = String(headers['content-range'] || '').toLowerCase();
+        const contentRangeValue = String(headers['content-range'] || '');
+        const contentRangeSlash = contentRangeValue.lastIndexOf('/');
+        const contentRangeLength = contentRangeSlash >= 0 ? Number(contentRangeValue.slice(contentRangeSlash + 1)) : 0;
+        const contentLength = contentRangeLength || Number(headers['content-length'] || 0) || 0;
   const contentLength = Number(headers['content-length'] || 0);
   const bodyBytes = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(String(body || ''));
   const prefix = Buffer.from(body || '').subarray(0, 512).toString('utf8').trimStart().toLowerCase();
