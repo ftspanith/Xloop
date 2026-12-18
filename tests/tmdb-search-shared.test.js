@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
-const { buildTitleCandidates, stringSimilarity, searchTMDB, searchOMDB } = require('../utils/tmdbSearch');
+const { buildTitleCandidates, stringSimilarity, searchTMDB, searchOMDB, searchIMDBSuggestion, extractAlternateTitlesFromRaw } = require('../utils/tmdbSearch');
 const { cleanTitleForApi, parseMessageBlock } = require('../utils/parser');
 
 test('shared title engine includes sequel, Roman numeral and spelling variants', () => {
@@ -50,6 +50,53 @@ test('leading initials are only removed when following words prove the expansion
   assert.equal(cleanTitleForApi('O.M. Original.Movie.2024.1080p.WEB-DL.mkv', 2024), 'Original Movie');
   assert.equal(cleanTitleForApi('A Man Called Otto.2022.1080p.WEB-DL.mkv', 2022), 'A Man Called Otto');
   assert.equal(cleanTitleForApi('Spider-Man.2008.1080p.WEB-DL.mkv', 2008), 'Spider-Man');
+});
+
+
+test('filename-based alternate-title extraction expands a redundant leading initialism', () => {
+  const filename = 'O.M.Operation.Mole.Udhiram.The.Blood.Wood.2026.1080p.NF.WEB-DL.TEL-HIN-TAM-KAN-MAL.DDP5.1.H.264-ALiEN.mkv';
+  const alternates = extractAlternateTitlesFromRaw(filename, 'O M');
+  assert.ok(alternates.includes('Operation Mole Udhiram The Blood Wood'));
+});
+
+test('IMDb poster fallback requires matching media type, title and release year', async () => {
+  const originalGet = axios.get;
+  axios.get = async url => {
+    assert.match(url, /operation/);
+    return { data: { d: [
+      { id: 'tt20260001', l: 'Operation Mole Udhiram The Blood Wood', y: 2026, qid: 'movie',
+        i: { imageUrl: 'https://m.media-amazon.com/images/M/poster.jpg' } },
+      { id: 'tt20260002', l: 'Operation Mole Udhiram The Blood Wood', y: 2019, qid: 'movie',
+        i: { imageUrl: 'https://m.media-amazon.com/images/M/wrong-year.jpg' } },
+      { id: 'tt20260003', l: 'Operation Mole Udhiram The Blood Wood', y: 2026, qid: 'tvSeries',
+        i: { imageUrl: 'https://m.media-amazon.com/images/M/wrong-type.jpg' } },
+    ] } };
+  };
+  try {
+    const result = await searchIMDBSuggestion(
+      'Operation Mole Udhiram The Blood Wood', 2026, false
+    );
+    assert.ok(result);
+    assert.equal(result.imdbId, 'tt20260001');
+    assert.equal(result.poster, 'https://m.media-amazon.com/images/M/poster.jpg');
+    assert.equal(result.year, 2026);
+  } finally {
+    axios.get = originalGet;
+  }
+});
+
+test('IMDb poster fallback rejects a wrong-year title even when its name matches exactly', async () => {
+  const originalGet = axios.get;
+  axios.get = async () => ({ data: { d: [{
+    id: 'tt20190001', l: 'Operation Mole Udhiram The Blood Wood', y: 2019, qid: 'movie',
+    i: { imageUrl: 'https://m.media-amazon.com/images/M/wrong-year.jpg' },
+  }] } });
+  try {
+    const result = await searchIMDBSuggestion('Operation Mole Udhiram The Blood Wood', 2026, false);
+    assert.equal(result, null);
+  } finally {
+    axios.get = originalGet;
+  }
 });
 
 test('shared metadata scorer exposes normalized string similarity', () => {
