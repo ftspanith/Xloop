@@ -1,8 +1,6 @@
 'use strict';
 
 // Shared filename normalization for all XLOOP import paths.
-// Release-group/ripper tags are the final compact token after a hyphen, dot, or underscore,
-// following a filename that already contains recognizable release metadata.
 const MEDIA_EXTENSION_RE = /\.(?:mkv|mp4|m4v|avi|mov|m2ts|ts|webm|wmv|flv|mpg|mpeg|3gp|iso|zip|rar|7z)$/i;
 
 const PROTECTED_SUFFIXES = new Set([
@@ -30,24 +28,33 @@ const KNOWN_RELEASE_GROUPS = new Set([
 ]);
 
 function splitExtension(filename) {
-  const match = String(filename || '').match(MEDIA_EXTENSION_RE);
+  const value = String(filename || '');
+  const match = value.match(MEDIA_EXTENSION_RE);
   return match
-    ? { stem: String(filename).slice(0, -match[0].length), extension: match[0] }
-    : { stem: String(filename || ''), extension: '' };
+    ? { stem: value.slice(0, -match[0].length), extension: match[0] }
+    : { stem: value, extension: '' };
 }
 
 function stripTrailingRipperTag(filename) {
   const input = String(filename || '').trim();
   if (!input) return '';
-  const parts = splitExtension(input);
-  const match = parts.stem.match(/[-._]([A-Za-z0-9][A-Za-z0-9._+]{1,31})$/);
-  if (!match) return input;
 
-  const tag = match[1];
+  const { stem, extension } = splitExtension(input);
+  // Only inspect the final separator. A greedy suffix regex can mistake the
+  // hyphen in WEB-DL for a release-group separator and delete the real metadata.
+  const separatorIndex = Math.max(stem.lastIndexOf('-'), stem.lastIndexOf('.'), stem.lastIndexOf('_'));
+  if (separatorIndex < 0) return input;
+
+  const tag = stem.slice(separatorIndex + 1);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._+]{1,31}$/.test(tag)) return input;
+
   const tagKey = tag.toLowerCase().replace(/[._+]/g, '');
   if (PROTECTED_SUFFIXES.has(tagKey)) return input;
 
-  const prefix = parts.stem.slice(0, match.index).trimEnd();
+  // Numeric suffixes (for example the ".264" in H.264) are never group tags.
+  if (!/[A-Za-z]/.test(tag)) return input;
+
+  const prefix = stem.slice(0, separatorIndex).trimEnd();
   if (!prefix) return input;
 
   const hasReleaseMetadata = /\b(?:19|20)\d{2}\b|\b(?:4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|8k|4k|uhd|web[\s._-]*dl|web[\s._-]*rip|blu[\s._-]*ray|bd-?rip|brrip|remux|hdr(?:10\+?)?|dovi|hevc|x26[456]|h\.?26[456]|avc|av1|vvc|ddp|eac3|truehd|dts|aac)\b/i.test(prefix);
@@ -57,7 +64,7 @@ function stripTrailingRipperTag(filename) {
     KNOWN_RELEASE_GROUPS.has(tagKey);
 
   if (!hasReleaseMetadata || !hasReleaseGroupShape) return input;
-  return prefix + parts.extension;
+  return prefix + extension;
 }
 
 function normalizeReleaseFilename(filename) {
