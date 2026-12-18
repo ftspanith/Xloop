@@ -209,6 +209,76 @@
       background: rgba(16,185,129,0.09); border: 1px solid rgba(16,185,129,0.28);
     }
     .qp-res-row.dup { background: rgba(59,130,246,0.08); border-color: rgba(59,130,246,0.28); }
+
+    /* ── Single cloud-link import: preview-first, one content at a time ── */
+    .add-cloud-import {
+      margin: 2px 0 18px; padding: 15px;
+      border: 1px solid rgba(99,179,237,.22); border-radius: 14px;
+      background: radial-gradient(circle at 100% 0,rgba(59,130,246,.10),transparent 46%),
+                  linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012));
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.025);
+    }
+    .aci-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:5px; }
+    .aci-title { margin:0; color:var(--text); font-size:.9rem; font-weight:800; letter-spacing:-.01em; }
+    .aci-pill { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border:1px solid rgba(96,165,250,.25); border-radius:99px; background:rgba(59,130,246,.09); color:#93c5fd; font-size:.66rem; font-weight:800; letter-spacing:.04em; text-transform:uppercase; }
+    .aci-description { margin:0 0 11px; color:var(--text2); font-size:.76rem; line-height:1.55; }
+    .aci-input-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; }
+    .aci-input-row input { width:100%; min-width:0; height:42px; padding:0 12px; border:1px solid rgba(255,255,255,.12); border-radius:9px; outline:none; background:rgba(0,0,0,.25); color:var(--text); font-size:.82rem; transition:border-color .18s,box-shadow .18s; }
+    .aci-input-row input:focus { border-color:rgba(96,165,250,.6); box-shadow:0 0 0 3px rgba(59,130,246,.10); }
+    .aci-scrape-btn { height:42px; padding:0 15px; border-radius:9px; border:1px solid rgba(96,165,250,.38); background:linear-gradient(135deg,#2563eb,#0e7490); color:#fff; font-size:.78rem; font-weight:800; cursor:pointer; white-space:nowrap; box-shadow:0 5px 16px rgba(37,99,235,.16); transition:transform .18s,box-shadow .18s,opacity .18s; }
+    .aci-scrape-btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 8px 20px rgba(37,99,235,.24); }
+    .aci-scrape-btn:disabled { opacity:.55; cursor:wait; }
+    .aci-status { display:flex; align-items:center; gap:7px; min-height:18px; margin:9px 1px 0; color:var(--text2); font-size:.73rem; line-height:1.45; }
+    .aci-status[data-state="success"] { color:#6ee7b7; }
+    .aci-status[data-state="warning"] { color:#fbbf24; }
+    .aci-status[data-state="error"] { color:#fca5a5; }
+    .aci-status[data-state="loading"]::before { content:""; width:10px; height:10px; border:1.5px solid rgba(147,197,253,.28); border-top-color:#93c5fd; border-radius:50%; animation:aciSpin .75s linear infinite; flex:0 0 auto; }
+    .aci-preview[hidden], .aci-success[hidden] { display:none !important; }
+    .aci-preview { margin-top:13px; overflow:hidden; border:1px solid rgba(255,255,255,.10); border-radius:12px; background:rgba(0,0,0,.23); animation:aciReveal .34s cubic-bezier(.2,.8,.2,1) both; }
+    .aci-preview-top { display:grid; grid-template-columns:78px minmax(0,1fr); gap:13px; padding:13px; align-items:center; }
+    .aci-poster-box { width:78px; aspect-ratio:2/3; overflow:hidden; display:flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.1); border-radius:8px; background:linear-gradient(145deg,rgba(59,130,246,.18),rgba(255,255,255,.03)); color:rgba(255,255,255,.38); font-size:1.25rem; }
+    .aci-poster-box img { display:block; width:100%; height:100%; object-fit:cover; }
+    .aci-meta-kicker { display:inline-flex; align-items:center; gap:5px; color:#6ee7b7; font-size:.65rem; font-weight:800; letter-spacing:.055em; text-transform:uppercase; }
+    .aci-preview-title { margin:5px 0 3px; color:var(--text); font-size:1rem; font-weight:850; line-height:1.25; overflow-wrap:anywhere; }
+    .aci-preview-subtitle { margin:0; color:var(--text2); font-size:.73rem; line-height:1.5; }
+    .aci-overview { margin:6px 0 0; color:rgba(255,255,255,.55); font-size:.7rem; line-height:1.5; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .aci-file-panel { margin:0 13px 12px; padding:10px 11px; border:1px solid rgba(255,255,255,.075); border-radius:9px; background:rgba(255,255,255,.025); }
+    .aci-file-label { display:block; margin-bottom:4px; color:var(--text2); font-size:.63rem; font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+    .aci-filename { color:var(--text); font:600 .72rem/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; overflow-wrap:anywhere; }
+    .aci-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+    .aci-chip { padding:4px 7px; border:1px solid rgba(96,165,250,.18); border-radius:6px; background:rgba(59,130,246,.08); color:#bfdbfe; font-size:.65rem; font-weight:750; }
+    .aci-chip.size { border-color:rgba(16,185,129,.2); background:rgba(16,185,129,.075); color:#6ee7b7; }
+    .aci-preview-actions { display:flex; align-items:center; justify-content:space-between; gap:9px; flex-wrap:wrap; padding:0 13px 13px; }
+    .aci-preview-note { color:var(--text2); font-size:.67rem; line-height:1.45; flex:1 1 170px; }
+    .aci-confirm-btn { min-height:39px; padding:0 16px; border:1px solid rgba(16,185,129,.32); border-radius:9px; background:linear-gradient(135deg,#059669,#0f766e); color:#fff; font-size:.77rem; font-weight:850; cursor:pointer; box-shadow:0 5px 16px rgba(5,150,105,.16); transition:transform .18s,box-shadow .18s,opacity .18s; }
+    .aci-confirm-btn:hover { transform:translateY(-1px); box-shadow:0 8px 19px rgba(5,150,105,.25); }
+    .aci-cancel-btn { min-height:36px; padding:0 10px; border:1px solid rgba(255,255,255,.1); border-radius:8px; background:transparent; color:var(--text2); font-size:.72rem; font-weight:700; cursor:pointer; }
+    .aci-confirm-btn:disabled { opacity:.5; cursor:wait; transform:none; }
+    .aci-success { display:flex; align-items:center; gap:12px; margin-top:14px; padding:12px 14px; border:1px solid rgba(16,185,129,.28); border-radius:12px; background:linear-gradient(110deg,rgba(16,185,129,.12),rgba(16,185,129,.035)); animation:aciSuccess .42s cubic-bezier(.2,.8,.2,1) both; }
+    .aci-success-check { display:grid; place-items:center; flex:0 0 34px; width:34px; height:34px; border-radius:50%; background:rgba(16,185,129,.18); color:#6ee7b7; font-size:1rem; font-weight:900; box-shadow:0 0 0 5px rgba(16,185,129,.055); }
+    .aci-success-copy { min-width:0; flex:1; }
+    .aci-success-copy strong { display:block; color:#a7f3d0; font-size:.82rem; }
+    .aci-success-copy span { display:block; margin-top:2px; color:var(--text2); font-size:.7rem; overflow-wrap:anywhere; }
+    .aci-success-link { flex-shrink:0; color:#93c5fd; font-size:.72rem; font-weight:800; text-decoration:none; }
+    .aci-success-link:hover { text-decoration:underline; }
+    @keyframes aciSpin { to { transform:rotate(360deg); } }
+    @keyframes aciReveal { from { opacity:0; transform:translateY(9px) scale(.992); } to { opacity:1; transform:translateY(0) scale(1); } }
+    @keyframes aciSuccess { 0% { opacity:0; transform:translateY(8px) scale(.985); } 65% { opacity:1; transform:translateY(-2px) scale(1.005); } 100% { opacity:1; transform:translateY(0) scale(1); } }
+    @media (max-width:560px) {
+      .add-cloud-import { padding:12px; }
+      .aci-input-row { grid-template-columns:1fr; }
+      .aci-scrape-btn { width:100%; }
+      .aci-preview-top { grid-template-columns:64px minmax(0,1fr); gap:10px; padding:10px; }
+      .aci-poster-box { width:64px; }
+      .aci-preview-actions { align-items:stretch; }
+      .aci-confirm-btn { flex:1; }
+      .aci-success { align-items:flex-start; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .aci-status[data-state="loading"]::before, .aci-preview, .aci-success { animation:none !important; }
+      .aci-scrape-btn, .aci-confirm-btn { transition:none; }
+    }
+
   </style>
 </head>
 <body>
@@ -265,6 +335,43 @@
           <button type="button" class="ctype-btn" data-type="anime">Anime</button>
           <span id="detected-badge" style="display:none;margin-left:auto;"></span>
         </div>
+
+        <section class="add-cloud-import" id="addContentCloudImport" aria-labelledby="addContentCloudHeading">
+          <div class="aci-head">
+            <h3 class="aci-title" id="addContentCloudHeading">Add from Cloud Link</h3>
+            <span class="aci-pill">Single-content import</span>
+          </div>
+          <p class="aci-description">Paste one supported cloud link. XLOOP cleans the real filename, looks up TMDB/OMDb details and shows one content preview before adding it.</p>
+          <div class="aci-input-row">
+            <input type="url" id="addContentCloudUrl" placeholder="https://gdflix... / HubCloud / TMBCloud link" autocomplete="off" inputmode="url">
+            <button type="button" class="aci-scrape-btn" id="addContentCloudScrapeBtn" onclick="scrapeAddContentCloudLink()">✦ Scrape &amp; Preview</button>
+          </div>
+          <p class="aci-status" id="addContentCloudStatus" role="status" aria-live="polite">Only the detected content will be added. The source link and cleaned file details stay together.</p>
+          <div class="aci-preview" id="addContentCloudPreview" hidden>
+            <div class="aci-preview-top">
+              <div class="aci-poster-box">
+                <span id="addContentCloudPosterFallback" aria-hidden="true">▶</span>
+                <img id="addContentCloudPoster" alt="Matched content poster" hidden>
+              </div>
+              <div>
+                <span class="aci-meta-kicker" id="addContentCloudMetaBadge">Metadata preview</span>
+                <h3 class="aci-preview-title" id="addContentCloudTitle"></h3>
+                <p class="aci-preview-subtitle" id="addContentCloudSubtitle"></p>
+                <p class="aci-overview" id="addContentCloudOverview"></p>
+              </div>
+            </div>
+            <div class="aci-file-panel">
+              <span class="aci-file-label">Cleaned release filename</span>
+              <div class="aci-filename" id="addContentCloudFilename"></div>
+              <div class="aci-chips" id="addContentCloudChips"></div>
+            </div>
+            <div class="aci-preview-actions">
+              <span class="aci-preview-note" id="addContentCloudPreviewNote">One content entry and this one download link will be added.</span>
+              <button type="button" class="aci-cancel-btn" onclick="cancelAddContentCloudPreview()">Cancel</button>
+              <button type="button" class="aci-confirm-btn" id="addContentCloudConfirmBtn" onclick="addContentFromCloudPreview()">✓ Add this content</button>
+            </div>
+          </div>
+        </section>
 
         <div class="edit-mode-banner" id="editModeBanner">
           <span id="editModeBannerText">Merging into existing entry</span>
@@ -387,6 +494,15 @@
             <span id="form-status" style="font-size:0.82rem; font-weight:600;"></span>
           </div>
         </form>
+
+        <div class="aci-success" id="addContentCloudSuccess" role="status" aria-live="polite" hidden>
+          <span class="aci-success-check" aria-hidden="true">✓</span>
+          <div class="aci-success-copy">
+            <strong id="addContentCloudSuccessTitle">Content added</strong>
+            <span id="addContentCloudSuccessDetails"></span>
+          </div>
+          <a class="aci-success-link" id="addContentCloudSuccessLink" href="#" target="_blank" rel="noopener" hidden>View content ↗</a>
+        </div>
       </div>
     </main>
   </div>
@@ -403,6 +519,261 @@
     let detectedType = 'movie';
     let editingId    = null;
     let forceNew     = false;
+
+    let cloudContentDraft = null;
+
+    function setAddContentCloudStatus(message, state = '') {
+      const el = document.getElementById('addContentCloudStatus');
+      if (!el) return;
+      el.dataset.state = state;
+      el.textContent = message;
+    }
+
+    function resetAddContentCloudState({ clearUrl = true, clearSuccess = false } = {}) {
+      cloudContentDraft = null;
+      const preview = document.getElementById('addContentCloudPreview');
+      const publishBtn = document.getElementById('publishBtn');
+      if (preview) preview.hidden = true;
+      if (publishBtn) publishBtn.style.display = '';
+      if (clearUrl) {
+        const input = document.getElementById('addContentCloudUrl');
+        if (input) input.value = '';
+      }
+      if (clearSuccess) {
+        const success = document.getElementById('addContentCloudSuccess');
+        if (success) success.hidden = true;
+      }
+      setAddContentCloudStatus('Only the detected content will be added. The source link and cleaned file details stay together.');
+    }
+
+    function showAddContentCloudSuccess(draft, savedContent, updated = false) {
+      const card = document.getElementById('addContentCloudSuccess');
+      const content = savedContent || {};
+      const title = content.title || draft?.meta?.title || draft?.scraped?.title || draft?.title || 'Content';
+      const poster = content.poster || draft?.meta?.poster || '';
+      const id = content._id || content.id || '';
+      document.getElementById('addContentCloudSuccessTitle').textContent = (updated ? 'Content updated · ' : 'Added to XLOOP · ') + title;
+      document.getElementById('addContentCloudSuccessDetails').textContent =
+        [content.year || draft?.meta?.year || draft?.scraped?.year, draft?.scraped?.quality, draft?.scraped?.size].filter(Boolean).join(' · ');
+      const link = document.getElementById('addContentCloudSuccessLink');
+      if (id) {
+        link.href = '/watch?id=' + encodeURIComponent(id);
+        link.hidden = false;
+      } else {
+        link.hidden = true;
+      }
+      card.hidden = false;
+      card.classList.remove('aci-success');
+      void card.offsetWidth;
+      card.classList.add('aci-success');
+    }
+
+    async function scrapeAddContentCloudLink() {
+      const input = document.getElementById('addContentCloudUrl');
+      const button = document.getElementById('addContentCloudScrapeBtn');
+      const preview = document.getElementById('addContentCloudPreview');
+      const publishBtn = document.getElementById('publishBtn');
+      const url = String(input?.value || '').trim();
+      if (!url) {
+        setAddContentCloudStatus('Paste a cloud link first.', 'error');
+        return;
+      }
+      if (document.getElementById('title').value.trim() || collectAllUrls().length) {
+        const replace = window.confirm('Replace the current unsaved manual form with this single cloud-link content?');
+        if (!replace) return;
+      }
+
+      button.disabled = true;
+      button.textContent = 'Scraping…';
+      preview.hidden = true;
+      document.getElementById('addContentCloudSuccess').hidden = true;
+      setAddContentCloudStatus('Reading the provider page and cleaning its actual filename…', 'loading');
+      cloudContentDraft = null;
+
+      try {
+        const scraped = await apiFetch('/api/import/cloud-preview', {
+          method: 'POST',
+          body: JSON.stringify({ url })
+        });
+        if (!scraped?.filename || !scraped?.title || !scraped?.importText) {
+          throw new Error('A clean filename could not be prepared from this provider link.');
+        }
+
+        let meta = null;
+        let metadataError = '';
+        try {
+          meta = await apiFetch('/api/import/fetch-meta', {
+            method: 'POST',
+            body: JSON.stringify({
+              title: scraped.title,
+              year: scraped.year || null,
+              messageYear: scraped.year || null,
+              yearCandidates: scraped.year ? [scraped.year] : [],
+              isSeries: scraped.season != null,
+              autoDetect: true,
+              season: scraped.season ?? null,
+              filename: scraped.filename,
+              fileYear: scraped.year || null,
+              tmdbKey: localStorage.getItem('tmdb_key') || '',
+              omdbKey: localStorage.getItem('omdb_key') || ''
+            })
+          });
+        } catch (error) {
+          metadataError = error.message || 'TMDB/OMDb metadata was not found.';
+        }
+
+        const metadataMatched = Boolean(meta && (meta.title || meta.tmdbId || meta.imdbId || meta.poster));
+        const finalTitle = metadataMatched ? (meta.title || scraped.title) : scraped.title;
+        const actualType = metadataMatched
+          ? (meta.detectedType || (meta.isAnime ? 'anime' : (meta.type === 'series' ? 'series' : 'movie')))
+          : (scraped.season != null ? 'series' : 'movie');
+
+        document.getElementById('title').value = finalTitle;
+        document.getElementById('year').value = meta?.year || scraped.year || '';
+        document.getElementById('tmdbId').value = meta?.tmdbId || '';
+        document.getElementById('imdbId').value = meta?.imdbId || '';
+        document.getElementById('originalLanguage').value = meta?.originalLanguage || '';
+        document.getElementById('releaseDate').value = meta?.releaseDate || '';
+        document.getElementById('poster').value = meta?.poster || '';
+        document.getElementById('backdrop').value = meta?.backdrop || '';
+        document.getElementById('description').value = meta?.description || '';
+        document.getElementById('genre').value = Array.isArray(meta?.genre) ? meta.genre.join(', ') : '';
+        document.getElementById('rating').value = meta?.rating || '';
+        document.getElementById('duration').value = meta?.duration || '';
+        document.getElementById('totalSeasons').value = meta?.totalSeasons || '';
+        document.getElementById('seasonNumber').value = scraped.season || 1;
+        if (scraped.quality && [...document.getElementById('quality').options].some(option => option.value === scraped.quality)) {
+          document.getElementById('quality').value = scraped.quality;
+        }
+        setTypeMode('auto', true, actualType);
+
+        clearDlRows();
+        addDlRow({
+          url: scraped.url || url,
+          filename: scraped.filename,
+          quality: scraped.quality || 'HD',
+          size: scraped.size || '',
+          language: scraped.language || '',
+          codec: scraped.codec || '',
+          hdr: scraped.hdr || '',
+          audio: scraped.audio || '',
+          source: scraped.source || '',
+          season: scraped.season ?? null,
+          episode: scraped.episode ?? null,
+          host: scraped.host || ''
+        });
+
+        cloudContentDraft = { scraped, meta: metadataMatched ? meta : null, metadataMatched };
+        document.getElementById('addContentCloudTitle').textContent = finalTitle;
+        document.getElementById('addContentCloudSubtitle').textContent =
+          [meta?.year || scraped.year, actualType.toUpperCase(), meta?.rating ? '★ ' + meta.rating : ''].filter(Boolean).join(' · ');
+        document.getElementById('addContentCloudOverview').textContent = meta?.description || '';
+        document.getElementById('addContentCloudFilename').textContent = scraped.filename;
+        const posterImg = document.getElementById('addContentCloudPoster');
+        const posterFallback = document.getElementById('addContentCloudPosterFallback');
+        const posterUrl = meta?.poster || meta?.posterFallback || '';
+        posterImg.onload = () => { posterImg.hidden = false; posterFallback.hidden = true; };
+        posterImg.onerror = () => { posterImg.hidden = true; posterFallback.hidden = false; };
+        if (posterUrl) {
+          try {
+            const safePoster = new URL(posterUrl, window.location.origin);
+            if (safePoster.protocol === 'https:') posterImg.src = safePoster.href;
+            else throw new Error('Unsupported poster URL');
+          } catch (_) {
+            posterImg.removeAttribute('src');
+            posterImg.hidden = true;
+            posterFallback.hidden = false;
+          }
+        } else {
+          posterImg.removeAttribute('src');
+          posterImg.hidden = true;
+          posterFallback.hidden = false;
+        }
+
+        const chipValues = [
+          { label: scraped.quality || 'HD', size: false },
+          { label: scraped.size || 'Size unavailable', size: true },
+          scraped.codec,
+          scraped.hdr,
+          scraped.audio,
+          scraped.language
+        ].filter(item => typeof item === 'string' ? item : item.label);
+        document.getElementById('addContentCloudChips').innerHTML = chipValues.map(item => {
+          const label = typeof item === 'string' ? item : item.label;
+          const isSize = typeof item === 'object' && item.size;
+          return '<span class="aci-chip' + (isSize ? ' size' : '') + '">' + escHtml(label) + '</span>';
+        }).join('');
+
+        document.getElementById('addContentCloudMetaBadge').textContent =
+          metadataMatched ? '✓ TMDB / OMDb metadata matched' : 'Filename cleaned · metadata needs review';
+        document.getElementById('addContentCloudPreviewNote').textContent = metadataMatched
+          ? 'One content entry and this one download link will be added.'
+          : (metadataError || 'No confident metadata match. Review the title and details below before adding.');
+        cloudContentDraft.displayTitle = finalTitle;
+
+        preview.hidden = false;
+        preview.classList.remove('aci-preview');
+        void preview.offsetWidth;
+        preview.classList.add('aci-preview');
+        publishBtn.style.display = 'none';
+        setAddContentCloudStatus(
+          metadataMatched
+            ? 'Filename and size cleaned. TMDB/OMDb details are ready for review.'
+            : 'Filename and size cleaned. No confident metadata match was returned; review the fields before adding.',
+          metadataMatched ? 'success' : 'warning'
+        );
+        try { await doNearMatch(); } catch (_) {}
+      } catch (error) {
+        setAddContentCloudStatus(error.message || 'Cloud link scraping failed.', 'error');
+        showToast(error.message || 'Cloud link scraping failed.', true);
+        cloudContentDraft = null;
+        publishBtn.style.display = '';
+      } finally {
+        button.disabled = false;
+        button.textContent = '✦ Scrape & Preview';
+      }
+    }
+
+    function cancelAddContentCloudPreview() {
+      resetAddContentCloudState({ clearUrl: false, clearSuccess: false });
+      setAddContentCloudStatus('Preview cleared. Your manual form is ready.');
+    }
+
+    function addContentFromCloudPreview() {
+      if (!cloudContentDraft) {
+        setAddContentCloudStatus('Scrape a cloud link and review its preview first.', 'error');
+        return;
+      }
+      const title = document.getElementById('title').value.trim();
+      if (!title) {
+        setAddContentCloudStatus('A content title is required before adding.', 'error');
+        return;
+      }
+      document.getElementById('contentForm').requestSubmit();
+    }
+
+    function showAddContentCloudSuccess(draft, savedContent, updated = false) {
+      const card = document.getElementById('addContentCloudSuccess');
+      const content = savedContent || {};
+      const title = content.title || draft?.meta?.title || draft?.scraped?.title || draft?.displayTitle || 'Content';
+      const poster = content.poster || draft?.meta?.poster || '';
+      const id = content._id || content.id || '';
+      document.getElementById('addContentCloudSuccessTitle').textContent = (updated ? 'Content updated · ' : 'Added to XLOOP · ') + title;
+      document.getElementById('addContentCloudSuccessDetails').textContent =
+        [content.year || draft?.meta?.year || draft?.scraped?.year, draft?.scraped?.quality, draft?.scraped?.size].filter(Boolean).join(' · ');
+      const link = document.getElementById('addContentCloudSuccessLink');
+      if (id) {
+        link.href = '/watch?id=' + encodeURIComponent(id);
+        link.hidden = false;
+      } else {
+        link.hidden = true;
+      }
+      card.hidden = false;
+      card.classList.remove('aci-success');
+      void card.offsetWidth;
+      card.classList.add('aci-success');
+    }
+
 
     (function applyUrlType() {
       const p = new URLSearchParams(window.location.search);
@@ -514,6 +885,7 @@
       document.getElementById('existingLinksBox').classList.remove('visible');
       document.getElementById('nearMatchPanel').classList.remove('visible');
       document.getElementById('form-status').textContent = '';
+      resetAddContentCloudState({ clearUrl: true, clearSuccess: true });
       clearDlRows();
       addDlRow();
       isFeatured = false; isTrending = false;
@@ -992,6 +1364,7 @@
       const downloads = collectDownloads();
       const genres = document.getElementById('genre').value.split(',').map(s => s.trim()).filter(Boolean);
       const activeType = getEffectiveType();
+      const cloudDraftAtSubmit = cloudContentDraft;
 
       const payload = {
         title:            document.getElementById('title').value.trim(),
@@ -1031,6 +1404,7 @@
           });
           showToast(`Merged ${res.addedLinks ?? downloads.length} link(s)`);
           resetManualForm();
+          if (cloudDraftAtSubmit) showAddContentCloudSuccess(cloudDraftAtSubmit, res.movie || {}, true);
         } else {
           const res = await apiFetch('/api/movies', { method: 'POST', body: JSON.stringify(payload) });
           if (res.updated) {
@@ -1049,6 +1423,11 @@
           document.getElementById('isTrending').classList.remove('on');
           isFeatured = false; isTrending = false; forceNew = false;
           setTypeMode('auto', false, 'movie');
+          if (cloudDraftAtSubmit) {
+            resetAddContentCloudState({ clearUrl: true, clearSuccess: false });
+            showAddContentCloudSuccess(cloudDraftAtSubmit, res.movie || res, !!res.updated);
+            statusEl.textContent = '';
+          }
         }
       } catch (err) {
         showToast(err.message, true);
