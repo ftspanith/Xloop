@@ -87,6 +87,29 @@ function normalizeReleaseFilename(filename) {
   stem = stem.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
   stem = stem.split(decimalMarker).join('.').split(codecDotMarker).join('.');
 
+  // Drop a duplicated dotted/space-separated initialism only when the next
+  // title words prove it is an expansion (O.M.Operation... -> Operation...).
+  const tokens = stem.split(/\s+/).filter(Boolean);
+  let initials = [];
+  let prefixCount = 0;
+  while (prefixCount < 5 && /^[A-Za-z]$/.test(tokens[prefixCount] || '')) {
+    initials.push(tokens[prefixCount].toUpperCase());
+    prefixCount++;
+  }
+  if (initials.length < 2 && /^[A-Z]{2,5}$/.test(tokens[0] || '')) {
+    initials = tokens[0].split('');
+    prefixCount = 1;
+  }
+  if (initials.length >= 2 && initials.length <= 5) {
+    const expanded = tokens.slice(prefixCount, prefixCount + initials.length);
+    const matches = expanded.length === initials.length && expanded.every((word, index) =>
+      word.length >= 3 && word[0].toUpperCase() === initials[index]
+    );
+    if (matches && tokens.slice(prefixCount).join(' ').length >= 4) {
+      stem = tokens.slice(prefixCount).join(' ');
+    }
+  }
+
   return stem ? stem + parts.extension : parts.extension;
 }
 
