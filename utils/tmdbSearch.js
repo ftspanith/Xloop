@@ -326,7 +326,7 @@ function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
   // Add a canonical filename title only when a leading initialism is explicitly
   // expanded by the following words (for example "O.M.Operation.Mole...").
   // This avoids treating tags like "AI ENHANCED" as alternate movie titles.
-  const tokens = raw.replace(/[._]+/g, ' ').split(/\\s+/).filter(Boolean);
+  const tokens = raw.replace(/[._]+/g, ' ').split(/\s+/).filter(Boolean);
   let initials = [];
   let prefixCount = 0;
   while (prefixCount < 5 && /^[A-Z]$/i.test(tokens[prefixCount] || '')) {
@@ -342,7 +342,7 @@ function extractAlternateTitlesFromRaw(rawTitle, cleanedTitle) {
     expandedWords.length === initials.length &&
     expandedWords.every((word, index) => word.length >= 3 && word[0].toUpperCase() === initials[index]);
   if (hasExpandedInitialism) {
-    const canonicalRawTitle = cleanTitleForApi(raw).replace(/\\s+(?:19|20)\\d{2}$/, '');
+    const canonicalRawTitle = cleanTitleForApi(raw).replace(/\s+(?:19|20)\d{2}$/, '');
     if (canonicalRawTitle) push(canonicalRawTitle);
   }
 
