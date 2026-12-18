@@ -5,6 +5,7 @@ const Movie = require('../models/Movie');
 const { normalizeDownloadUrl, isBareDomainUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
 const {
   stripEmojis,
+  normalizeReleaseFilename,
   cleanTitleForApi,
   extractSeasonEpisode,
   parseMessageBlock,
@@ -699,7 +700,7 @@ router.post('/bulk', auth, async (req, res) => {
     detectedFiles: processedItems.filter(item => !item.skip && item.parsed).flatMap(item =>
       (item.parsed.downloads || []).map(file => ({
         title: item.meta?.title || item.parsed.title,
-        filename: file.filename || '',
+        filename: normalizeReleaseFilename(file.filename || ''),
         quality: file.quality || 'HD',
         size: file.size || '',
         season: file.season ?? null,
@@ -926,7 +927,7 @@ router.post('/manual-add', auth, async (req, res) => {
     } = require('../utils/parser');
 
     const parsedDownloads = links.map(link => {
-      const filename = String(link.filename || '').trim();
+      const filename = normalizeReleaseFilename(String(link.filename || '').trim());
       const se = filename ? extractSeasonEpisode(filename) : {};
       return {
         filename,
@@ -972,7 +973,7 @@ router.post('/manual-add', auth, async (req, res) => {
     }
 
     const downloads = links.map((link, index) => {
-      const fn = String(link.filename || '').trim();
+      const fn = normalizeReleaseFilename(String(link.filename || '').trim());
       const file = parsedDownloads[index] || {};
       const parsedLanguages = fn ? detectAllLanguages(fn) : [];
       const language = link.language || parsedLanguages.filter(value => value !== 'Multi').join(', ') ||
@@ -1352,7 +1353,7 @@ router.post('/manual-batch', auth, async (req, res) => {
 
       const downloads = [];
       for (const item of items) {
-        const filename = String(item.filename || '').trim();
+        const filename = normalizeReleaseFilename(String(item.filename || '').trim());
         const parsedEpisode = filename ? extractSeasonEpisode(filename) : {};
         const season = item.season ?? parsedEpisode?.season ?? null;
         const episode = item.episode ?? parsedEpisode?.episode ?? null;

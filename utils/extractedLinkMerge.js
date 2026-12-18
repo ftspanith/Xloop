@@ -1,6 +1,9 @@
 'use strict';
 
 const { sanitizeExtractedSize } = require('./parser');
+const { normalizeReleaseFilename } = require('./filename-normalizer');
+
+const MEDIA_FILE_EXTENSION_RE = /\.(?:mkv|mp4|m4v|avi|mov|m2ts|ts|webm|wmv|flv|mpg|mpeg|3gp|iso|zip|rar|7z)$/i;
 
 function isBlank(value) {
   return value == null ||
@@ -21,6 +24,15 @@ function buildMissingMetadataUpdate(existing = {}, incoming = {}) {
   for (const field of fillOnlyWhenBlank) {
     if (isBlank(existing[field]) && !isBlank(incoming[field])) {
       set[field] = incoming[field];
+    }
+  }
+
+  // Re-normalize only actual media filenames on re-import. Provider labels and
+  // opaque filenames without a media extension are not safe to rewrite.
+  if (!isBlank(existing.filename) && MEDIA_FILE_EXTENSION_RE.test(String(existing.filename).trim())) {
+    const normalizedFilename = normalizeReleaseFilename(existing.filename);
+    if (normalizedFilename && normalizedFilename !== existing.filename) {
+      set.filename = normalizedFilename;
     }
   }
 

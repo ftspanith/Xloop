@@ -47,6 +47,7 @@ const {
   isJunkTitle,
   isGenericTitleCandidate,
   cleanTitleForApi,
+  normalizeReleaseFilename,
 } = require('../utils/parser');
 
 function safeNum(value) {
@@ -65,7 +66,7 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
   if (!normalizedUrl || !isAllowedTelegramDownloadUrl(normalizedUrl)) return null;
 
   const host = classifyUrl(normalizedUrl);
-  const filename = String(rawEntry.filename || '').trim();
+  const filename = normalizeReleaseFilename(String(rawEntry.filename || '').trim());
   const title = String(rawEntry.title || '').trim();
   const rawTitle = String(rawEntry.rawTitle || title).trim();
   const contextText = [filename, rawTitle, title].filter(Boolean).join(' ');
@@ -731,7 +732,7 @@ router.post('/telegram-sync/chunk', auth, express.json({ limit: '3mb' }), async 
         episode: safeNum(item.episode),
         fileYear: safeNum(item.fileYear),
         type: allowedString(item.type, 30) || 'movie',
-        filename: allowedString(item.filename, 1000),
+        filename: normalizeReleaseFilename(allowedString(item.filename, 1000)),
         codec: allowedString(item.codec, 80),
         hdr: allowedString(item.hdr, 80),
         audio: allowedString(item.audio, 120),
