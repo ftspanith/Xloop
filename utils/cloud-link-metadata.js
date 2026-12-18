@@ -29,7 +29,7 @@ const MEDIA_EXTENSION_RE = /\.(?:mkv|mp4|m4v|avi|mov|m2ts|ts|webm|wmv|flv|mpg|mp
 const GDFLIX_DOMAINS = [
   'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
   'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
-  'gdflix.rest', 'gdflix.me', 'gdlink.dev',
+  'gdflix.rest', 'gdflix.me', 'gdflix.xyz', 'gdlink.dev',
 ];
 
 function decodeCandidate(value) {
