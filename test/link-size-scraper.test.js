@@ -14,6 +14,12 @@ const {
 
 test('size lookup only accepts explicit supported provider hosts', () => {
   assert.equal(isAllowedSizeScrapeHost('gdflix.to'), true);
+  assert.equal(isAllowedSizeScrapeHost('gdflix.vip'), true);
+  assert.equal(isAllowedSizeScrapeHost('sub.gdflix.vip'), true);
+  assert.equal(isAllowedSizeScrapeHost('gdflix.life'), true);
+  assert.equal(isAllowedSizeScrapeHost('gdflix.rest'), true);
+  assert.equal(isAllowedSizeScrapeHost('gdflix.me'), true);
+  assert.equal(isAllowedSizeScrapeHost('gdflix.xyz'), true);
   assert.equal(isAllowedSizeScrapeHost('sub.gdflix.to'), true);
   assert.equal(isAllowedSizeScrapeHost('new11.gdflix.io'), true);
   assert.equal(isAllowedSizeScrapeHost('cdn.hubcloud.one.'), true);
