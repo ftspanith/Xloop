@@ -264,7 +264,7 @@ async function fetchIMDB(parsed) {
     ),
   ])];
 
-  // Only use a poster after title/year/type verification. The same shared
+  // Only use a poster after title/year verification, including media type. The same shared
   // fallback is used by auto-import and the manual importer.
   return _sharedSearchIMDBSuggestion(title, year, isSeries, { alternateTitles });
 }
