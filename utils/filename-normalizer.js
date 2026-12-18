@@ -32,7 +32,7 @@ function splitExtension(filename) {
   // "Movie.2024.1080p.mkv [12.68 GB]". Keep the extension visible to the
   // release-group stripper while leaving size extraction to the caller.
   const value = String(filename || '')
-    .replace(/(\\.(?:mkv|mp4|m4v|avi|mov|m2ts|ts|webm|wmv|flv|mpg|mpeg|3gp|iso|zip|rar|7z))\\s*\\[\\s*\\d+(?:[.,]\\d+)?\\s*(?:TB|TiB|GB|GiB|MB|MiB|KB|KiB)\\s*\\]\\s*$/i, '$1')
+    .replace(/(\.(?:mkv|mp4|m4v|avi|mov|m2ts|ts|webm|wmv|flv|mpg|mpeg|3gp|iso|zip|rar|7z))\s*\[\s*\d+(?:[.,]\d+)?\s*(?:TB|TiB|GB|GiB|MB|MiB|KB|KiB)\s*\]\s*$/i, '$1')
     .trim();
   const match = value.match(MEDIA_EXTENSION_RE);
   return match
