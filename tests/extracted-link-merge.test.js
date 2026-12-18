@@ -90,21 +90,21 @@ test('replaces stale corrupted bitrate/URL-hash sizes without touching valid fil
       { size: '7395KB', filename: 'Gargi.2022.Tamil.2160p.SS.WEB-DL.DD+5.1.Atmos.H.264-JeRi.mkv' },
       { size: '7.08GB', filename: 'Gargi.2022.Tamil.2160p.SS.WEB-DL.DD+5.1.Atmos.H.264-JeRi.mkv' }
     ),
-    { filename: 'Gargi 2022 Tamil 2160p SS WEB-DL DD+5 1 Atmos H.264.mkv', size: '7.08GB' }
+    { filename: 'Gargi 2022 Tamil 2160p SS WEB-DL DD+5.1 Atmos H.264.mkv', size: '7.08GB' }
   );
   assert.deepEqual(
     buildMissingMetadataUpdate(
       { size: '6.10Mb', filename: 'Boy.Kills.World.2024.1080p.AMZN.WEB-DL.Tamil.DD+2.0.H.264-JeRi.mkv' },
       { size: '4.71GB', filename: 'Boy.Kills.World.2024.1080p.AMZN.WEB-DL.Tamil.DD+2.0.H.264-JeRi.mkv' }
     ),
-    { filename: 'Boy Kills World 2024 1080p AMZN WEB-DL Tamil DD+2 0 H.264.mkv', size: '4.71GB' }
+    { filename: 'Boy Kills World 2024 1080p AMZN WEB-DL Tamil DD+2.0 H.264.mkv', size: '4.71GB' }
   );
   assert.deepEqual(
     buildMissingMetadataUpdate(
       { size: '448KB', filename: 'Patriot.2026.MULTi.2160p.Z5.WEB-DL.DD+5.1.Atmos.H.265-JeRi.mkv' },
       { size: '', filename: 'Patriot.2026.MULTi.2160p.Z5.WEB-DL.DD+5.1.Atmos.H.265-JeRi.mkv' }
     ),
-    { filename: 'Patriot 2026 MULTi 2160p Z5 WEB-DL DD+5 1 Atmos H.265.mkv', size: '' }
+    { filename: 'Patriot 2026 MULTi 2160p Z5 WEB-DL DD+5.1 Atmos H.265.mkv', size: '' }
   );
   assert.deepEqual(
     buildMissingMetadataUpdate(
