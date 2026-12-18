@@ -47,6 +47,7 @@ const {
   isJunkTitle,
   isGenericTitleCandidate,
   cleanTitleForApi,
+  normalizeReleaseFilename,
 } = require('../utils/parser');
 
 function safeNum(value) {
@@ -65,7 +66,7 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
   if (!normalizedUrl || !isAllowedTelegramDownloadUrl(normalizedUrl)) return null;
 
   const host = classifyUrl(normalizedUrl);
-  const filename = String(rawEntry.filename || '').trim();
+  const filename = normalizeReleaseFilename(String(rawEntry.filename || '').trim());
   const title = String(rawEntry.title || '').trim();
   const rawTitle = String(rawEntry.rawTitle || title).trim();
   const contextText = [filename, rawTitle, title].filter(Boolean).join(' ');
