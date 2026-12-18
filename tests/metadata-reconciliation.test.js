@@ -81,6 +81,30 @@ test('trusted same-ID metadata refreshes poster, year, backdrop and descriptive 
   assert.equal(update.originalLanguage, 'Telugu');
 });
 
+test('trusted metadata preserves only an approved external poster fallback', () => {
+  const existing = {
+    title: 'Poster Fallback Film',
+    tmdbId: '777',
+    poster: 'https://image.tmdb.org/t/p/w500/main.jpg',
+    posterFallback: '',
+  };
+  const incoming = {
+    tmdbId: '777',
+    confidence: 90,
+    poster: 'https://image.tmdb.org/t/p/w500/main.jpg',
+    posterFallback: 'https://m.media-amazon.com/images/M/fallback.jpg',
+  };
+
+  const update = buildTrustedMetadataUpdate(existing, incoming);
+  assert.equal(update.posterFallback, incoming.posterFallback);
+
+  const untrusted = buildTrustedMetadataUpdate(existing, {
+    ...incoming,
+    posterFallback: 'https://unrelated.example/poster.jpg',
+  });
+  assert.equal(untrusted.posterFallback, undefined);
+});
+
 test('trusted metadata cannot overwrite a record with a different TMDB ID', () => {
   const existing = { tmdbId: 'old-id', poster: 'https://old.example/poster.jpg', year: 2019 };
   const incoming = {
