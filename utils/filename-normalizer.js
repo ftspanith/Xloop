@@ -38,7 +38,7 @@ function stripTrailingRipperTag(filename) {
   const input = String(filename || '').trim();
   if (!input) return '';
   const parts = splitExtension(input);
-  const match = parts.stem.match(/-([A-Za-z0-9][A-Za-z0-9._+]{1,31})$/);
+  const match = parts.stem.match(/[-._]([A-Za-z0-9][A-Za-z0-9._+]{1,31})$/);
   if (!match) return input;
 
   const tag = match[1];
