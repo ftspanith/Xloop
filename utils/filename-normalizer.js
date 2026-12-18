@@ -1,7 +1,7 @@
 'use strict';
 
 // Shared filename normalization for all XLOOP import paths.
-// Release-group/ripper tags are the final compact token after a hyphen,
+// Release-group/ripper tags are the final compact token after a hyphen, dot, or underscore,
 // following a filename that already contains recognizable release metadata.
 const MEDIA_EXTENSION_RE = /\.(?:mkv|mp4|m4v|avi|mov|m2ts|ts|webm|wmv|flv|mpg|mpeg|3gp|iso|zip|rar|7z)$/i;
 
@@ -67,10 +67,13 @@ function normalizeReleaseFilename(filename) {
   const withoutRipper = stripTrailingRipperTag(input);
   const parts = splitExtension(withoutRipper);
   const decimalMarker = '\uE000';
-  let stem = parts.stem.replace(/(^|[^\d])(\d{1,2})\.(\d{1,2})(?!\d)/g,
+  const codecDotMarker = '\uE001';
+  let stem = parts.stem.replace(/\bH\.(264|265|266)\b/gi,
+    (_match, codec) => 'H' + codecDotMarker + codec);
+  stem = stem.replace(/(^|[^\d])(\d{1,2})\.(\d{1,2})(?!\d)/g,
     (_match, prefix, left, right) => prefix + left + decimalMarker + right);
   stem = stem.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
-  stem = stem.split(decimalMarker).join('.');
+  stem = stem.split(decimalMarker).join('.').split(codecDotMarker).join('.');
 
   return stem ? stem + parts.extension : parts.extension;
 }
