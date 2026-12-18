@@ -561,45 +561,60 @@
       </div>
     </div>
 
-    <!-- ── Quick Access ── -->
-    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:20px;">
-      <a href="/admin/collection.html" style="text-decoration:none; display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:8px; color:rgba(255,255,255,.8); font-size:0.78rem; font-weight:600; transition:all 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.1)';this.style.borderColor='rgba(255,255,255,0.25)'" onmouseout="this.style.background='rgba(255,255,255,0.05)';this.style.borderColor='rgba(255,255,255,0.1)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        Collection Master
-      </a>
-      <a href="/admin/scraper.html" style="text-decoration:none; display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:8px; color:rgba(255,255,255,.8); font-size:0.78rem; font-weight:600; transition:all 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.1)';this.style.borderColor='rgba(255,255,255,0.25)'" onmouseout="this.style.background='rgba(255,255,255,0.05)';this.style.borderColor='rgba(255,255,255,0.1)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-        Scraper
-      </a>
-      <a href="/admin/localhost.html" style="text-decoration:none; display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:8px; color:rgba(255,255,255,.8); font-size:0.78rem; font-weight:600; transition:all 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.1)';this.style.borderColor='rgba(255,255,255,0.25)'" onmouseout="this.style.background='rgba(255,255,255,0.05)';this.style.borderColor='rgba(255,255,255,0.1)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        Command Generator
-      </a>
-      <a href="/admin/manager.html" style="text-decoration:none; display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:8px; color:rgba(255,255,255,.8); font-size:0.78rem; font-weight:600; transition:all 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.1)';this.style.borderColor='rgba(255,255,255,0.25)'" onmouseout="this.style.background='rgba(255,255,255,0.05)';this.style.borderColor='rgba(255,255,255,0.1)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
-        Content Manager
-      </a>
-      <a href="/admin/cleaner.html" style="text-decoration:none; display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(229,9,20,0.08); border:1px solid rgba(229,9,20,0.25); border-radius:8px; color:#f87171; font-size:0.78rem; font-weight:600; transition:all 0.2s;" onmouseover="this.style.background='rgba(229,9,20,0.16)'" onmouseout="this.style.background='rgba(229,9,20,0.08)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 3l1.9 4.3L18 9.2l-4.1 1.9L12 15.4l-1.9-4.3L6 9.2l4.1-1.9z"/></svg>
-        Filename Cleaner
-      </a>
-      <a href="/admin/fix-posters.html" style="text-decoration:none; display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:8px; color:rgba(255,255,255,.8); font-size:0.78rem; font-weight:600; transition:all 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.1)';this.style.borderColor='rgba(255,255,255,0.25)'" onmouseout="this.style.background='rgba(255,255,255,0.05)';this.style.borderColor='rgba(255,255,255,0.1)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-        Fix Posters
-      </a>
-      <button onclick="healDatabaseOnly()" style="display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(99,179,237,0.08); border:1px solid rgba(99,179,237,0.25); border-radius:8px; color:#63b3ed; font-size:0.78rem; font-weight:600; cursor:pointer; transition:all 0.2s;" onmouseover="this.style.background='rgba(99,179,237,0.15)'" onmouseout="this.style.background='rgba(99,179,237,0.08)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        Heal DB Only
-      </button>
-      <button onclick="showNormalizeLinksModal()" id="normLinksBtn" style="display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(167,139,250,0.08); border:1px solid rgba(167,139,250,0.25); border-radius:8px; color:#a78bfa; font-size:0.78rem; font-weight:600; cursor:pointer; transition:all 0.2s;" onmouseover="this.style.background='rgba(167,139,250,0.15)'" onmouseout="this.style.background='rgba(167,139,250,0.08)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-        Normalize Links
-      </button>
-      <a href="/" target="_blank" style="text-decoration:none; display:flex; align-items:center; gap:6px; padding:8px 14px; background:rgba(34,197,94,0.07); border:1px solid rgba(34,197,94,0.2); border-radius:8px; color:#22c55e; font-size:0.78rem; font-weight:600; transition:all 0.2s;" onmouseover="this.style.background='rgba(34,197,94,0.14)'" onmouseout="this.style.background='rgba(34,197,94,0.07)'">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-        View Site
-      </a>
-    </div>
+    <section class="ap-dash-shortcuts" aria-labelledby="dashQuickHeading">
+      <div class="ap-dash-shortcuts-head">
+        <div>
+          <div class="ap-dash-eyebrow">WORKSPACE</div>
+          <h2 id="dashQuickHeading">Quick actions</h2>
+        </div>
+        <span class="ap-dash-shortcuts-note">Common tasks, one click away</span>
+      </div>
+      <div class="ap-dash-action-grid">
+        <a class="ap-dash-action" href="/admin/add-movie.html">
+          <span class="ap-dash-action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg></span>
+          <span class="ap-dash-action-copy"><strong>Add Content</strong><small>Movie, series or anime</small></span>
+          <svg class="ap-dash-action-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </a>
+        <a class="ap-dash-action" href="/admin/add-manual.html">
+          <span class="ap-dash-action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 8.5 19 19 8.5a2.4 2.4 0 0 0-3.4-3.4L5.1 15.6 4 20Z"/><path d="m14.5 6.5 3.4 3.4"/></svg></span>
+          <span class="ap-dash-action-copy"><strong>Smart Add</strong><small>Cloud link and release import</small></span>
+          <svg class="ap-dash-action-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </a>
+        <a class="ap-dash-action" href="/admin/bulk-import.html">
+          <span class="ap-dash-action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span>
+          <span class="ap-dash-action-copy"><strong>Bulk Import</strong><small>Telegram export and batches</small></span>
+          <svg class="ap-dash-action-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </a>
+        <a class="ap-dash-action" href="/admin/manager.html">
+          <span class="ap-dash-action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
+          <span class="ap-dash-action-copy"><strong>Content Manager</strong><small>Search, edit and merge entries</small></span>
+          <svg class="ap-dash-action-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </a>
+      </div>
+      <div class="ap-dash-maintenance">
+        <span class="ap-dash-maintenance-label">Maintenance</span>
+        <button type="button" class="ap-dash-tool" onclick="healDatabaseOnly()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+          Heal DB Only
+        </button>
+        <button type="button" class="ap-dash-tool" id="normLinksBtn" onclick="showNormalizeLinksModal()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+          Normalize Links
+        </button>
+        <a class="ap-dash-tool" href="/admin/fix-posters.html">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          Fix Posters
+        </a>
+        <a class="ap-dash-tool" href="/admin/collection.html">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></svg>
+          Collections
+        </a>
+        <a class="ap-dash-tool" href="/admin/scraper.html">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m8 9 3 3-3 3m5 0h3"/></svg>
+          Telegram Scraper
+        </a>
+      </div>
+    </section>
 
     <!-- ── Master Orchestrator (full) ── -->
     <div class="dash-section-header" style="margin-bottom:14px;">
@@ -656,6 +671,80 @@
       </div>
       <input id="scopeTitleInput" placeholder="e.g. Pushpa, RRR, KGF..." style="display:none; flex:1; min-width:180px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); border-radius:6px; color:#fff; padding:6px 12px; font-size:0.8rem; outline:none;" oninput="" />
     </div>
+
+
+
+
+    <!-- Big animated progress widget -->
+    <div id="orchProgress">
+      <div class="op-top">
+        <div class="op-label">
+          <div class="op-label-dot"></div>
+          <span id="opStepName">Pipeline Running</span>
+        </div>
+        <div class="op-pct" id="opPct">0%</div>
+      </div>
+      <div class="op-bar-wrap">
+        <div class="op-bar-fill" id="opBarFill"></div>
+      </div>
+      <div class="op-meta">
+        <div class="op-count"><b id="opDone">0</b> / <b id="opTotal">0</b> groups processed</div>
+        <div class="op-eta" id="opEta"></div>
+      </div>
+      <div class="op-step"><div class="op-step-dot"></div><span id="opStepDetail">Waiting for first update...</span></div>
+      <div class="op-devices">Live across all devices — updates every 3s via /api/orchestrator/status</div>
+      <button id="continueBtn2" onclick="continueFromOffset2()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-right:6px"><path d="M6 18l8.5-6L6 6v12zm2-8.14L11.03 12 8 14.14V9.86zM18 6h2v12h-2z"/></svg>
+        Continue from last offset
+      </button>
+    </div>
+
+    <!-- Action buttons -->
+    <div class="orch-actions">
+      <button class="orch-btn orch-btn-start" id="startBtn2" onclick="startPipeline2(false)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        Run Orchestrator
+      </button>
+      <button class="orch-btn orch-btn-resume" id="resumeBtn2" onclick="startPipeline2(true)" title="Resume from last crash checkpoint">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+        Resume
+      </button>
+      <button class="orch-btn orch-btn-stop" id="stopBtn2" onclick="stopPipeline2()" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"/></svg>
+        Stop
+      </button>
+      <button class="orch-btn orch-btn-reset" id="resetFlagBtn2" onclick="resetFlag2()" title="Force-clear stuck pipeline flag (use if pipeline shows 'already running' but nothing is running)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        Reset Flag
+      </button>
+      <button class="orch-btn orch-btn-wipe" id="wipeBtn2" onclick="showWipeConfirm2()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6M9 6V4h6v2"/></svg>
+        Wipe Database
+      </button>
+    </div>
+
+    <!-- ── Pipeline Live Logs ── -->
+    <div class="dash-section-header" style="margin-top:28px; margin-bottom:12px;">
+      <span class="dash-section-title">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:5px;vertical-align:-2px;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        Pipeline Logs
+      </span>
+      <button onclick="clearLog2()" style="background:transparent;border:1px solid rgba(255,255,255,0.12);color:rgba(255,255,255,0.4);padding:3px 10px;border-radius:6px;font-size:0.7rem;cursor:pointer;transition:all 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='rgba(255,255,255,0.4)'">Clear</button>
+    </div>
+    <div class="log-wrap2">
+      <div class="log-header-bar2">
+        <div class="log-dots2"><span></span><span></span><span></span></div>
+        <span style="font-size:0.75rem;color:rgba(255,255,255,0.3);font-family:monospace;">xloop — orchestrator live output</span>
+      </div>
+      <div id="logBox2"><span class="log-skip2">Waiting for pipeline to start...</span></div>
+    </div>
+
+    <div id="doneBanner2">
+      <h4>Pipeline Complete!</h4>
+      <p id="doneSummary2">All steps finished successfully.</p>
+      <p style="margin-top:10px;"><a href="/admin/manager.html">&rarr; Open Content Manager</a> &nbsp;|&nbsp; <a href="/admin/fix-posters.html">&rarr; Fix Missing Posters</a></p>
+    </div>
+
 
     <div class="dash-section-header ap-sync-section-heading">
       <span class="dash-section-title">Database &amp; Source Sync</span>
@@ -737,56 +826,6 @@
       </div>
 
     </div>
-
-
-    <!-- Big animated progress widget -->
-    <div id="orchProgress">
-      <div class="op-top">
-        <div class="op-label">
-          <div class="op-label-dot"></div>
-          <span id="opStepName">Pipeline Running</span>
-        </div>
-        <div class="op-pct" id="opPct">0%</div>
-      </div>
-      <div class="op-bar-wrap">
-        <div class="op-bar-fill" id="opBarFill"></div>
-      </div>
-      <div class="op-meta">
-        <div class="op-count"><b id="opDone">0</b> / <b id="opTotal">0</b> groups processed</div>
-        <div class="op-eta" id="opEta"></div>
-      </div>
-      <div class="op-step"><div class="op-step-dot"></div><span id="opStepDetail">Waiting for first update...</span></div>
-      <div class="op-devices">Live across all devices — updates every 3s via /api/orchestrator/status</div>
-      <button id="continueBtn2" onclick="continueFromOffset2()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-right:6px"><path d="M6 18l8.5-6L6 6v12zm2-8.14L11.03 12 8 14.14V9.86zM18 6h2v12h-2z"/></svg>
-        Continue from last offset
-      </button>
-    </div>
-
-    <!-- Action buttons -->
-    <div class="orch-actions">
-      <button class="orch-btn orch-btn-start" id="startBtn2" onclick="startPipeline2(false)">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-        Run Orchestrator
-      </button>
-      <button class="orch-btn orch-btn-resume" id="resumeBtn2" onclick="startPipeline2(true)" title="Resume from last crash checkpoint">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
-        Resume
-      </button>
-      <button class="orch-btn orch-btn-stop" id="stopBtn2" onclick="stopPipeline2()" disabled>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"/></svg>
-        Stop
-      </button>
-      <button class="orch-btn orch-btn-reset" id="resetFlagBtn2" onclick="resetFlag2()" title="Force-clear stuck pipeline flag (use if pipeline shows 'already running' but nothing is running)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-        Reset Flag
-      </button>
-      <button class="orch-btn orch-btn-wipe" id="wipeBtn2" onclick="showWipeConfirm2()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6M9 6V4h6v2"/></svg>
-        Wipe Database
-      </button>
-    </div>
-
     <!-- ── Recent Content ── -->
     <div class="dash-section-header">
       <span class="dash-section-title">Recent Content <span class="live-dot" style="animation-delay:.6s"></span></span>
@@ -800,27 +839,7 @@
     <div id="recentGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:14px; margin-bottom:28px;"></div>
 
 
-    <!-- ── Pipeline Live Logs ── -->
-    <div class="dash-section-header" style="margin-top:28px; margin-bottom:12px;">
-      <span class="dash-section-title">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:5px;vertical-align:-2px;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        Pipeline Logs
-      </span>
-      <button onclick="clearLog2()" style="background:transparent;border:1px solid rgba(255,255,255,0.12);color:rgba(255,255,255,0.4);padding:3px 10px;border-radius:6px;font-size:0.7rem;cursor:pointer;transition:all 0.15s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='rgba(255,255,255,0.4)'">Clear</button>
-    </div>
-    <div class="log-wrap2">
-      <div class="log-header-bar2">
-        <div class="log-dots2"><span></span><span></span><span></span></div>
-        <span style="font-size:0.75rem;color:rgba(255,255,255,0.3);font-family:monospace;">xloop — orchestrator live output</span>
-      </div>
-      <div id="logBox2"><span class="log-skip2">Waiting for pipeline to start...</span></div>
-    </div>
 
-    <div id="doneBanner2">
-      <h4>Pipeline Complete!</h4>
-      <p id="doneSummary2">All steps finished successfully.</p>
-      <p style="margin-top:10px;"><a href="/admin/manager.html">&rarr; Open Content Manager</a> &nbsp;|&nbsp; <a href="/admin/fix-posters.html">&rarr; Fix Missing Posters</a></p>
-    </div>
 
   </main>
 </div>
