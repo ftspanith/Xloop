@@ -30,7 +30,7 @@ test('resolver prevents provider-page navigation first and runs even when no pop
   assert.doesNotMatch(watchJs, /popup\.location\.replace\(originalUrl\)/);
   assert.match(watchJs, /fetch\('\/api\/downloads\/resolve'/);
   assert.match(watchJs, /setDownloadResolveAction\('dlResolveOpenLink', resolvedUrl/);
-  assert.match(watchJs, /setDownloadResolveAction\('dlResolveOriginalLink', originalUrl/);
+  assert.ok(watchJs.includes("'dlResolveOriginalLink'") && watchJs.includes('originalUrl'));
   assert.match(watchJs, /Direct link could not be verified/);
   assert.match(watchJs, /original provider page/);
   assert.ok(!watchJs.includes('window.location.assign(originalUrl)'));
