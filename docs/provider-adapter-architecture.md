@@ -77,3 +77,12 @@ DriveNext InstantDL v3 is attempted before ZipDisk by preference, but its observ
 - Every Download click performs a fresh resolution; no generated-link cache.
 - Auto Import, Manual Import, Scraper, TMDB matching, download ordering, movie/series/episode records, and unrelated providers must remain unchanged.
 - The public Download button continues using the existing watch-page overlay and resolver API. DriveNext is added to the same UI handoff, not to the import/save pipeline. The DriveNext adapter never calls `AdsGate.gateClick`, synthesizes interactive verification, or guesses the InstantDL API payload; when the provider requires that step, the UI opens the preserved source URL.
+
+
+## Provider interaction handoff and mirror response types
+
+Some providers expose a visible Generate Link control behind an AdsGate or other on-site interaction. The adapter must return PROVIDER_INTERACTION_REQUIRED when that step is required; it must not execute the provider's click handler, synthesize gate tokens, submit guessed POST requests, or visit advertiser URLs. The watch page keeps XLOOP open, opens the original provider page in a separate tab when the visitor chooses it, and accepts a URL the visitor copies after completing the provider's normal step. The generated-link API mode first routes known provider URLs through their adapter; for an unconfigured host it performs only the bounded direct-file probe and never fetches arbitrary HTML.
+
+HubCloud mirrors can publish multiple buttons pointing to the same R2 origin. Probe those candidates sequentially and serialize probes by destination hostname so a parallel burst from one click does not trigger avoidable origin throttling. A single bounded retry may follow a short Retry-After response; repeated retry loops are not allowed.
+
+The final-file probe must consider the response body signature as well as declared MIME and Content-Disposition. Providers sometimes label a real archive or media file generically (or incorrectly). Preserve the detected type in the result so an actual ZIP remains an archive rather than being presented as a playable MKV/MP4. A candidate is only a verified direct file after the bounded Range/body probe succeeds.

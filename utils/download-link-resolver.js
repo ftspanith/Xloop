@@ -38,6 +38,7 @@ const RESOLUTION_TIMEOUT_MS = 60_000;
 const DNS_LOOKUP_TIMEOUT_MS = 5_000;
 const DOWNLOAD_PROBE_BYTES = 256 * 1024;
 const MAX_PARALLEL_CANDIDATES = 7;
+const hubCloudProbeQueues = new Map();
 
 function normalizeDomain(value) {
   const domain = String(value || '').trim().toLowerCase().replace(/\.$/, '');
@@ -739,6 +740,33 @@ function filenameFromContentDisposition(header) {
   return raw.replace(/^.*[\\/]/, '').replace(/^['"]+|['"]+$/g, '').trim();
 }
 
+function sniffContentTypeFromSample(sample, filename = '') {
+  const bytes = Buffer.isBuffer(sample) ? sample : Buffer.from(sample || '');
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45
+      && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    const extension = String(filename || '').toLowerCase().split('.').pop();
+    return extension === 'webm' ? 'video/webm' : 'video/x-matroska';
+  }
+  if (bytes.length >= 8 && bytes.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
+  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF') {
+    if (bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+    if (bytes.toString('ascii', 8, 12) === 'WAVE') return 'audio/wav';
+    if (bytes.toString('ascii', 8, 12) === 'AVI ') return 'video/x-msvideo';
+  }
+  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'OggS') return 'application/ogg';
+  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b
+      && [0x03, 0x05, 0x07].includes(bytes[2]) && [0x04, 0x06, 0x08].includes(bytes[3])) {
+    return 'application/zip';
+  }
+  if (bytes.length >= 7 && bytes.subarray(0, 7).equals(Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00]))) return 'application/vnd.rar';
+  if (bytes.length >= 6 && bytes.subarray(0, 6).equals(Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]))) {
+    return 'application/x-7z-compressed';
+  }
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) return 'application/gzip';
+  if (bytes.length >= 5 && bytes.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf';
+  return '';
+}
+
 function responseLooksLikeDownload(statusCode, headers, body) {
   if (![200, 206].includes(Number(statusCode))) return false;
   const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
@@ -746,6 +774,12 @@ function responseLooksLikeDownload(statusCode, headers, body) {
   const contentRange = String(headers['content-range'] || '').toLowerCase();
   const contentLength = Number(headers['content-length'] || 0);
   const bodyBytes = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(String(body || ''));
+  const filename = filenameFromContentDisposition(headers['content-disposition']);
+  const fileExtension = String(filename || '').toLowerCase().split('.').pop();
+  const sniffedType = sniffContentTypeFromSample(body, filename);
+  const mediaExtensions = new Set(['mkv', 'mp4', 'm4v', 'avi', 'mov', 'webm', 'mpg', 'mpeg', 'ts', 'm2ts', 'mp3', 'flac', 'm4a', 'aac']);
+  if (mediaExtensions.has(fileExtension) && sniffedType
+      && !sniffedType.startsWith('video/') && !sniffedType.startsWith('audio/')) return false;
   const prefix = Buffer.from(body || '').subarray(0, 512).toString('utf8').trimStart().toLowerCase();
   const looksHtml = /^(?:<!doctype\s+html|<html|<head|<body|<script|<\?xml)/i.test(prefix);
   const looksJson = /^[{[]/.test(prefix) && /(?:error|message|captcha|login|not found)/i.test(prefix);
@@ -875,8 +909,12 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
           return;
         }
         if (statusCode < 200 || statusCode >= 300) {
+          const retryAfter = String(headers['retry-after'] || '').trim();
+          let retryAfterMs = 0;
+          if (/^\d+(?:\.\d+)?$/.test(retryAfter)) retryAfterMs = Math.max(0, Math.round(Number(retryAfter) * 1000));
+          else if (retryAfter) { const retryAt = Date.parse(retryAfter); if (Number.isFinite(retryAt)) retryAfterMs = Math.max(0, retryAt - Date.now()); }
           response.resume();
-          finish(null, { ok: false, statusCode, reason: 'http-status' });
+          finish(null, { ok: false, statusCode, reason: 'http-status', retryAfterMs });
           return;
         }
 
@@ -900,7 +938,7 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
             const sampleDurationMs = Math.max(1, Date.now() - probeStartedAt);
             const speedMbps = Number(((bytes * 8) / sampleDurationMs / 1000).toFixed(2));
             response.destroy();
-            finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response', sampleBytes: bytes, sampleDurationMs, speedMbps, ...responseMetadata });
+            finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response', sampleBytes: bytes, sampleDurationMs, speedMbps, ...responseMetadata, contentType: sniffContentTypeFromSample(body, filename) || contentType, declaredContentType: contentType });
           }
         });
         response.on('end', () => {
@@ -908,7 +946,7 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
           const ok = responseLooksLikeDownload(statusCode, headers, body);
           const sampleDurationMs = Math.max(1, Date.now() - probeStartedAt);
           const speedMbps = bytes ? Number(((bytes * 8) / sampleDurationMs / 1000).toFixed(2)) : 0;
-          finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response', sampleBytes: bytes, sampleDurationMs, speedMbps, ...responseMetadata });
+          finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response', sampleBytes: bytes, sampleDurationMs, speedMbps, ...responseMetadata, contentType: sniffContentTypeFromSample(body, filename) || contentType, declaredContentType: contentType });
         });
         response.on('error', error => {
           if (!settled) finish(error);
@@ -969,6 +1007,43 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
     return { ok: false, reason: result && result.reason || 'not-a-file-response', statusCode: result && result.statusCode };
   }
   return { ok: false, reason: 'too-many-redirects' };
+}
+
+async function verifyGeneratedDownloadUrl(rawUrl, options = {}) {
+  const target = normalizeHttpsUrl(rawUrl);
+  const probeDownload = options.probeDownload || ((url, probeOptions) =>
+    probeFinalDownloadUrl(url, {
+      ...probeOptions,
+      lookupAddresses: options.lookupAddresses || lookupPublicAddresses,
+    }));
+  const deadline = Number(options.deadline) || Date.now() + REQUEST_TIMEOUT_MS;
+  const probe = await probeDownload(target.href, {
+    signal: options.signal,
+    deadline,
+    timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+    maxRedirects: 5,
+  });
+  if (!probe || !probe.ok || !probe.resolvedUrl) {
+    const error = new Error('The pasted link did not pass direct-file verification. Complete any remaining provider step and paste the next generated URL.');
+    error.code = 'NO_WORKING_DOWNLOAD_LINK';
+    error.probeReason = String(probe && probe.reason || 'not-a-file-response').slice(0, 80);
+    error.statusCode = Number(probe && probe.statusCode) || 0;
+    throw error;
+  }
+  const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+  return {
+    resolvedUrl: resolved.href,
+    host: probe.host || resolved.hostname,
+    option: 'generated-link',
+    optionLabel: 'Verified generated download',
+    via: 'manual-generated-link',
+    redirects: Number(probe.redirects) || 0,
+    verified: true,
+    filename: String(probe.filename || '').trim(),
+    contentLength: Number(probe.contentLength) || 0,
+    contentType: String(probe.contentType || ''),
+    speedMbps: Number(probe.speedMbps) || 0,
+  };
 }
 
 function normalizePreference(value) {
@@ -1089,6 +1164,53 @@ async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', ini
     const error = new Error('HubCloud redirect chain exceeded the safety limit'); error.code = 'TOO_MANY_REDIRECTS'; throw error;
   }
 
+function waitForHubCloudRetry(delayMs, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      reject(error);
+      return;
+    }
+    let timer;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      reject(error);
+    };
+    timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, delayMs);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function withHubCloudProbeLock(rawUrl, task) {
+  let hostname = '';
+  try { hostname = new URL(rawUrl).hostname.toLowerCase(); } catch (_) {}
+  if (!hostname) return task();
+
+  const previous = hubCloudProbeQueues.get(hostname) || Promise.resolve();
+  let release;
+  const slot = new Promise(resolve => { release = resolve; });
+  const queued = previous.then(() => slot, () => slot);
+  hubCloudProbeQueues.set(hostname, queued);
+  await previous.catch(() => {});
+
+  try {
+    return await task();
+  } finally {
+    release();
+    if (hubCloudProbeQueues.get(hostname) === queued) hubCloudProbeQueues.delete(hostname);
+  }
+}
+
   async function resolveHubCloud(initial, resolveOptions = {}) {
     const signal = resolveOptions.signal;
     const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
@@ -1156,27 +1278,65 @@ async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', ini
     const unique = [...new Map(expanded.map(item => [item.href, item])).values()]
       .filter(item => item.optionType !== 'index' && item.optionType !== 'hubcloud-page')
       .slice(0, 14);
-    const attempts = await Promise.allSettled(unique.map(async candidate => {
+    // Probe sequentially and serialize requests to each destination host.
+    // Several HubCloud buttons can target the same short-lived R2 bucket.
+    const successful = [];
+    const failedProbes = [];
+    for (let index = 0; index < unique.length; index += 1) {
       ensureActive();
-      let candidateUrl = candidate.href;
-      const probe = await probeDownload(candidateUrl, { signal, deadline, maxRedirects: 5 });
+      const candidate = unique[index];
+      const candidateUrl = candidate.href;
+      let probe;
+      try {
+        probe = await withHubCloudProbeLock(candidateUrl, async () => {
+          const first = await probeDownload(candidateUrl, { signal, deadline, maxRedirects: 5 });
+          if (!first || Number(first.statusCode) !== 429) return first;
+          const advertisedDelay = Number(first.retryAfterMs) || 0;
+          const retryDelay = advertisedDelay > 0 ? advertisedDelay : 1000;
+          if (retryDelay > 3000 || Date.now() + retryDelay >= deadline) return first;
+          await waitForHubCloudRetry(retryDelay, signal);
+          ensureActive();
+          return probeDownload(candidateUrl, { signal, deadline, maxRedirects: 5 });
+        });
+      } catch (error) {
+        if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+        let host = '';
+        try { host = new URL(candidateUrl).hostname; } catch (_) {}
+        failedProbes.push({
+          option: String(candidate.optionType || 'other').slice(0, 40),
+          host,
+          reason: String(error && (error.code || error.message) || 'probe-failed').slice(0, 80),
+        });
+        continue;
+      }
       ensureActive();
-      if (!probe || !probe.ok || !probe.resolvedUrl) return null;
+      if (!probe || !probe.ok || !probe.resolvedUrl) {
+        let host = '';
+        try { host = new URL(candidateUrl).hostname; } catch (_) {}
+        failedProbes.push({
+          option: String(candidate.optionType || 'other').slice(0, 40),
+          host,
+          statusCode: Number(probe && probe.statusCode) || 0,
+          reason: String(probe && probe.reason || 'not-a-file-response').slice(0, 80),
+        });
+        continue;
+      }
       const resolved = normalizeHttpsUrl(probe.resolvedUrl);
-      return {
-        resolvedUrl: resolved.href, host: probe.host || resolved.hostname,
-        option: 'hubcloud', optionLabel: candidate.label || candidate.server || 'HubCloud download mirror',
-        via: 'hubcloud-' + candidate.optionType, server: candidate.server || candidate.label || '',
-        serverPriority: candidate.serverPriority == null ? getHubCloudServerPriority(candidate.label, candidate.href) : Number(candidate.serverPriority),
-        redirects: Number(probe.redirects) || 0, verified: true,
-        filename: String(probe.filename || '').trim(), contentLength: Number(probe.contentLength) || 0,
-        contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
-      };
-    }));
+      successful.push({
+        result: {
+          resolvedUrl: resolved.href, host: probe.host || resolved.hostname,
+          option: 'hubcloud', optionLabel: candidate.label || candidate.server || 'HubCloud download mirror',
+          via: 'hubcloud-' + candidate.optionType, server: candidate.server || candidate.label || '',
+          serverPriority: candidate.serverPriority == null ? getHubCloudServerPriority(candidate.label, candidate.href) : Number(candidate.serverPriority),
+          redirects: Number(probe.redirects) || 0, verified: true,
+          filename: String(probe.filename || '').trim(), contentLength: Number(probe.contentLength) || 0,
+          contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
+        },
+        index,
+      });
+    }
     ensureActive();
-    const successful = attempts.map((attempt, index) =>
-      attempt.status === 'fulfilled' && attempt.value ? { result: attempt.value, index } : null
-    ).filter(Boolean).sort((a, b) =>
+    successful.sort((a, b) =>
       (Number(b.result.speedMbps) || 0) - (Number(a.result.speedMbps) || 0)
       || (a.result.serverPriority == null ? 11 : Number(a.result.serverPriority))
         - (b.result.serverPriority == null ? 11 : Number(b.result.serverPriority))
@@ -1189,7 +1349,9 @@ async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', ini
     const error = new Error(candidates.length
       ? 'HubCloud servers were checked, but none returned a verified direct download'
       : 'No HubCloud Download page or server links were found');
-    error.code = 'NO_WORKING_DOWNLOAD_LINK'; throw error;
+    error.code = 'NO_WORKING_DOWNLOAD_LINK';
+    error.probeDiagnostics = failedProbes.slice(0, 12);
+    throw error;
   }
 
   async function resolveItsFriday(initial, resolveOptions = {}) {
@@ -1636,6 +1798,8 @@ module.exports = {
   hasGatedDriveNextAction,
   classifyResolverSource,
   responseLooksLikeDownload,
+  sniffContentTypeFromSample,
+  verifyGeneratedDownloadUrl,
   probeFinalDownloadUrl,
   lookupPublicAddresses,
 };

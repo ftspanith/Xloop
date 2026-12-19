@@ -11,6 +11,8 @@ const {
   extractIndexCandidates,
   classifyDownloadOption,
   responseLooksLikeDownload,
+  sniffContentTypeFromSample,
+  verifyGeneratedDownloadUrl,
   probeFinalDownloadUrl,
   extractHubCloudDownloadPageLink,
   extractHubCloudServerLinks,
@@ -1263,4 +1265,101 @@ test('DriveNext records same-origin ad asset and public ad inventory without vis
 
   assert.deepEqual(requests, [source, adsAsset]);
   assert.equal(requests.some(url => /popunder-ad|banner-ad/.test(url)), false);
+});
+
+
+test('HubCloud mirror probes to the same R2 host are serialized across concurrent resolver requests', async () => {
+  const source = 'https://hubcloud.mov/drive/serial-test';
+  const generator = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=serial-test';
+  const r2 = 'https://one-bucket.r2.cloudflarestorage.com/movie/object?signature=fixture';
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.mov'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === source) return htmlPage('<a id="download" href="' + generator + '">Download</a>');
+      if (url === generator) return htmlPage('<a class="btn btn-success btn-lg h6" href="' + r2 + '">Download [FSL Server]</a>');
+      throw new Error('Unexpected HubCloud page');
+    },
+    probeDownload: async url => {
+      assert.equal(new URL(url).hostname, 'one-bucket.r2.cloudflarestorage.com');
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 25));
+      inFlight -= 1;
+      return { ok: true, resolvedUrl: 'https://cdn.example/kabali.mkv', host: 'cdn.example',
+        filename: 'kabali.mkv', contentLength: 123456, contentType: 'video/x-matroska', speedMbps: 2.1 };
+    },
+  });
+  const results = await Promise.all([resolver.resolve(source), resolver.resolve(source)]);
+  assert.equal(maxInFlight, 1);
+  assert.equal(results.every(result => result.verified && result.via === 'hubcloud-fsl'), true);
+});
+
+test('HubCloud retries one 429 mirror response after its short Retry-After cooldown', async () => {
+  const source = 'https://hubcloud.mov/drive/retry-test';
+  const generator = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=retry-test';
+  const r2 = 'https://one-bucket.r2.cloudflarestorage.com/movie/retry?signature=fixture';
+  let probes = 0;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.mov'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === source) return htmlPage('<a id="download" href="' + generator + '">Download</a>');
+      if (url === generator) return htmlPage('<a class="btn btn-success btn-lg h6" href="' + r2 + '">Download [FSL Server]</a>');
+      throw new Error('Unexpected HubCloud page');
+    },
+    probeDownload: async url => {
+      probes += 1;
+      assert.equal(new URL(url).hostname, 'one-bucket.r2.cloudflarestorage.com');
+      if (probes === 1) return { ok: false, statusCode: 429, retryAfterMs: 5, reason: 'http-status' };
+      return { ok: true, resolvedUrl: 'https://cdn.example/retried-kabali.mkv', host: 'cdn.example',
+        filename: 'retried-kabali.mkv', contentLength: 123456, contentType: 'video/x-matroska', speedMbps: 3.4 };
+    },
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(probes, 2);
+  assert.equal(result.verified, true);
+  assert.equal(result.via, 'hubcloud-fsl');
+});
+
+test('download verifier sniffs Matroska media when a provider mislabels it as ZIP', () => {
+  const ebml = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x86, 0x81]);
+  const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00]);
+  const rar = Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00]);
+  const sevenZip = Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
+  assert.equal(sniffContentTypeFromSample(ebml, 'movie.mkv'), 'video/x-matroska');
+  assert.equal(sniffContentTypeFromSample(zip, 'movie.mkv'), 'application/zip');
+  assert.equal(sniffContentTypeFromSample(rar, 'movie.mkv'), 'application/vnd.rar');
+  assert.equal(sniffContentTypeFromSample(sevenZip, 'movie.mkv'), 'application/x-7z-compressed');
+  assert.equal(responseLooksLikeDownload(206, { 'content-type': 'application/x-zip',
+    'content-disposition': 'attachment; filename="movie.mkv"', 'content-range': 'bytes 0-7/1000' }, ebml), true);
+  assert.equal(responseLooksLikeDownload(206, { 'content-type': 'application/x-zip',
+    'content-disposition': 'attachment; filename="movie.mkv"', 'content-range': 'bytes 0-7/1000' }, zip), false);
+});
+
+test('manual generated-link verification only returns a URL after a positive file probe', async () => {
+  const calls = [];
+  const result = await verifyGeneratedDownloadUrl('https://published.example/generated?id=42', {
+    lookupAddresses: publicLookup,
+    probeDownload: async (url, options) => {
+      calls.push({ url, options });
+      return { ok: true, resolvedUrl: 'https://cdn.example/final.mkv', host: 'cdn.example',
+        redirects: 1, filename: 'final.mkv', contentLength: 4096, contentType: 'video/x-matroska', speedMbps: 12 };
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://published.example/generated?id=42');
+  assert.equal(result.verified, true);
+  assert.equal(result.via, 'manual-generated-link');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/final.mkv');
+  await assert.rejects(
+    verifyGeneratedDownloadUrl('https://published.example/not-a-file', {
+      probeDownload: async () => ({ ok: false, reason: 'not-a-file-response', statusCode: 200 }),
+    }),
+    error => error.code === 'NO_WORKING_DOWNLOAD_LINK'
+  );
 });

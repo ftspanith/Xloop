@@ -2,7 +2,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { resolveDownloadLink } = require('../utils/download-link-resolver');
+const { resolveDownloadLink, verifyGeneratedDownloadUrl } = require('../utils/download-link-resolver');
 const { createBoundedLimiter } = require('../utils/resolver-queue');
 
 const RATE_WINDOW_MS = 60_000;
@@ -107,7 +107,17 @@ router.post('/resolve', async (req, res) => {
     // Keep incoming requests in a bounded FIFO queue. Only 10 upstream
     // scrapes run at once; up to 50 more wait without DB persistence.
     releaseSlot = await resolverLimiter.acquire(abortController.signal);
-    const result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
+    let result;
+    if (req.body && req.body.mode === 'generated') {
+      try {
+        result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
+      } catch (error) {
+        if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
+        result = await verifyGeneratedDownloadUrl(rawUrl, { signal: abortController.signal });
+      }
+    } else {
+      result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
+    }
     return res.json(result);
   } catch (error) {
     if (res.destroyed || res.writableEnded || res.headersSent) return;

@@ -33,7 +33,7 @@ test('resolver prevents provider-page navigation first and runs even when no pop
   assert.match(watchJs, /setDownloadResolveAction\('dlResolveOriginalLink', originalUrl/);
   assert.match(watchJs, /Direct link could not be verified/);
   assert.match(watchJs, /original provider page/);
-  assert.match(watchJs, /window\.location\.assign\(originalUrl\)/);
+  assert.ok(!watchJs.includes('window.location.assign(originalUrl)'));
 });
 
 test('watch page exposes automatic GDFlix fallback status and an emergency link in the loading overlay', () => {
@@ -61,4 +61,15 @@ test('untrusted provider metadata is escaped before being emitted in download ro
   assert.match(watchJs, /const safeTechTags = escapeDownloadAttribute\(row\.techTags\)/);
   assert.match(watchJs, /data-copy-text="\$\{escapedCopy\}"/);
   assert.match(watchJs, /onclick="copyLink\(this,this\.dataset\.copyText\)"/);
+});
+
+
+test('DriveNext interaction keeps XLOOP open and supports manual generated-link verification', () => {
+  assert.match(watchHtml, /id="dlResolveManualStep"/);
+  assert.match(watchHtml, /id="dlResolveGeneratedUrl"/);
+  assert.match(watchHtml, /id="dlResolveGeneratedVerify"/);
+  assert.ok(watchJs.includes("mode: 'generated'"));
+  assert.ok(watchJs.includes('showVerifiedDownload(payload)'));
+  assert.ok(watchJs.includes('will not automate ad clicks or bypass the gate'));
+  assert.ok(watchCss.includes('.dl-resolve-manual-input'));
 });

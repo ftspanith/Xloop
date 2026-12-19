@@ -78,3 +78,11 @@ test('resolver API ad diagnostics expose only bounded host and mechanism metadat
   assert.equal(JSON.stringify(sanitized).includes('NEVER_RETURN'), false);
   assert.equal(JSON.stringify(sanitized).includes('privatePageHtml'), false);
 });
+
+
+test('generated-link API mode only falls back to the direct verifier for unconfigured hosts', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'routes/downloads.js'), 'utf8');
+  assert.match(source, /req\.body && req\.body\.mode === 'generated'/);
+  assert.match(source, /error\.code !== 'UNSUPPORTED_SOURCE_HOST'/);
+  assert.match(source, /verifyGeneratedDownloadUrl\(rawUrl/);
+});
