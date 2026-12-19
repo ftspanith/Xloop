@@ -366,7 +366,7 @@ function isGdflixResolverUrl(value) {
       'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
       'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
       'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
-      'hubcloud.me', 'hubcloud.best', 'hubcloud.ist',
+      'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov',
       'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
       'drivenext.cfd', 'drivenext.store',
     ];

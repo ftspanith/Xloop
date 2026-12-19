@@ -232,7 +232,7 @@ const KNOWN_PROVIDER_DOMAINS = new Set([
   'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
   'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
   'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
-  'hubcloud.me', 'hubcloud.best', 'hubcloud.ist',
+  'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov',
   'itsfriday.apexes.workers.dev',
   'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
   'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.lol',
@@ -253,6 +253,9 @@ function normalizeGdflixUrl(value) {
     } else if (provider.brand === 'filepress' || provider.brand === 'fpgo' || provider.brand === 'filebee') {
       // Canonical live base domain for all FilePress / FPGo / FileBee links
       parsed.hostname = 'rt.filepress.baby';
+    } else if (provider.brand === 'hubcloud' && provider.domain === 'hubcloud.mov') {
+      // New .mov source alias maps to the established canonical HubCloud host.
+      parsed.hostname = 'hubcloud.one';
     } else if (KNOWN_PROVIDER_DOMAINS.has(provider.domain)) {
       parsed.hostname = provider.domain;
     } else if (provider.brand === 'gdflix' || provider.brand === 'gdlink') {
@@ -272,7 +275,7 @@ function normalizeGdflixUrl(value) {
 // ─── URL CLASSIFIER ──────────────────────────────────────────────────────────
 const DIRECT_RE = [
   /gdflix\.(dev|to|one|link|net|dad|cfd|io)/i, /gdlink\.dev/i,
-  /hubcloud\.(foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best|ist)/i,
+  /hubcloud\.(foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best|ist|mov)/i,
   /itsfriday\.apexes\.workers\.dev/i,
   /drivehub\.(dev|to|in|online)/i,
   /filepress\./i, /fpgo\./i,

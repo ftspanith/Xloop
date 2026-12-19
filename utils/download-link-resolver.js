@@ -16,7 +16,7 @@ const DEFAULT_INTERMEDIATE_DOMAINS = [
   'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
   'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
   'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
-  'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'drivehub.dev', 'drivehub.to',
+  'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov', 'drivehub.dev', 'drivehub.to',
   'drivehub.in', 'drivehub.online', 'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.cloud',
   'tmbcloud.lol',
 ];
@@ -321,7 +321,7 @@ function getHubCloudServerPriority(label, href = '') {
   if (/\b(?:fast[\s_-]*(?:dl|cloud)|fastdl)\b/.test(value)) return 4;
   if (/\bfsl\b/.test(value)) return 5;
   if (/\bhubcdn\b/.test(value)) return 6;
-  if (/\bbuzzserver\b/.test(value)) return 7;
+  if (/\bbuzz[\s_-]*server\b|fuckingfast\.net/.test(value)) return 7;
   if (/\bmega\b/.test(value)) return 8;
   if (/\bdownload\s+file\b/.test(value)) return 9;
   if (/\bindex\b|\bfile\s+list\b/.test(value)) return 10;
@@ -335,6 +335,14 @@ function decodeHubCloudBase64(value) {
   } catch (_) {
     return '';
   }
+}
+
+function isHubCloudGeneratorUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === 'https:' && url.hostname.toLowerCase() === 'gamerxyt.com'
+      && url.pathname === '/hubcloud.php';
+  } catch (_) { return false; }
 }
 
 function extractHubCloudDownloadPageLink(html, currentUrl) {
@@ -383,19 +391,27 @@ function extractHubCloudServerLinks(html, currentUrl) {
     try { target = normalizeHttpsUrl(rawHref, currentUrl); } catch (_) { return; }
     if (target.href === currentUrl || seen.has(target.href)) return;
     const card = node.closest('.card, .card-body, .list-group-item, li, tr').first();
-    const cardHeading = card.find('h1, h2, h3, .card-title, .server-title').first().text();
-    const cardText = card.text();
-    const label = [
-      cardHeading, cardText, node.text(), node.attr('aria-label'), node.attr('title'),
-      node.attr('class'), node.attr('id'), node.attr('data-server'), node.attr('data-name'),
-      node.attr('download'), target.pathname,
+    const rawCardHeading = card.find('h1, h2, h3, .card-title, .server-title').first().text()
+      .replace(/\s+/g, ' ').trim();
+    // Ignore oversized/malformed heading containers (some templates put
+    // scripts and the entire page body inside a heading node).
+    const cardHeading = rawCardHeading.length <= 160 ? rawCardHeading : '';
+    // A provider page may place every mirror in one shared card. The full
+    // card text is useful context for display, but must never classify each
+    // sibling anchor (otherwise one "Buzz Server" label contaminates all links).
+    const linkLabel = [
+      node.text(), node.attr('aria-label'), node.attr('title'), node.attr('id'),
+      node.attr('data-server'), node.attr('data-name'), node.attr('download'),
+      node.attr('class'), target.pathname,
     ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-    const text = label.toLowerCase();
+    const label = [cardHeading, card.text(), linkLabel].filter(Boolean)
+      .join(' ').replace(/\s+/g, ' ').trim();
+    const text = [cardHeading, linkLabel].filter(Boolean).join(' ').toLowerCase();
     const host = target.hostname.toLowerCase();
     let optionType = 'other';
     let serverType = 'direct';
     if (/\b(?:insta(?:nt)?\s*(?:dl\s*)?10\s*gbps|10\s*gbps\s*insta(?:nt)?)\b/.test(text)) optionType = 'instant-10gbps';
-    else if (/\bbuzzserver\b/.test(text)) { optionType = 'buzz'; serverType = 'buzz'; }
+    else if (/\bbuzz[\s_-]*server\b/.test(text) || /(?:^|\.)fuckingfast\.net$/i.test(host)) { optionType = 'buzz'; serverType = 'buzz'; }
     else if (/\bfsl[\s_-]*v?2\b/.test(text)) optionType = 'fsl-v2';
     else if (/\bfsl\s+server\b/.test(text)) optionType = 'fsl';
     else if (/\bs3\s+server\b|\baws\s+s3\b/.test(text)) optionType = 's3';
@@ -404,7 +420,8 @@ function extractHubCloudServerLinks(html, currentUrl) {
     else if (/\b(?:cloudflare\s+storage|cf\s+storage|r2)\b/.test(text) || /cloudflarestorage|r2\.dev$/i.test(host)) optionType = 'cf-storage';
     else if (/\b(?:fastdl|fast\s*dl)\b/.test(text) || /fastdl/i.test(host)) optionType = 'fastdl';
     else if (/\b(?:hubcdn|pixel\.hubcdn)\b/.test(text) || /hubcdn/i.test(host)) optionType = 'hubcdn';
-    else if (/\.dev$/i.test(host) && !target.searchParams.has('id')) optionType = 'cf-worker';
+    else if (/\.dev$/i.test(host) && !target.searchParams.has('id')
+      && (/\b(?:download|direct|worker|cloud|fastdl|instant)\b/i.test(text) || /\/(?:dl|download|file)\//i.test(target.pathname))) optionType = 'cf-worker';
     else if (/\bdownload\s+file\b/.test(text)) optionType = 'download-file';
     else if (isHubCloudHost(host) && target.searchParams.has('id')) optionType = 'hubcloud-redirect';
     else if (/\bindex\b|\bfile\s+list\b|\blisting\b/.test(text) || /\/(?:index|wfile|list)\//i.test(target.pathname)) optionType = 'index';
@@ -412,11 +429,28 @@ function extractHubCloudServerLinks(html, currentUrl) {
       node.attr('id') === 'download' || /\/(?:drive|links?|download|hubcloud\.php)\//i.test(target.pathname)
     );
     const looksFileLike = fileExt.test(target.href)
-      || /\b(?:download|direct|mirror|server|file|fsl|s3|buzzserver|mega|fastdl|hubcdn|worker|storage|cf\s*worker)\b/i.test(label)
+      || /\b(?:download|direct|mirror|server|file|fsl|s3|buzz[\s_-]*server|mega|fastdl|hubcdn|worker|storage|cf\s*worker|pixel\s*server|pixeldrain)\b/i.test(linkLabel)
       || /\/(?:download|dl|file|f|d)\/[a-z0-9_-]{4,}/i.test(target.pathname);
     if (optionType === 'other' && !looksFileLike && !isProviderPage) return;
     if (isProviderPage && optionType === 'other') optionType = 'hubcloud-page';
-    const server = String(label || 'Download mirror').replace(/\s+/g, ' ').trim().slice(0, 110);
+    const optionNames = {
+      'instant-10gbps': 'Instant 10Gbps',
+      buzz: 'Buzz Server',
+      'fsl-v2': 'FSL V2',
+      fsl: 'FSL Server',
+      s3: 'S3 Server',
+      mega: 'Mega Server',
+      pixeldrain: 'PixelServer',
+      'cf-storage': 'Cloudflare R2',
+      fastdl: 'FastDL',
+      hubcdn: 'HubCDN',
+      'cf-worker': 'CF Worker',
+      'download-file': 'Download File',
+      'hubcloud-redirect': 'HubCloud Redirect',
+      index: 'Index',
+    };
+    const server = optionNames[optionType]
+      || String(linkLabel || cardHeading || 'Download mirror').replace(/\s+/g, ' ').trim().slice(0, 110);
     seen.add(target.href);
     candidates.push({
       href: target.href, optionType, label: server, server, serverType,
@@ -426,7 +460,6 @@ function extractHubCloudServerLinks(html, currentUrl) {
   });
   return candidates;
 }
-
 function extractTaskAction(html, currentUrl, optionType) {
   if (!['cloud', 'instant'].includes(optionType)) return null;
   const $ = cheerio.load(String(html || ''));
@@ -985,7 +1018,26 @@ function createDownloadLinkResolver(options = {}) {
   const resolveDriveNext = createDriveNextAdapter({ requestPage, probeDownload: probeDriveNextDownload });
 
 
-  async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', initialCookies = '') {
+  async function fetchHubCloudGeneratorPage(rawPageUrl, deadline, signal, referer = '') {
+    const target = normalizeHttpsUrl(rawPageUrl);
+    if (!isHubCloudGeneratorUrl(target.href)) {
+      const error = new Error('Unsupported HubCloud generator URL'); error.code = 'UNSUPPORTED_GENERATOR_HOST'; throw error;
+    }
+    if (signal && signal.aborted) {
+      const error = new Error('Resolution was cancelled'); error.code = 'REQUEST_ABORTED'; throw error;
+    }
+    const page = await requestPage(target.href, {
+      timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+      deadline, maxBytes: MAX_HTML_BYTES, headers: referer ? { referer } : {}, signal,
+    });
+    const status = Number(page.statusCode) || 0;
+    if (status < 200 || status >= 300) {
+      const error = new Error('HubCloud generator returned HTTP ' + status); error.code = 'UPSTREAM_STATUS'; error.statusCode = status; throw error;
+    }
+    return { url: target.href, response: page, cookieHeader: '' };
+  }
+
+async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', initialCookies = '') {
     let target = normalizeHttpsUrl(rawPageUrl);
     let cookieHeader = String(initialCookies || '');
     if (referer) {
@@ -1042,6 +1094,8 @@ function createDownloadLinkResolver(options = {}) {
       const next = normalizeHttpsUrl(downloadPageUrl, initialPage.url);
       if (isHubCloudHost(next.hostname, intermediateDomains)) {
         linksPage = await fetchHubCloudPage(next.href, deadline, signal, initialPage.url, initialPage.cookieHeader);
+      } else if (isHubCloudGeneratorUrl(next.href)) {
+        linksPage = await fetchHubCloudGeneratorPage(next.href, deadline, signal, initialPage.url);
       } else {
         externalPublishedLinks.push({
           href: next.href,
@@ -1091,7 +1145,6 @@ function createDownloadLinkResolver(options = {}) {
 
     const unique = [...new Map(expanded.map(item => [item.href, item])).values()]
       .filter(item => item.optionType !== 'index' && item.optionType !== 'hubcloud-page')
-      .filter(item => item.optionType !== 'pixeldrain')
       .slice(0, 14);
     const attempts = await Promise.allSettled(unique.map(async candidate => {
       ensureActive();

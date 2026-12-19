@@ -15,6 +15,7 @@ test('GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their original UR
   assert.match(watchJs, /data-resolve-download="true"/);
   assert.ok(watchJs.includes('function isGdflixResolverUrl(value)'));
   assert.ok(watchJs.includes("'hubcloud.ist'"));
+  assert.ok(watchJs.includes("'hubcloud.mov'"));
   assert.ok(watchJs.includes("'itsfriday.apexes.workers.dev'"));
   assert.ok(watchJs.includes("'drivenext.cfd'"));
   assert.ok(watchJs.includes("'drivenext.store'"));

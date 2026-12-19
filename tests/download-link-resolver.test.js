@@ -792,11 +792,13 @@ test('HubCloud resolves the real /drive page script link and extracts the publis
     secondStage
   );
   assert.equal(isHubCloudHost('hubcloud.ist'), true);
+  assert.equal(isHubCloudHost('hubcloud.mov'), true);
   assert.equal(isHubCloudHost('cdn.hubcloud.ist'), true);
   assert.equal(isHubCloudHost('hubcloud.ist.evil.example'), false);
   assert.equal(isItsFridayHost('itsfriday.apexes.workers.dev'), true);
   assert.equal(isItsFridayHost('notitsfriday.apexes.workers.dev'), false);
   assert.equal(classifyResolverSource('hubcloud.ist', ['gdflix.vip'], ['hubcloud.ist']), 'hubcloud');
+  assert.equal(classifyResolverSource('hubcloud.mov', ['gdflix.vip'], ['hubcloud.mov']), 'hubcloud');
   assert.equal(classifyResolverSource('itsfriday.apexes.workers.dev', ['gdflix.vip'], ['hubcloud.ist']), 'itsfriday');
 });
 
@@ -933,4 +935,56 @@ test('ItsFriday worker /dl URL is verified as a direct redirecting download and 
   assert.equal(result.speedMbps, 72);
   await resolver.resolve(source);
   assert.equal(probes, 2);
+});
+
+
+test('HubCloud follows its exact gamerxyt generator page and verifies PixelServer, FSL R2 and Buzz Server options', async () => {
+  const source = 'https://hubcloud.mov/drive/iwakigzxbftx2it';
+  const generator = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=sample&token=fixture';
+  const pixel = 'https://pixeldrain.dev/u/negn6f';
+  const fsl = 'https://89849b04be0098bb9cdf4caa3b1d92ee.r2.cloudflarestorage.com/hub/sample-fsl?X-Amz-Algorithm=fixture';
+  const buzz = 'https://fuckingfast.net/qls7pjmpu0ej';
+  const requests = [];
+  const probes = [];
+  const generatorHtml = '<div class="card"><div class="card-body"><h2>'
+    + ('Kabali 2016 long release title '.repeat(12) + 'Buzz Server') + '</h2>' + [
+      '<a id="pxl-1" class="btn btn-success btn-lg h6" href="' + pixel + '">Download [PixelServer : 2]</a>',
+      '<a id="fsl" class="btn btn-success btn-lg h6" href="' + fsl + '">Download [FSL Server]</a>',
+      '<a class="btn btn-success btn-lg h6" href="' + buzz + '">Download [Buzz Server]</a>',
+      '<a href="https://one.one.one.one/">VPN</a>',
+      '<a href="https://play4u.pages.dev/?u=x">Watch Online</a>',
+    ].join('') + '</div></div>';
+  const extractedMirrors = extractHubCloudServerLinks(generatorHtml, generator)
+    .filter(item => !item.pageCandidate)
+    .map(item => item.server)
+    .sort();
+  assert.deepEqual(extractedMirrors, ['Buzz Server', 'FSL Server', 'PixelServer']);
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.mov'],
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      requests.push({ url, options });
+      if (url === source) return htmlPage('<a id="download" href="' + generator + '">Download</a>');
+      if (url === generator) return htmlPage(generatorHtml);
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => {
+      probes.push(url);
+      const speedMbps = url === pixel ? 18 : (url === fsl ? 26 : (url === buzz ? 42 : 0));
+      return speedMbps ? {
+        ok: true, resolvedUrl: url, host: new URL(url).hostname, redirects: 0, speedMbps,
+      } : { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(source);
+  const generatorRequest = requests.find(item => item.url === generator);
+  assert.ok(generatorRequest, 'the published gamerxyt generator page is fetched');
+  assert.equal(generatorRequest.options.headers.referer, source);
+  assert.deepEqual(new Set(probes), new Set([pixel, fsl, buzz]));
+  assert.equal(probes.length, 3, 'VPN and watch/ad links are not treated as download mirrors');
+  assert.equal(result.resolvedUrl, buzz);
+  assert.equal(result.via, 'hubcloud-buzz');
+  assert.equal(result.server, 'Buzz Server', 'option labels stay link-specific instead of inheriting the shared card filename');
 });
