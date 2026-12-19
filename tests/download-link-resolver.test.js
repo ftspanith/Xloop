@@ -885,12 +885,15 @@ test('ItsFriday submits the normal Generate Link form and follows its JSON downl
     lookupAddresses: publicLookup,
     requestPage: async (url, options = {}) => {
       if (url === source) {
-        return htmlPage(
-          '<form action="/generate/form-id" method="POST">' +
-          '<input type="hidden" name="token" value="fresh-token">' +
-          '<button type="submit" name="action" value="generate">Generate Link</button>' +
-          '</form>'
-        );
+        return {
+          ...htmlPage(
+            '<form action="/generate/form-id" method="POST">' +
+            '<input type="hidden" name="token" value="fresh-token">' +
+            '<button type="submit" name="action" value="generate">Generate Link</button>' +
+            '</form>'
+          ),
+          headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': ['session=fresh; Path=/; Secure'] },
+        };
       }
       if (url === generateUrl && options.method === 'POST') {
         submitted = { body: options.body, headers: options.headers };
@@ -915,6 +918,7 @@ test('ItsFriday submits the normal Generate Link form and follows its JSON downl
   assert.match(submitted.body, /action=generate/);
   assert.equal(submitted.headers['content-type'], 'application/x-www-form-urlencoded');
   assert.equal(submitted.headers.referer, source);
+  assert.match(submitted.headers.cookie, /session=fresh/);
 });
 
 test('ItsFriday response parser recognizes JSON and refresh targets but never submits an external form', () => {
@@ -932,6 +936,13 @@ test('ItsFriday response parser recognizes JSON and refresh targets but never su
     body: '<meta http-equiv="refresh" content="0; url=/download/next">',
   }, source);
   assert.equal(refreshTarget.href, 'https://itsfriday.apexes.workers.dev/download/next');
+
+  const scriptTarget = extractItsFridayResponseTarget({
+    statusCode: 200,
+    headers: { 'content-type': 'text/html' },
+    body: '<script>const nextUrl = "/dl/generated"; window.location.href = nextUrl;</script>',
+  }, source);
+  assert.equal(scriptTarget.href, 'https://itsfriday.apexes.workers.dev/dl/generated');
 
   const externalForm = extractItsFridayGenerateAction(
     '<form action="https://external.example/submit" method="POST">' +
