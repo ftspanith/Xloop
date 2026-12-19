@@ -66,8 +66,13 @@ async function openBrowser(puppeteer, env) {
     opts.executablePath = explicit;
   } else {
     let binary = '';
-    try { binary = puppeteer.executablePath(); } catch (_) {}
-    if (!binary || !fs.existsSync(binary)) throw new Error('No browser binary. Set PUPPETEER_EXECUTABLE_PATH or loopback PUPPETEER_BROWSER_URL.');
+    try { binary = await puppeteer.executablePath(); } catch (_) {
+      // Puppeteer's bundled Chrome-for-Testing download is not available on
+      // Android/Termux. An installed Termux Chromium can be supplied explicitly.
+    }
+    if (!binary || !fs.existsSync(binary)) {
+      throw new Error('No compatible browser binary. On Termux, install Chromium from the X11 repo and set PUPPETEER_EXECUTABLE_PATH to its executable, or use a loopback PUPPETEER_BROWSER_URL.');
+    }
     opts.executablePath = binary;
   }
   if (env.PUPPETEER_NO_SANDBOX === '1') opts.args = ['--no-sandbox'];
