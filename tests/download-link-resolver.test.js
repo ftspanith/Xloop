@@ -683,6 +683,30 @@ test('GDFlix selects the fastest measured direct response even when Instant DL h
   assert.equal(result.speedMbps, 240);
 });
 
+test('GDFlix Instant DL is the preferred tie-breaker when live speeds match', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/instant-tie-choice';
+  const instant = 'https://instant.example/movie.mkv';
+  const cloud = 'https://cloud.example/movie.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(
+      '<a href="' + instant + '">Instant DL</a>' +
+      '<a href="' + cloud + '">Cloud Download</a>'
+    ),
+    probeDownload: async url => ({
+      ok: true,
+      resolvedUrl: url,
+      host: new URL(url).hostname,
+      redirects: 0,
+      speedMbps: 72,
+    }),
+  });
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, instant);
+  assert.equal(result.option, 'instant');
+});
+
 test('fastest option ranking includes the time spent opening provider intermediate pages', async () => {
   const pageUrl = 'https://new11.gdflix.io/file/sample-end-to-end';
   const cloudPageUrl = 'https://new11.gdflix.io/cloud/123/sample-end-to-end';
