@@ -368,6 +368,7 @@ function isGdflixResolverUrl(value) {
       'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
       'hubcloud.me', 'hubcloud.best', 'hubcloud.ist',
       'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
+      'drivenext.cfd',
     ];
     return hostname === 'itsfriday.apexes.workers.dev'
       || resolverDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain));
@@ -1114,7 +1115,7 @@ document.addEventListener('click', async event => {
 
   const originalUrl = normalizeDownloadHttpUrl(link.href);
   if (!originalUrl) {
-    updateDownloadResolveOverlay('This GDFlix link is not a valid HTTP(S) URL.', true);
+    updateDownloadResolveOverlay('This download provider link is not a valid HTTP(S) URL.', true);
     return;
   }
 
