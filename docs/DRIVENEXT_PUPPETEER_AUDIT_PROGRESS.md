@@ -72,6 +72,14 @@ After identifying a compatible installed browser, set PUPPETEER_EXECUTABLE_PATH 
 
 The report is written under the Termux home directory as drivenext-browser-audit-*.json. Sample requests run sequentially with a delay between samples.
 
+## Termux browser availability update
+
+- The user's Termux environment is Android arm64. Puppeteer's bundled Chrome-for-Testing executable is unavailable for this platform; `puppeteer.executablePath()` rejects with an unsupported-platform error.
+- Fixed the observer to await `puppeteer.executablePath()` and catch that unsupported-platform rejection cleanly.
+- A compatible Chromium package is available in the Termux X11 repository on current Termux package builds. Check free space and package availability before installing; the Chromium package is large.
+- Suggested local setup: `pkg install x11-repo`, then `pkg search chromium`; inspect available storage before `pkg install chromium`. Once installed, locate `chromium-browser` and set `PUPPETEER_EXECUTABLE_PATH` to that binary.
+- The previous test output from the user's device confirms the new observer safety tests pass 5/5. The live browser run remains pending until a compatible local browser is present.
+
 ## Integration decision gate
 
 Do not integrate Puppeteer into the production DriveNext resolver until the browser is available and the nine sample reports are reviewed. Establish whether normal page-load JavaScript and ZipDisk preparation are consistently observable, whether Cloudflare challenge responses occur, and whether any independently published destination is available without replaying the protected Generate Link action.
