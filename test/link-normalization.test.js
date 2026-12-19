@@ -63,3 +63,24 @@ test('GDFlix .io subdomains canonicalize and bare Telegram links are parsed', ()
   assert.equal(parsed.downloads[0].links[0].url, 'https://new11.gdflix.io/file/x7kboyeIj1uR3WE');
   assert.equal(parsed.downloads[0].links[0].isFast, true);
 });
+
+
+test('HubCloud .ist and ItsFriday worker URLs are recognized as importable download providers', () => {
+  const { classifyUrl, detectHost, normalizeGdflixUrl, parseMessageBlock } = require('../utils/parser');
+  const hub = 'https://hubcloud.ist/drive/Qulfiz41zzz0gq1';
+  const friday = 'https://itsfriday.apexes.workers.dev/dl/161j0ia';
+  assert.equal(classifyUrl(hub), 'HubCloud');
+  assert.equal(detectHost(hub), 'HubCloud');
+  assert.equal(classifyUrl(friday), 'ItsFriday');
+  assert.equal(detectHost(friday), 'ItsFriday');
+  assert.equal(normalizeGdflixUrl(friday), friday);
+  const parsed = parseMessageBlock([
+    'Example Film (2026)',
+    'Example.Film.2026.1080p.WEB-DL.TELUGU.mkv [2.40 GB]',
+    'ItsFriday: ' + friday,
+  ].join('\n'), 1);
+  assert.ok(parsed, 'ItsFriday worker links should be parsed from Telegram messages');
+  assert.equal(parsed.downloads[0].links[0].host, 'ItsFriday');
+  assert.equal(parsed.downloads[0].links[0].url, friday);
+  assert.equal(parsed.downloads[0].links[0].isFast, true);
+});

@@ -95,11 +95,11 @@ router.post('/resolve', async (req, res) => {
     if (code === 'QUEUE_FULL') res.setHeader('Retry-After', '3');
     const messages = {
       INVALID_URL: 'The supplied link is invalid.',
-      UNSUPPORTED_SOURCE_HOST: 'This provider domain is not configured for resolution.',
+      UNSUPPORTED_SOURCE_HOST: 'This download provider is not configured for resolution.',
       BLOCKED_HOST: 'The provider destination could not be safely verified.',
       UNSUPPORTED_REDIRECT_HOST: 'The provider redirected to an unsupported destination.',
       NO_DOWNLOAD_LINK: 'No supported download destination was found. The original link can still be opened.',
-      NO_WORKING_DOWNLOAD_LINK: 'The GDFlix Cloud, Fast DL, Instant DL and Index options were checked, but none passed download verification. Opening the original GDFlix page is still available.',
+      NO_WORKING_DOWNLOAD_LINK: 'The provider download mirrors were checked, but none passed direct-file verification. The original provider page is still available.',
       QUEUE_FULL: 'All download resolver slots and waiting positions are occupied. Please retry shortly.',
       REDIRECT_LOOP: 'The provider returned a redirect loop.',
       TOO_MANY_REDIRECTS: 'The provider redirect chain exceeded the safety limit.',

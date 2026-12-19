@@ -12,6 +12,12 @@ const {
   classifyDownloadOption,
   responseLooksLikeDownload,
   probeFinalDownloadUrl,
+  extractHubCloudDownloadPageLink,
+  extractHubCloudServerLinks,
+  getHubCloudServerPriority,
+  isHubCloudHost,
+  isItsFridayHost,
+  classifyResolverSource,
 } = require('../utils/download-link-resolver');
 
 const publicLookup = async () => [{ address: '8.8.8.8', family: 4 }];
@@ -713,4 +719,137 @@ test('verified Cloud response carries Content-Disposition filename and content l
   assert.equal(result.filename, filename);
   assert.equal(result.contentLength, 5 * 1024 * 1024);
   assert.equal(result.contentType, 'video/x-matroska');
+});
+
+
+
+
+test('HubCloud resolves the real /drive page script link and extracts the published download mirrors', () => {
+  const source = 'https://hubcloud.ist/drive/Qulfiz41zzz0gq1';
+  const secondStage = 'https://hubcloud.ist/vcloud/Qulfiz41zzz0gq1';
+  const doubleEncoded = Buffer.from(Buffer.from(secondStage, 'utf8').toString('base64'), 'utf8').toString('base64');
+  const scriptPage = '<script>var vcloudLink = atob(atob("' + doubleEncoded + '"));</script>';
+  assert.equal(extractHubCloudDownloadPageLink(scriptPage, source), secondStage);
+
+  const plainEncoded = Buffer.from(secondStage, 'utf8').toString('base64');
+  assert.equal(
+    extractHubCloudDownloadPageLink('<script>var url = "https://hubcloud.ist/?r=' + plainEncoded + '";</script>', source),
+    secondStage
+  );
+  assert.equal(
+    extractHubCloudDownloadPageLink('<a href="/vcloud/Qulfiz41zzz0gq1"><i class="fa fa-file-download fa-lg"></i></a>', source),
+    secondStage
+  );
+  assert.equal(isHubCloudHost('hubcloud.ist'), true);
+  assert.equal(isHubCloudHost('cdn.hubcloud.ist'), true);
+  assert.equal(isHubCloudHost('hubcloud.ist.evil.example'), false);
+  assert.equal(isItsFridayHost('itsfriday.apexes.workers.dev'), true);
+  assert.equal(isItsFridayHost('notitsfriday.apexes.workers.dev'), false);
+  assert.equal(classifyResolverSource('hubcloud.ist', ['gdflix.vip'], ['hubcloud.ist']), 'hubcloud');
+  assert.equal(classifyResolverSource('itsfriday.apexes.workers.dev', ['gdflix.vip'], ['hubcloud.ist']), 'itsfriday');
+});
+
+test('HubCloud download page exposes S3, Cloudflare Storage, CF Worker, FSLv2, FastDL and HubCDN mirrors', () => {
+  const html = [
+    '<div class="card"><div class="card-body"><h2>S3 Server</h2><a class="btn btn-success btn-lg h6" href="https://s3.example/file/movie">Download File</a></div></div>',
+    '<div class="card"><div class="card-body"><h2>Cloudflare Storage</h2><a class="btn btn-success btn-lg h6" href="https://cloudflarestorage.example/movie">Download File</a></div></div>',
+    '<div class="card"><div class="card-body"><h2>CF Worker</h2><a class="btn btn-success btn-lg h6" href="https://worker.example.dev/dl/movie">Download File</a></div></div>',
+    '<div class="card"><div class="card-body"><h2>FSL V2</h2><a class="btn btn-success btn-lg h6" href="https://fslv2.example/file/movie">Download File</a></div></div>',
+    '<div class="card"><div class="card-body"><h2>FastDL</h2><a class="btn btn-success btn-lg h6" href="https://fastdl.example/file/movie">Download File</a></div></div>',
+    '<div class="card"><div class="card-body"><h2>HubCDN</h2><a class="btn btn-success btn-lg h6" href="https://hubcdn.example/file/movie">Download File</a></div></div>',
+  ].join('');
+  const links = extractHubCloudServerLinks(html, 'https://hubcloud.ist/vcloud/123');
+  assert.deepEqual(links.map(item => item.optionType), ['s3', 'cf-storage', 'cf-worker', 'fsl-v2', 'fastdl', 'hubcdn']);
+  assert.equal(links[0].server.includes('S3 Server'), true, 'server name is read from the surrounding card heading');
+  assert.equal(getHubCloudServerPriority('Cloudflare Storage'), 0);
+  assert.equal(getHubCloudServerPriority('CF Worker'), 1);
+  assert.equal(getHubCloudServerPriority('FSL V2'), 2);
+});
+
+test('HubCloud follows its script-generated second-stage page, expands Index links, and prefers the high-bandwidth server tier', async () => {
+  const source = 'https://hubcloud.ist/drive/sample123';
+  const linksPage = 'https://hubcloud.ist/vcloud/sample123';
+  const s3 = 'https://s3.example/movie.mkv';
+  const fsl = 'https://fsl.example/movie.mkv';
+  const cfWorker = 'https://worker.example.dev/dl/movie';
+  const indexPage = 'https://hubcloud.ist/index/sample123';
+  const indexFile = 'https://indexcdn.example/movie.mkv';
+  const secondStage = Buffer.from(Buffer.from(linksPage, 'utf8').toString('base64'), 'utf8').toString('base64');
+  const requests = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.ist'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return htmlPage('<script>var url = atob(atob("' + secondStage + '"));</script>');
+      if (url === linksPage) return htmlPage([
+        '<div class="card"><div class="card-body"><h2>S3 Server</h2><a href="' + s3 + '">Download File</a></div></div>',
+        '<div class="card"><div class="card-body"><h2>FSL V2</h2><a href="' + fsl + '">Download File</a></div></div>',
+        '<a href="' + indexPage + '">Index Link</a>',
+      ].join(''));
+      if (url === indexPage) return htmlPage('<a href="' + indexFile + '">movie.mkv</a>');
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => {
+      const speed = url === s3 ? 30 : (url === fsl ? 45 : (url === indexFile ? 90 : 0));
+      return speed
+        ? { ok: true, resolvedUrl: url, host: new URL(url).hostname, redirects: 0, speedMbps: speed }
+        : { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(result.option, 'hubcloud');
+  assert.equal(result.resolvedUrl, s3, 'S3/Cloudflare-style delivery tier is preferred before lower tiers');
+  assert.equal(result.speedMbps, 30);
+  assert.ok(requests.includes(source));
+  assert.ok(requests.includes(linksPage));
+  assert.ok(requests.includes(indexPage));
+});
+
+test('HubCloud prefers the high-bandwidth server tier before comparing measured throughput', async () => {
+  const source = 'https://hubcloud.ist/drive/sample456';
+  const linksPage = 'https://hubcloud.ist/vcloud/sample456';
+  const r2 = 'https://r2.example/movie.mkv';
+  const fsl = 'https://fsl.example/movie.mkv';
+  const secondStage = Buffer.from(Buffer.from(linksPage, 'utf8').toString('base64'), 'utf8').toString('base64');
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.ist'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => url === source
+      ? htmlPage('<script>var url = atob(atob("' + secondStage + '"));</script>')
+      : htmlPage([
+          '<div class="card"><div class="card-body"><h2>Cloudflare Storage</h2><a href="' + r2 + '">Download File</a></div></div>',
+          '<div class="card"><div class="card-body"><h2>FSL V2</h2><a href="' + fsl + '">Download File</a></div></div>',
+        ].join('')),
+    probeDownload: async url => ({
+      ok: true, resolvedUrl: url, host: new URL(url).hostname, redirects: 0,
+      speedMbps: url === r2 ? 12 : 80,
+    }),
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(result.resolvedUrl, r2, 'the preferred Cloudflare/R2 tier wins; measured speed ranks within a tier');
+});
+
+test('ItsFriday worker /dl URL is verified as a direct redirecting download and never cached', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/161j0ia';
+  const finalUrl = 'https://cdn.example/movie.mkv';
+  let probes = 0;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    probeDownload: async url => {
+      probes += 1;
+      assert.equal(url, source);
+      return { ok: true, resolvedUrl: finalUrl, host: 'cdn.example', redirects: 1, speedMbps: 72 };
+    },
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(result.option, 'itsfriday');
+  assert.equal(result.via, 'itsfriday-worker');
+  assert.equal(result.resolvedUrl, finalUrl);
+  assert.equal(result.speedMbps, 72);
+  await resolver.resolve(source);
+  assert.equal(probes, 2);
 });

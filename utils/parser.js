@@ -189,6 +189,9 @@ function getProviderDomain(value) {
     const hostname = (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)
       ? new URL(raw).hostname
       : raw.split(/[\/:?#]/, 1)[0]).toLowerCase().replace(/^www\./, '');
+    if (hostname === 'itsfriday.apexes.workers.dev') {
+      return { brand: 'itsfriday', category: 'ItsFriday', domain: hostname };
+    }
     const labels = hostname.split('.').filter(Boolean);
     if (labels.length < 2) return null;
     // Explicit regional suffixes only; don't trust lookalike domains.
@@ -223,7 +226,8 @@ const KNOWN_PROVIDER_DOMAINS = new Set([
   'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
   'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
   'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
-  'hubcloud.me', 'hubcloud.best',
+  'hubcloud.me', 'hubcloud.best', 'hubcloud.ist',
+  'itsfriday.apexes.workers.dev',
   'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
   'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.lol',
   'filepress.baby',
@@ -258,7 +262,8 @@ function normalizeGdflixUrl(value) {
 // ─── URL CLASSIFIER ──────────────────────────────────────────────────────────
 const DIRECT_RE = [
   /gdflix\.(dev|to|one|link|net|dad|cfd|io)/i, /gdlink\.dev/i,
-  /hubcloud\.(foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best)/i,
+  /hubcloud\.(foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best|ist)/i,
+  /itsfriday\.apexes\.workers\.dev/i,
   /drivehub\.(dev|to|in|online)/i,
   /filepress\./i, /fpgo\./i,
   /dtflix\.ink/i, /dotflix\.wtf/i,
@@ -1653,9 +1658,9 @@ function extractYearCandidates(sources) {
 // ─── MASTER PARSER ───────────────────────────────────────────────────────────
 // Normalize bare URLs, fix typos/glued prefixes ("ZIP'https://", "[5GB]https://"),
 // expand inline [Label](URL) markdown links, and merge broken filename lines.
-const BARE_PROVIDER_URL_RE = /(?<![A-Z0-9/:@.-])((?:[A-Z0-9-]+\.)*(?:gdflix|gdlink|gdtot|extralink|neolinks|gtlinks|hubcloud|drivehub|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive)\.[A-Z]{2,}(?:\.[A-Z]{2,})?)(?::\d+)?(\/[^\s<>"']*)?/gi;
-const HOST_LABEL_INLINE_RE = /^(GDFlix|HubCloud|GDLink|TeraBox|GoFile|PixelDrain|Google\s*Drive|1Fichier|FilePress|FileBee|DriveNext|AppDrive|TMBCloud|StreamTape|GF|FP|FB|HC|DL|GD|DN|AD|TMB|TG|Download|Link\s*\d*|Mirror\s*\d*|Server\s*\d*|Click\s*Here|Direct\s*Link|Backup\s*Link|CDN\s*\d*|ZIP|PACK|RAR)$/i;
-const KNOWN_PROVIDER_LINE_URL_RE = /(?:https?:\/\/|(?:[a-z0-9-]+\.)*(?:gdflix|gdlink|hubcloud|drivehub|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive|gdtot|extralink|neolinks|gtlinks)\.[a-z]{2,}(?::\d+)?\/)\S+/i;
+const BARE_PROVIDER_URL_RE = /(?<![A-Z0-9/:@.-])((?:itsfriday\.apexes\.workers\.dev)|(?:(?:[A-Z0-9-]+\.)*(?:gdflix|gdlink|gdtot|extralink|neolinks|gtlinks|hubcloud|drivehub|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive)\.[A-Z]{2,}(?:\.[A-Z]{2,})?))(?::\d+)?(\/[^\s<>"']*)?/gi;
+const HOST_LABEL_INLINE_RE = /^(GDFlix|HubCloud|ItsFriday|GDLink|TeraBox|GoFile|PixelDrain|Google\s*Drive|1Fichier|FilePress|FileBee|DriveNext|AppDrive|TMBCloud|StreamTape|GF|FP|FB|HC|DL|GD|DN|AD|TMB|TG|Download|Link\s*\d*|Mirror\s*\d*|Server\s*\d*|Click\s*Here|Direct\s*Link|Backup\s*Link|CDN\s*\d*|ZIP|PACK|RAR)$/i;
+const KNOWN_PROVIDER_LINE_URL_RE = /(?:https?:\/\/|itsfriday\.apexes\.workers\.dev\/|(?:[a-z0-9-]+\.)*(?:gdflix|gdlink|hubcloud|drivehub|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive|gdtot|extralink|neolinks|gtlinks)\.[a-z]{2,}(?::\d+)?\/)\S+/i;
 
 function normalizeMessageTextLines(rawText, { keepEmojis = false } = {}) {
   const baseText = keepEmojis
@@ -2425,7 +2430,7 @@ function parseMessageBlock(rawText, messageId, msgDate) {
       // Only generated download destinations are resolved per click; never rewrite
       // the stored source to a rotating/canonical GDFlix domain here.
       const storedUrl = sourceHost === 'GDFlix' ? pair.url : normalizeGdflixUrl(pair.url);
-      fileMap[key].links.push({host:sourceHost,url:storedUrl,isFast:/gdflix|hubcloud|gdlink|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive/i.test(pair.url)});
+      fileMap[key].links.push({host:sourceHost,url:storedUrl,isFast:/gdflix|hubcloud|gdlink|tmbcloud|filepress|fpgo|filebee|drivenext|appdrive|itsfriday\.apexes\.workers\.dev/i.test(pair.url)});
     }
   }
 

@@ -359,8 +359,18 @@ function isGdflixResolverUrl(value) {
     const parsed = new URL(value);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
     const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
-    return /(?:^|\.)gdflix\.(?:vip|io|dev|to|one|link|net|dad|cfd|life|rest|me)$/.test(hostname)
-      || /(?:^|\.)gdlink\.dev$/.test(hostname);
+    const resolverDomains = [
+      'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
+      'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
+      'gdflix.rest', 'gdflix.me', 'gdlink.dev',
+      'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
+      'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
+      'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
+      'hubcloud.me', 'hubcloud.best', 'hubcloud.ist',
+      'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
+    ];
+    return hostname === 'itsfriday.apexes.workers.dev'
+      || resolverDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain));
   } catch (_) {
     return false;
   }
@@ -1097,7 +1107,7 @@ document.addEventListener('click', async event => {
   if (!link || event.defaultPrevented || (event.button != null && event.button !== 0)
       || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
-  // Always stop the original GDFlix navigation before doing anything async.
+  // Stop the original provider navigation before doing anything async.
   // This keeps the user on the watch page while the button/overlay animates.
   event.preventDefault();
   if (link.dataset.resolving === 'true') return;
@@ -1125,7 +1135,7 @@ document.addEventListener('click', async event => {
   activeDownloadResolutions += 1;
   downloadOverlayToken += 1;
   const thisToken = downloadOverlayToken;
-  updateDownloadResolveOverlay('Checking this file’s Cloud, Fast DL, Instant DL and Index Links…', true);
+  updateDownloadResolveOverlay('Checking published download mirrors and Index Links…', true);
 
   let keepOverlayOpen = false;
   try {
@@ -1176,13 +1186,13 @@ document.addEventListener('click', async event => {
       ? 'Resolution timed out. Please retry this file.'
       : (error && error.message) || 'The download destination could not be verified.';
 
-    setDownloadResolveAction('dlResolveOriginalLink', originalUrl, 'Open original GDFlix page manually');
+    setDownloadResolveAction('dlResolveOriginalLink', originalUrl, 'Open original provider page manually');
     keepOverlayOpen = true;
     updateDownloadResolveOverlay(
-      'Direct link could not be verified (' + message + '). Opening the original GDFlix page…',
+      'Direct link could not be verified (' + message + '). Opening the original provider page…',
       true
     );
-    // Fall back to the preserved source URL automatically. GDFlix's own page
+    // Fall back to the preserved source URL automatically. The provider page
     // remains responsible for any normal verification and its download button.
     // This is a same-tab navigation, so it cannot be blocked as a popup.
     window.location.assign(originalUrl);

@@ -65,3 +65,16 @@ To inspect a page that is already accessible in a normal local browser session, 
 After completing any normal verification manually, the helper prints structural diagnostics for those exact labels when present: element attributes, form action route, method, encoding type, field names/types, and referenced inline handler names. Within the diagnostic block, input values and URL query values are redacted. The helper does not execute page JavaScript or submit the forms.
 
 The checked-in `provider-controls.synthetic.html` file is explicitly a parser test fixture, not a captured GDFlix page. Its tests prove only that the diagnostic parser reports form structure safely. Do not implement or enable a form-submission handler from that synthetic fixture. Any form-based production handler must be based on a real accessible page capture with the actual fields and action semantics confirmed.
+
+
+## HubCloud and ItsFriday provider support
+
+HubCloud source URLs are resolved on demand when a user clicks Download. XLOOP requests the public `/drive/<id>` page and extracts the second-stage URL from the page's literal JavaScript data (nested `atob(atob(...))` or the `url?r=<base64>` form). If those are not present, it checks the page's file-download icon parent link and then the regular Download anchor. The URL is decoded as data only; provider JavaScript is never executed.
+
+For a HubCloud-hosted second-stage page, XLOOP inspects published server buttons and their surrounding card headings. Supported mirror families include Cloudflare Storage/R2, S3, CF Worker, FSL V2, FastDL, FSL, HubCDN, BuzzServer, Mega and direct Download File links. A published Index/listing link is followed and file-like links on that page are extracted separately. The implementation does not invent a BuzzServer route or submit hidden forms; it only checks URLs actually published in the page.
+
+Server-family preference is applied before the short throughput sample: Cloudflare Storage/R2/S3 first, CF Worker/Googleusercontent second, then FSL V2, FastDL, FSL, HubCDN and other published servers. Each candidate still needs to pass a bounded HTTP Range file-response verification. The 256 KiB sample is used to compare links within the same tier; it is an initial signal, not a sustained-speed or Gbps guarantee. No provider button label is treated as a published bandwidth specification.
+
+ItsFriday `https://itsfriday.apexes.workers.dev/dl/<id>` URLs are treated as worker-issued download endpoints. XLOOP follows a limited HTTPS redirect chain and returns only a verified binary/attachment response. The worker URL and any resulting destination are not cached; each click repeats verification.
+
+HubCloud host rotations include `hubcloud.ist`. The ItsFriday worker host is matched exactly, not by an untrusted substring. If a page requires interactive verification, returns a challenge, or does not expose a supported download response, XLOOP stops and leaves the original provider link available. It does not solve CAPTCHAs or bypass access controls.
