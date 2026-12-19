@@ -656,6 +656,33 @@ test('resolver checks up to seven discovered options concurrently and redirects 
 
 
 
+
+
+test('GDFlix selects the fastest measured direct response even when Instant DL has first preference', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/live-speed-choice';
+  const instant = 'https://instant.example/movie.mkv';
+  const cloud = 'https://cloud.example/movie.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(
+      '<a href="' + instant + '">Instant DL</a>' +
+      '<a href="' + cloud + '">Cloud Download</a>'
+    ),
+    probeDownload: async url => ({
+      ok: true,
+      resolvedUrl: url,
+      host: new URL(url).hostname,
+      redirects: 0,
+      speedMbps: url === instant ? 18 : 240,
+    }),
+  });
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, cloud);
+  assert.equal(result.option, 'cloud');
+  assert.equal(result.speedMbps, 240);
+});
+
 test('fastest option ranking includes the time spent opening provider intermediate pages', async () => {
   const pageUrl = 'https://new11.gdflix.io/file/sample-end-to-end';
   const cloudPageUrl = 'https://new11.gdflix.io/cloud/123/sample-end-to-end';
@@ -751,6 +778,7 @@ test('HubCloud resolves the real /drive page script link and extracts the publis
 
 test('HubCloud download page exposes S3, Cloudflare Storage, CF Worker, FSLv2, FastDL and HubCDN mirrors', () => {
   const html = [
+    '<div class="card"><div class="card-body"><h2>Instant 10Gbps</h2><a class="btn btn-success btn-lg h6" href="https://instant10.example/file/movie">Download File</a></div></div>',
     '<div class="card"><div class="card-body"><h2>S3 Server</h2><a class="btn btn-success btn-lg h6" href="https://s3.example/file/movie">Download File</a></div></div>',
     '<div class="card"><div class="card-body"><h2>Cloudflare Storage</h2><a class="btn btn-success btn-lg h6" href="https://cloudflarestorage.example/movie">Download File</a></div></div>',
     '<div class="card"><div class="card-body"><h2>CF Worker</h2><a class="btn btn-success btn-lg h6" href="https://worker.example.dev/dl/movie">Download File</a></div></div>',
@@ -759,14 +787,15 @@ test('HubCloud download page exposes S3, Cloudflare Storage, CF Worker, FSLv2, F
     '<div class="card"><div class="card-body"><h2>HubCDN</h2><a class="btn btn-success btn-lg h6" href="https://hubcdn.example/file/movie">Download File</a></div></div>',
   ].join('');
   const links = extractHubCloudServerLinks(html, 'https://hubcloud.ist/vcloud/123');
-  assert.deepEqual(links.map(item => item.optionType), ['s3', 'cf-storage', 'cf-worker', 'fsl-v2', 'fastdl', 'hubcdn']);
-  assert.equal(links[0].server.includes('S3 Server'), true, 'server name is read from the surrounding card heading');
-  assert.equal(getHubCloudServerPriority('Cloudflare Storage'), 0);
-  assert.equal(getHubCloudServerPriority('CF Worker'), 1);
-  assert.equal(getHubCloudServerPriority('FSL V2'), 2);
+  assert.deepEqual(links.map(item => item.optionType), ['instant-10gbps', 's3', 'cf-storage', 'cf-worker', 'fsl-v2', 'fastdl', 'hubcdn']);
+  assert.equal(links[1].server.includes('S3 Server'), true, 'server name is read from the surrounding card heading');
+  assert.equal(getHubCloudServerPriority('Instant 10Gbps'), 0);
+  assert.equal(getHubCloudServerPriority('Cloudflare Storage'), 1);
+  assert.equal(getHubCloudServerPriority('CF Worker'), 2);
+  assert.equal(getHubCloudServerPriority('FSL V2'), 3);
 });
 
-test('HubCloud follows its script-generated second-stage page, expands Index links, and prefers the high-bandwidth server tier', async () => {
+test('HubCloud speed-tests all published mirrors and chooses the fastest verified file', async () => {
   const source = 'https://hubcloud.ist/drive/sample123';
   const linksPage = 'https://hubcloud.ist/vcloud/sample123';
   const s3 = 'https://s3.example/movie.mkv';
@@ -800,14 +829,14 @@ test('HubCloud follows its script-generated second-stage page, expands Index lin
   });
   const result = await resolver.resolve(source);
   assert.equal(result.option, 'hubcloud');
-  assert.equal(result.resolvedUrl, s3, 'S3/Cloudflare-style delivery tier is preferred before lower tiers');
-  assert.equal(result.speedMbps, 30);
+  assert.equal(result.resolvedUrl, indexFile, 'the measured 90 Mbps Index file beats slower S3 and FSL mirrors');
+  assert.equal(result.speedMbps, 90);
   assert.ok(requests.includes(source));
   assert.ok(requests.includes(linksPage));
   assert.ok(requests.includes(indexPage));
 });
 
-test('HubCloud prefers the high-bandwidth server tier before comparing measured throughput', async () => {
+test('HubCloud chooses the fastest measured route even when its static tier preference is lower', async () => {
   const source = 'https://hubcloud.ist/drive/sample456';
   const linksPage = 'https://hubcloud.ist/vcloud/sample456';
   const r2 = 'https://r2.example/movie.mkv';
@@ -829,7 +858,35 @@ test('HubCloud prefers the high-bandwidth server tier before comparing measured 
     }),
   });
   const result = await resolver.resolve(source);
-  assert.equal(result.resolvedUrl, r2, 'the preferred Cloudflare/R2 tier wins; measured speed ranks within a tier');
+  assert.equal(result.resolvedUrl, fsl, '80 Mbps FSL wins over the slower 12 Mbps Cloudflare/R2 route');
+  assert.equal(result.speedMbps, 80);
+});
+
+
+
+test('HubCloud Instant 10Gbps is the preferred tie-breaker when real-time speeds are equal', async () => {
+  const source = 'https://hubcloud.ist/drive/instant-10gbps';
+  const linksPage = 'https://hubcloud.ist/vcloud/instant-10gbps';
+  const instant = 'https://instant10.example/movie.mkv';
+  const cloudflare = 'https://r2.example/movie.mkv';
+  const encoded = Buffer.from(Buffer.from(linksPage, 'utf8').toString('base64'), 'utf8').toString('base64');
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.ist'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => url === source
+      ? htmlPage('<script>var url = atob(atob("' + encoded + '"));</script>')
+      : htmlPage([
+          '<div class="card"><div class="card-body"><h2>Instant 10Gbps</h2><a href="' + instant + '">Download File</a></div></div>',
+          '<div class="card"><div class="card-body"><h2>Cloudflare Storage</h2><a href="' + cloudflare + '">Download File</a></div></div>',
+        ].join('')),
+    probeDownload: async url => ({
+      ok: true, resolvedUrl: url, host: new URL(url).hostname, redirects: 0, speedMbps: 50,
+    }),
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(result.resolvedUrl, instant);
+  assert.equal(result.via, 'hubcloud-instant-10gbps');
 });
 
 test('ItsFriday worker /dl URL is verified as a direct redirecting download and never cached', async () => {
