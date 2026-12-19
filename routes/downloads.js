@@ -2,7 +2,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { resolveDownloadLink } = require('../utils/download-link-resolver');
+const { resolveDownloadLink, verifyGeneratedDownloadUrl } = require('../utils/download-link-resolver');
 const { createBoundedLimiter } = require('../utils/resolver-queue');
 
 const RATE_WINDOW_MS = 60_000;
@@ -52,6 +52,32 @@ function consumeRateLimit(key) {
   };
 }
 
+function sanitizeProviderAdInventory(items) {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, 6).map(item => {
+    const summary = item && item.adScriptSummary || {};
+    const safeStrings = (values, max = 12) => Array.isArray(values)
+      ? values.filter(value => typeof value === 'string')
+        .map(value => value.trim().slice(0, 120)).filter(Boolean).slice(0, max)
+      : [];
+    return {
+      page: typeof item.page === 'string' ? item.page.slice(0, 300) : '',
+      adblockNoticePresent: Boolean(item.adblockNotice),
+      adsScriptFound: Boolean(item.adScriptFound),
+      adsScriptBytes: Math.max(0, Math.min(250_000, Number(summary.bytes) || 0)),
+      adMechanisms: safeStrings(summary.mechanisms, 8),
+      externalAdHosts: safeStrings(summary.externalAdHosts, 12),
+      adIframeCount: Math.max(0, Math.min(20, Number(item.adIframeCount) || 0)),
+      adIframeHosts: safeStrings(item.adIframeHosts, 12),
+      gateControlLabels: Array.isArray(item.gateControls)
+        ? item.gateControls.slice(0, 8).map(control =>
+          String(control && control.label || '').trim().slice(0, 100)
+        ).filter(Boolean)
+        : [],
+    };
+  });
+}
+
 router.post('/resolve', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -81,7 +107,17 @@ router.post('/resolve', async (req, res) => {
     // Keep incoming requests in a bounded FIFO queue. Only 10 upstream
     // scrapes run at once; up to 50 more wait without DB persistence.
     releaseSlot = await resolverLimiter.acquire(abortController.signal);
-    const result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
+    let result;
+    if (req.body && req.body.mode === 'generated') {
+      try {
+        result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
+      } catch (error) {
+        if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
+        result = await verifyGeneratedDownloadUrl(rawUrl, { signal: abortController.signal });
+      }
+    } else {
+      result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
+    }
     return res.json(result);
   } catch (error) {
     if (res.destroyed || res.writableEnded || res.headersSent) return;
@@ -90,6 +126,7 @@ router.post('/resolve', async (req, res) => {
       : code === 'BLOCKED_HOST' || code === 'UNSUPPORTED_REDIRECT_HOST' ? 403
       : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' ? 422
       : code === 'RATE_LIMITED' ? 429
+      : code === 'PROVIDER_INTERACTION_REQUIRED' ? 409
       : code === 'QUEUE_FULL' ? 503
       : 502;
     if (code === 'QUEUE_FULL') res.setHeader('Retry-After', '3');
@@ -99,6 +136,7 @@ router.post('/resolve', async (req, res) => {
       BLOCKED_HOST: 'The provider destination could not be safely verified.',
       UNSUPPORTED_REDIRECT_HOST: 'The provider redirected to an unsupported destination.',
       NO_DOWNLOAD_LINK: 'No supported download destination was found. The original link can still be opened.',
+      PROVIDER_INTERACTION_REQUIRED: 'This provider requires an on-site interaction before a direct link can be generated. The original provider page will open so you can complete it there.',
       NO_WORKING_DOWNLOAD_LINK: 'The provider download mirrors were checked, but none passed direct-file verification. The original provider page is still available.',
       QUEUE_FULL: 'All download resolver slots and waiting positions are occupied. Please retry shortly.',
       REDIRECT_LOOP: 'The provider returned a redirect loop.',
@@ -108,9 +146,13 @@ router.post('/resolve', async (req, res) => {
       PAGE_TOO_LARGE: 'The provider page exceeded the allowed size.',
       UPSTREAM_STATUS: 'The provider returned an error response.',
     };
+    const adDiagnostics = code === 'PROVIDER_INTERACTION_REQUIRED'
+      ? sanitizeProviderAdInventory(error && error.adInventory)
+      : [];
     return res.status(status).json({
       code,
       message: messages[code] || 'The download link could not be resolved. The original link can still be opened.',
+      ...(adDiagnostics.length ? { adDiagnostics } : {}),
     });
   } finally {
     if (releaseSlot) releaseSlot();
@@ -118,6 +160,7 @@ router.post('/resolve', async (req, res) => {
 });
 
 router.isSameOriginRequest = isSameOriginRequest;
+router.sanitizeProviderAdInventory = sanitizeProviderAdInventory;
 router.getResolverQueueStats = () => resolverLimiter.getStats();
 
 module.exports = router;

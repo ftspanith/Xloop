@@ -10,12 +10,15 @@ const watchJs = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
 const watchHtml = fs.readFileSync(path.join(root, 'public/watch.html'), 'utf8');
 const watchCss = fs.readFileSync(path.join(root, 'public/css/watch.css'), 'utf8');
 
-test('GDFlix, HubCloud and ItsFriday download anchors retain their original URLs and opt into the resolver', () => {
+test('GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their original URLs and opt into the resolver', () => {
   assert.match(watchJs, /normalizeDownloadHttpUrl\(link\.url\)/);
   assert.match(watchJs, /data-resolve-download="true"/);
   assert.ok(watchJs.includes('function isGdflixResolverUrl(value)'));
   assert.ok(watchJs.includes("'hubcloud.ist'"));
+  assert.ok(watchJs.includes("'hubcloud.mov'"));
   assert.ok(watchJs.includes("'itsfriday.apexes.workers.dev'"));
+  assert.ok(watchJs.includes("'drivenext.cfd'"));
+  assert.ok(watchJs.includes("'drivenext.store'"));
   assert.ok(watchJs.includes('hostname.endsWith'));
   assert.doesNotMatch(watchJs, /labelMatches \|\| knownGdflixHost/);
   assert.match(watchJs, /target="_blank" rel="noopener noreferrer" class="dl-download-btn"/);
@@ -27,16 +30,17 @@ test('resolver prevents provider-page navigation first and runs even when no pop
   assert.doesNotMatch(watchJs, /popup\.location\.replace\(originalUrl\)/);
   assert.match(watchJs, /fetch\('\/api\/downloads\/resolve'/);
   assert.match(watchJs, /setDownloadResolveAction\('dlResolveOpenLink', resolvedUrl/);
-  assert.match(watchJs, /setDownloadResolveAction\('dlResolveOriginalLink', originalUrl/);
+  assert.ok(watchJs.includes("'dlResolveOriginalLink'") && watchJs.includes('originalUrl'));
   assert.match(watchJs, /Direct link could not be verified/);
   assert.match(watchJs, /original provider page/);
-  assert.match(watchJs, /window\.location\.assign\(originalUrl\)/);
+  assert.ok(!watchJs.includes('window.location.assign(originalUrl)'));
 });
 
 test('watch page exposes automatic GDFlix fallback status and an emergency link in the loading overlay', () => {
   assert.match(watchHtml, /id="dlResolveOverlay"/);
   assert.match(watchHtml, /id="dlResolveOpenLink"/);
   assert.match(watchHtml, /id="dlResolveOriginalLink"/);
+  assert.match(watchHtml, /Open original provider page manually/);
   assert.match(watchHtml, /id="dlResolveDismiss"/);
   assert.match(watchHtml, /aria-live="polite"/);
   assert.match(watchHtml, /watch\.js\?v=[^"]+/);
@@ -57,4 +61,15 @@ test('untrusted provider metadata is escaped before being emitted in download ro
   assert.match(watchJs, /const safeTechTags = escapeDownloadAttribute\(row\.techTags\)/);
   assert.match(watchJs, /data-copy-text="\$\{escapedCopy\}"/);
   assert.match(watchJs, /onclick="copyLink\(this,this\.dataset\.copyText\)"/);
+});
+
+
+test('DriveNext interaction keeps XLOOP open and supports manual generated-link verification', () => {
+  assert.match(watchHtml, /id="dlResolveManualStep"/);
+  assert.match(watchHtml, /id="dlResolveGeneratedUrl"/);
+  assert.match(watchHtml, /id="dlResolveGeneratedVerify"/);
+  assert.ok(watchJs.includes("mode: 'generated'"));
+  assert.ok(watchJs.includes('showVerifiedDownload(payload)'));
+  assert.ok(watchJs.includes('will not automate ad clicks or bypass the gate'));
+  assert.ok(watchCss.includes('.dl-resolve-manual-input'));
 });

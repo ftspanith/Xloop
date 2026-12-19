@@ -9,7 +9,7 @@ const PROVIDER_ROOTS = [
   'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
   'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
   'gdflix.rest', 'gdflix.me', 'gdflix.xyz', 'gdlink.dev',
-  'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx', 'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in', 'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev', 'hubcloud.me', 'hubcloud.best',
+  'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx', 'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in', 'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev', 'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov',
   'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
   'filepress.store', 'filepress.wiki', 'filepress.in', 'filepress.me', 'filepress.xyz', 'fpgo.xyz',
   'dtflix.ink', 'dotflix.wtf', 'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.lol', 'tmbcloud.cloud',

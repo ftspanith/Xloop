@@ -69,7 +69,7 @@ function normalizeGdflixUrl(value) {
       return parsed.toString();
     }
     const gdflixDomains = ['gdflix.dev', 'gdflix.to', 'gdflix.one', 'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.io', 'gdflix.xyz', 'gdlink.dev'];
-    const hubcloudDomains = ['hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx', 'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in', 'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev', 'hubcloud.me', 'hubcloud.best', 'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online'];
+    const hubcloudDomains = ['hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx', 'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in', 'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev', 'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov', 'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online'];
     const matches = domains => domains.some(domain => host === domain || host.endsWith('.' + domain));
     if (matches(gdflixDomains)) {
       parsed.protocol = 'https:';

@@ -366,8 +366,9 @@ function isGdflixResolverUrl(value) {
       'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
       'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
       'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
-      'hubcloud.me', 'hubcloud.best', 'hubcloud.ist',
+      'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov',
       'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
+      'drivenext.cfd', 'drivenext.store',
     ];
     return hostname === 'itsfriday.apexes.workers.dev'
       || resolverDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain));
@@ -1095,6 +1096,22 @@ function setDownloadResolveAction(id, url, label) {
   action.hidden = false;
 }
 
+
+function showVerifiedDownload(payload) {
+  const resolvedUrl = normalizeDownloadHttpUrl(payload && payload.resolvedUrl);
+  if (!resolvedUrl || new URL(resolvedUrl).protocol !== 'https:') {
+    throw new Error('The resolver returned an invalid destination.');
+  }
+  setDownloadResolveAction('dlResolveOpenLink', resolvedUrl, 'Open verified direct download');
+  const copyButton = document.getElementById('dlResolveCopyLink');
+  if (copyButton) copyButton.hidden = false;
+  const resolveCard = document.querySelector('.dl-resolve-card');
+  if (resolveCard) resolveCard.classList.add('is-success');
+  const resolveTitle = document.querySelector('.dl-resolve-title');
+  if (resolveTitle) resolveTitle.textContent = 'Your download is ready!';
+  updateDownloadResolveOverlay('Verified ' + (payload.optionLabel || 'download') + ' link is ready. You can open it or copy it to share.', true);
+}
+
 const resolveDismissButton = document.getElementById('dlResolveDismiss');
 if (resolveDismissButton) {
   resolveDismissButton.addEventListener('click', () => updateDownloadResolveOverlay('', false));
@@ -1161,41 +1178,35 @@ document.addEventListener('click', async event => {
       throw failure;
     }
 
-    const resolvedUrl = normalizeDownloadHttpUrl(payload.resolvedUrl);
-    if (!resolvedUrl || new URL(resolvedUrl).protocol !== 'https:') {
-      throw new Error('The resolver returned an invalid destination.');
-    }
-
-    updateDownloadResolveOverlay(
-      'Verified ' + (payload.optionLabel || 'download') + ' link. Starting direct download…',
-      true
-    );
-
-    // Navigate this tab only to the verified binary/attachment URL. If the
-    // provider fails verification, the catch path keeps the watch page intact.
-    setDownloadResolveAction('dlResolveOpenLink', resolvedUrl, 'Open verified direct download');
-    const copyButton = document.getElementById('dlResolveCopyLink');
-    if (copyButton) copyButton.hidden = false;
-    const resolveCard = document.querySelector('.dl-resolve-card');
-    if (resolveCard) resolveCard.classList.add('is-success');
-    const resolveTitle = document.querySelector('.dl-resolve-title');
-    if (resolveTitle) resolveTitle.textContent = 'Your download is ready!';
-    updateDownloadResolveOverlay('Verified ' + (payload.optionLabel || 'download') + ' link is ready. You can open it or copy it to share.', true);
+    showVerifiedDownload(payload);
   } catch (error) {
     const message = error && error.name === 'AbortError'
       ? 'Resolution timed out. Please retry this file.'
       : (error && error.message) || 'The download destination could not be verified.';
 
-    setDownloadResolveAction('dlResolveOriginalLink', originalUrl, 'Open original provider page manually');
+    setDownloadResolveAction(
+      'dlResolveOriginalLink',
+      originalUrl,
+      error && error.code === 'PROVIDER_INTERACTION_REQUIRED'
+        ? 'Open provider page to complete Generate Link'
+        : 'Open original provider page manually'
+    );
     keepOverlayOpen = true;
+    if (error && error.code === 'PROVIDER_INTERACTION_REQUIRED') {
+      const manualStep = document.getElementById('dlResolveManualStep');
+      const manualInput = document.getElementById('dlResolveGeneratedUrl');
+      if (manualStep) manualStep.hidden = false;
+      if (manualInput) manualInput.value = '';
+      updateDownloadResolveOverlay(
+        'The provider requires its normal on-site Generate Link step. Open the provider page in a new tab, complete that step yourself, then paste the resulting URL here. XLOOP will only verify the pasted URL; it will not automate ad clicks or bypass the gate.',
+        true
+      );
+      return;
+    }
     updateDownloadResolveOverlay(
-      'Direct link could not be verified (' + message + '). Opening the original provider page…',
+      'Direct link could not be verified (' + message + '). The original provider page is still available.',
       true
     );
-    // Fall back to the preserved source URL automatically. The provider page
-    // remains responsible for any normal verification and its download button.
-    // This is a same-tab navigation, so it cannot be blocked as a popup.
-    window.location.assign(originalUrl);
   } finally {
     activeDownloadResolutions = Math.max(0, activeDownloadResolutions - 1);
     delete link.dataset.resolving;
@@ -1560,4 +1571,52 @@ async function loadSimilar(type, currentId) {
     if (similarGrid) similarGrid.innerHTML = '<div class="empty-state">Recommendations are temporarily unavailable.</div>';
     if (freshSection) freshSection.hidden = true;
   }
+}
+
+
+// User-assisted continuation for providers that require an on-site Generate Link step.
+const generatedVerifyButton = document.getElementById('dlResolveGeneratedVerify');
+if (generatedVerifyButton) {
+  generatedVerifyButton.addEventListener('click', async () => {
+    const input = document.getElementById('dlResolveGeneratedUrl');
+    const errorEl = document.getElementById('dlResolveGeneratedError');
+    const rawUrl = String(input && input.value || '').trim();
+    if (!rawUrl) {
+      if (errorEl) errorEl.textContent = 'Paste the generated URL first.';
+      return;
+    }
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Invalid URL');
+    } catch (_) {
+      if (errorEl) errorEl.textContent = 'Enter a valid HTTP(S) URL.';
+      return;
+    }
+    generatedVerifyButton.disabled = true;
+    if (errorEl) errorEl.textContent = '';
+    updateDownloadResolveOverlay('Verifying the URL you pasted…', true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 75_000);
+    try {
+      const response = await fetch('/api/downloads/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: parsed.href, mode: 'generated' }),
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.resolvedUrl) throw new Error(payload.message || ('The resolver returned HTTP ' + response.status + '.'));
+      showVerifiedDownload(payload);
+      if (errorEl) errorEl.textContent = '';
+    } catch (error) {
+      const detail = error && error.message || 'The URL is not a verified direct file yet.';
+      if (errorEl) errorEl.textContent = detail + ' Complete any remaining provider step and paste the next generated URL.';
+      updateDownloadResolveOverlay('That URL did not pass final file verification. You can paste the next URL shown by the provider.', true);
+    } finally {
+      clearTimeout(timeout);
+      generatedVerifyButton.disabled = false;
+    }
+  });
 }

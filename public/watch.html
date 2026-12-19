@@ -18,7 +18,7 @@
   <meta name="twitter:title" content="Movie details — XLOOP"/>
   <meta name="twitter:description" content="Explore movie details and individual download links on XLOOP."/>
   <link rel="stylesheet" href="/css/style.css?v=xloop-cinejoy-ui-2">
-  <link rel="stylesheet" href="/css/watch.css?v=xloop-cinejoy-ui-2">
+  <link rel="stylesheet" href="/css/watch.css?v=xloop-provider-manual-handoff-20261219-1">
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
   <link rel="stylesheet" href="/css/cinejoy-ui.css?v=cinejoy-nav-cards-1">
   <link rel="stylesheet" href="/css/watch-performance.css?v=watch-frame-drop-fix-20261215-1">
@@ -135,14 +135,22 @@
     <div class="dl-resolve-actions">
       <a class="dl-resolve-action" id="dlResolveOpenLink" target="_blank" rel="noopener noreferrer" hidden>Open verified direct download</a>
       <button class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveCopyLink" type="button" hidden>Copy download link</button>
-      <a class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveOriginalLink" target="_blank" rel="noopener noreferrer" hidden>Open original GDFlix page manually</a>
+      <a class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveOriginalLink" target="_blank" rel="noopener noreferrer" hidden>Open original provider page manually</a>
       <button class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveDismiss" type="button">Close</button>
+    </div>
+    <div class="dl-resolve-manual" id="dlResolveManualStep" hidden>
+      <p class="dl-resolve-manual-title">Continue after the provider step</p>
+      <p class="dl-resolve-manual-copy">Complete the provider's normal Generate Link step in the new tab, then paste its generated URL here. XLOOP will verify that it is a real file before opening it.</p>
+      <label class="dl-resolve-manual-label" for="dlResolveGeneratedUrl">Generated URL</label>
+      <input class="dl-resolve-manual-input" id="dlResolveGeneratedUrl" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://…" maxlength="2048">
+      <button class="dl-resolve-action dl-resolve-manual-submit" id="dlResolveGeneratedVerify" type="button">Verify generated link</button>
+      <p class="dl-resolve-manual-error" id="dlResolveGeneratedError" role="status" aria-live="polite"></p>
     </div>
   </div>
 </div>
 
 <script src="/js/app.js?v=xloop-motion-system-20261216-4"></script>
-<script src="/js/watch.js?v=xloop-provider-resolver-20261219-1"></script>
+<script src="/js/watch.js?v=xloop-provider-adapters-20261219-2"></script>
 <script>
   document.getElementById("dlResolveCopyLink")?.addEventListener("click", async () => {
     const link = document.getElementById("dlResolveOpenLink");

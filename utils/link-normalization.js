@@ -12,7 +12,7 @@ function normalizeDownloadUrl(value) {
     const host = parsed.hostname.toLowerCase();
     if (/^(?:[a-z0-9-]+\.)*gdflix\.(?:dev|to|one|link|net|dad|cfd|io|xyz)$/i.test(host) || host === 'gdlink.dev') {
       parsed.hostname = 'gdflix.dev';
-    } else if (/^(?:[a-z0-9-]+\.)*hubcloud\.(?:foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best)$/i.test(host)
+    } else if (/^(?:[a-z0-9-]+\.)*hubcloud\.(?:foo|one|art|cx|lol|bz|club|in|to|work|zone|dev|me|best|ist|mov)$/i.test(host)
       || /^(?:[a-z0-9-]+\.)*drivehub\.(?:dev|to|in|online)$/i.test(host)) {
       parsed.hostname = 'hubcloud.one';
     } else {

@@ -11,6 +11,8 @@ const {
   extractIndexCandidates,
   classifyDownloadOption,
   responseLooksLikeDownload,
+  sniffContentTypeFromSample,
+  verifyGeneratedDownloadUrl,
   probeFinalDownloadUrl,
   extractHubCloudDownloadPageLink,
   extractHubCloudServerLinks,
@@ -656,6 +658,57 @@ test('resolver checks up to seven discovered options concurrently and redirects 
 
 
 
+
+
+test('GDFlix selects the fastest measured direct response even when Instant DL has first preference', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/live-speed-choice';
+  const instant = 'https://instant.example/movie.mkv';
+  const cloud = 'https://cloud.example/movie.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(
+      '<a href="' + instant + '">Instant DL</a>' +
+      '<a href="' + cloud + '">Cloud Download</a>'
+    ),
+    probeDownload: async url => ({
+      ok: true,
+      resolvedUrl: url,
+      host: new URL(url).hostname,
+      redirects: 0,
+      speedMbps: url === instant ? 18 : 240,
+    }),
+  });
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, cloud);
+  assert.equal(result.option, 'cloud');
+  assert.equal(result.speedMbps, 240);
+});
+
+test('GDFlix Instant DL is the preferred tie-breaker when live speeds match', async () => {
+  const pageUrl = 'https://new11.gdflix.io/file/instant-tie-choice';
+  const instant = 'https://instant.example/movie.mkv';
+  const cloud = 'https://cloud.example/movie.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(
+      '<a href="' + instant + '">Instant DL</a>' +
+      '<a href="' + cloud + '">Cloud Download</a>'
+    ),
+    probeDownload: async url => ({
+      ok: true,
+      resolvedUrl: url,
+      host: new URL(url).hostname,
+      redirects: 0,
+      speedMbps: 72,
+    }),
+  });
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, instant);
+  assert.equal(result.option, 'instant');
+});
+
 test('fastest option ranking includes the time spent opening provider intermediate pages', async () => {
   const pageUrl = 'https://new11.gdflix.io/file/sample-end-to-end';
   const cloudPageUrl = 'https://new11.gdflix.io/cloud/123/sample-end-to-end';
@@ -741,16 +794,19 @@ test('HubCloud resolves the real /drive page script link and extracts the publis
     secondStage
   );
   assert.equal(isHubCloudHost('hubcloud.ist'), true);
+  assert.equal(isHubCloudHost('hubcloud.mov'), true);
   assert.equal(isHubCloudHost('cdn.hubcloud.ist'), true);
   assert.equal(isHubCloudHost('hubcloud.ist.evil.example'), false);
   assert.equal(isItsFridayHost('itsfriday.apexes.workers.dev'), true);
   assert.equal(isItsFridayHost('notitsfriday.apexes.workers.dev'), false);
   assert.equal(classifyResolverSource('hubcloud.ist', ['gdflix.vip'], ['hubcloud.ist']), 'hubcloud');
+  assert.equal(classifyResolverSource('hubcloud.mov', ['gdflix.vip'], ['hubcloud.mov']), 'hubcloud');
   assert.equal(classifyResolverSource('itsfriday.apexes.workers.dev', ['gdflix.vip'], ['hubcloud.ist']), 'itsfriday');
 });
 
 test('HubCloud download page exposes S3, Cloudflare Storage, CF Worker, FSLv2, FastDL and HubCDN mirrors', () => {
   const html = [
+    '<div class="card"><div class="card-body"><h2>Instant 10Gbps</h2><a class="btn btn-success btn-lg h6" href="https://instant10.example/file/movie">Download File</a></div></div>',
     '<div class="card"><div class="card-body"><h2>S3 Server</h2><a class="btn btn-success btn-lg h6" href="https://s3.example/file/movie">Download File</a></div></div>',
     '<div class="card"><div class="card-body"><h2>Cloudflare Storage</h2><a class="btn btn-success btn-lg h6" href="https://cloudflarestorage.example/movie">Download File</a></div></div>',
     '<div class="card"><div class="card-body"><h2>CF Worker</h2><a class="btn btn-success btn-lg h6" href="https://worker.example.dev/dl/movie">Download File</a></div></div>',
@@ -759,14 +815,15 @@ test('HubCloud download page exposes S3, Cloudflare Storage, CF Worker, FSLv2, F
     '<div class="card"><div class="card-body"><h2>HubCDN</h2><a class="btn btn-success btn-lg h6" href="https://hubcdn.example/file/movie">Download File</a></div></div>',
   ].join('');
   const links = extractHubCloudServerLinks(html, 'https://hubcloud.ist/vcloud/123');
-  assert.deepEqual(links.map(item => item.optionType), ['s3', 'cf-storage', 'cf-worker', 'fsl-v2', 'fastdl', 'hubcdn']);
-  assert.equal(links[0].server.includes('S3 Server'), true, 'server name is read from the surrounding card heading');
-  assert.equal(getHubCloudServerPriority('Cloudflare Storage'), 0);
-  assert.equal(getHubCloudServerPriority('CF Worker'), 1);
-  assert.equal(getHubCloudServerPriority('FSL V2'), 2);
+  assert.deepEqual(links.map(item => item.optionType), ['instant-10gbps', 's3', 'cf-storage', 'cf-worker', 'fsl-v2', 'fastdl', 'hubcdn']);
+  assert.equal(links[1].server.includes('S3 Server'), true, 'server name is read from the surrounding card heading');
+  assert.equal(getHubCloudServerPriority('Instant 10Gbps'), 0);
+  assert.equal(getHubCloudServerPriority('Cloudflare Storage'), 1);
+  assert.equal(getHubCloudServerPriority('CF Worker'), 2);
+  assert.equal(getHubCloudServerPriority('FSL V2'), 3);
 });
 
-test('HubCloud follows its script-generated second-stage page, expands Index links, and prefers the high-bandwidth server tier', async () => {
+test('HubCloud speed-tests all published mirrors and chooses the fastest verified file', async () => {
   const source = 'https://hubcloud.ist/drive/sample123';
   const linksPage = 'https://hubcloud.ist/vcloud/sample123';
   const s3 = 'https://s3.example/movie.mkv';
@@ -800,14 +857,14 @@ test('HubCloud follows its script-generated second-stage page, expands Index lin
   });
   const result = await resolver.resolve(source);
   assert.equal(result.option, 'hubcloud');
-  assert.equal(result.resolvedUrl, s3, 'S3/Cloudflare-style delivery tier is preferred before lower tiers');
-  assert.equal(result.speedMbps, 30);
+  assert.equal(result.resolvedUrl, indexFile, 'the measured 90 Mbps Index file beats slower S3 and FSL mirrors');
+  assert.equal(result.speedMbps, 90);
   assert.ok(requests.includes(source));
   assert.ok(requests.includes(linksPage));
   assert.ok(requests.includes(indexPage));
 });
 
-test('HubCloud prefers the high-bandwidth server tier before comparing measured throughput', async () => {
+test('HubCloud chooses the fastest measured route even when its static tier preference is lower', async () => {
   const source = 'https://hubcloud.ist/drive/sample456';
   const linksPage = 'https://hubcloud.ist/vcloud/sample456';
   const r2 = 'https://r2.example/movie.mkv';
@@ -829,7 +886,35 @@ test('HubCloud prefers the high-bandwidth server tier before comparing measured 
     }),
   });
   const result = await resolver.resolve(source);
-  assert.equal(result.resolvedUrl, r2, 'the preferred Cloudflare/R2 tier wins; measured speed ranks within a tier');
+  assert.equal(result.resolvedUrl, fsl, '80 Mbps FSL wins over the slower 12 Mbps Cloudflare/R2 route');
+  assert.equal(result.speedMbps, 80);
+});
+
+
+
+test('HubCloud Instant 10Gbps is the preferred tie-breaker when real-time speeds are equal', async () => {
+  const source = 'https://hubcloud.ist/drive/instant-10gbps';
+  const linksPage = 'https://hubcloud.ist/vcloud/instant-10gbps';
+  const instant = 'https://instant10.example/movie.mkv';
+  const cloudflare = 'https://r2.example/movie.mkv';
+  const encoded = Buffer.from(Buffer.from(linksPage, 'utf8').toString('base64'), 'utf8').toString('base64');
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.ist'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => url === source
+      ? htmlPage('<script>var url = atob(atob("' + encoded + '"));</script>')
+      : htmlPage([
+          '<div class="card"><div class="card-body"><h2>Instant 10Gbps</h2><a href="' + instant + '">Download File</a></div></div>',
+          '<div class="card"><div class="card-body"><h2>Cloudflare Storage</h2><a href="' + cloudflare + '">Download File</a></div></div>',
+        ].join('')),
+    probeDownload: async url => ({
+      ok: true, resolvedUrl: url, host: new URL(url).hostname, redirects: 0, speedMbps: 50,
+    }),
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(result.resolvedUrl, instant);
+  assert.equal(result.via, 'hubcloud-instant-10gbps');
 });
 
 test('ItsFriday worker /dl URL is verified as a direct redirecting download and never cached', async () => {
@@ -852,4 +937,429 @@ test('ItsFriday worker /dl URL is verified as a direct redirecting download and 
   assert.equal(result.speedMbps, 72);
   await resolver.resolve(source);
   assert.equal(probes, 2);
+});
+
+
+test('HubCloud follows its exact gamerxyt generator page and verifies PixelServer, FSL R2 and Buzz Server options', async () => {
+  const source = 'https://hubcloud.mov/drive/iwakigzxbftx2it';
+  const generator = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=sample&token=fixture';
+  const pixel = 'https://pixeldrain.dev/u/negn6f';
+  const fsl = 'https://89849b04be0098bb9cdf4caa3b1d92ee.r2.cloudflarestorage.com/hub/sample-fsl?X-Amz-Algorithm=fixture';
+  const buzz = 'https://fuckingfast.net/qls7pjmpu0ej';
+  const requests = [];
+  const probes = [];
+  const generatorHtml = '<div class="card"><div class="card-body"><h2>'
+    + ('Kabali 2016 long release title '.repeat(12) + 'Buzz Server') + '</h2>' + [
+      '<a id="pxl-1" class="btn btn-success btn-lg h6" href="' + pixel + '">Download [PixelServer : 2]</a>',
+      '<a id="fsl" class="btn btn-success btn-lg h6" href="' + fsl + '">Download [FSL Server]</a>',
+      '<a class="btn btn-success btn-lg h6" href="' + buzz + '">Download [Buzz Server]</a>',
+      '<a href="https://one.one.one.one/">VPN</a>',
+      '<a href="https://play4u.pages.dev/?u=x">Watch Online</a>',
+    ].join('') + '</div></div>';
+  const extractedMirrors = extractHubCloudServerLinks(generatorHtml, generator)
+    .filter(item => !item.pageCandidate)
+    .map(item => item.server)
+    .sort();
+  assert.deepEqual(extractedMirrors, ['Buzz Server', 'FSL Server', 'PixelServer']);
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.mov'],
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      requests.push({ url, options });
+      if (url === source) return htmlPage('<a id="download" href="' + generator + '">Download</a>');
+      if (url === generator) return htmlPage(generatorHtml);
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => {
+      probes.push(url);
+      const speedMbps = url === pixel ? 18 : (url === fsl ? 26 : (url === buzz ? 42 : 0));
+      return speedMbps ? {
+        ok: true, resolvedUrl: url, host: new URL(url).hostname, redirects: 0, speedMbps,
+      } : { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(source);
+  const generatorRequest = requests.find(item => item.url === generator);
+  assert.ok(generatorRequest, 'the published gamerxyt generator page is fetched');
+  assert.equal(generatorRequest.options.headers.referer, source);
+  assert.deepEqual(new Set(probes), new Set([pixel, fsl, buzz]));
+  assert.equal(probes.length, 3, 'VPN and watch/ad links are not treated as download mirrors');
+  assert.equal(result.resolvedUrl, buzz);
+  assert.equal(result.via, 'hubcloud-buzz');
+  assert.equal(result.server, 'Buzz Server', 'option labels stay link-specific instead of inheriting the shared card filename');
+});
+
+
+test('DriveNext discovers unfamiliar server labels and follows successive HTML download stages', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/multi-hop-start';
+  const stage = 'https://stage.example/continue';
+  const slowFile = 'https://slowsrv.example/files/movie.mkv?token=SLOW_SECRET';
+  const fastFile = 'https://novasrv.example/dl/movie.mkv?sig=FAST_SECRET';
+  const requests = [];
+  const probes = [];
+  const sourceHtml = '<div class="card"><h3>Instant DL v3</h3><a href="' + stage + '">Continue Download</a></div>'
+    + '<a href="https://t.me/example">Telegram group</a>'
+    + '<a href="https://ads.example/redirect">Watch Online</a>';
+  const stageHtml = '<div class="card"><h3>SlowSrv Mirror</h3><a href="' + slowFile + '">Download file</a></div>'
+    + '<div class="card"><h3>NovaSrv Mirror</h3><a href="' + fastFile + '">Download file</a></div>';
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return htmlPage(sourceHtml);
+      if (url === stage) return htmlPage(stageHtml);
+      throw new Error('Unexpected page fetch: ' + url);
+    },
+    probeDownload: async url => {
+      probes.push(url);
+      if (url === slowFile) return {
+        ok: true, resolvedUrl: slowFile, host: 'slowsrv.example',
+        contentType: 'video/x-matroska', filename: 'movie.mkv', speedMbps: 3.5,
+      };
+      if (url === fastFile) return {
+        ok: true, resolvedUrl: fastFile, host: 'novasrv.example',
+        contentType: 'video/x-matroska', filename: 'movie.mkv', speedMbps: 21.4,
+      };
+      return { ok: false, reason: 'html-intermediate' };
+    },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.verified, true);
+  assert.equal(result.host, 'novasrv.example');
+  assert.equal(result.speedMbps, 21.4);
+  assert.ok(result.optionLabel.includes('NovaSrv'));
+  assert.equal(result.pagesVisited, 2);
+  assert.equal(result.candidatesChecked, 3);
+  assert.deepEqual(requests, [source, stage]);
+  assert.ok(probes.includes(slowFile));
+  assert.ok(probes.includes(fastFile));
+  assert.equal(JSON.stringify(result.resolutionTrace).includes('FAST_SECRET'), false);
+  assert.equal(JSON.stringify(result.resolutionTrace).includes('SLOW_SECRET'), false);
+});
+
+test('DriveNext multi-hop scraper detects page cycles and stops cleanly', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/cycle-source';
+  const next = 'https://stage.example/cycle-next';
+  const requests = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return htmlPage('<a href="' + next + '">Continue Download</a>');
+      if (url === next) return htmlPage('<a href="' + source + '">Download again</a>');
+      throw new Error('Unexpected cycle page: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'html-intermediate' }),
+  });
+
+  await assert.rejects(resolver.resolve(source), error => {
+    assert.equal(error.code, 'NO_WORKING_DOWNLOAD_LINK');
+    assert.equal(error.pagesVisited, 2);
+    assert.equal(error.candidatesChecked, 2);
+    return true;
+  });
+  assert.deepEqual(requests, [source, next]);
+});
+
+test('ItsFriday follows its published redirect into DriveNext and reports a real AdsGate handoff', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/chain-test';
+  const drivenext = 'https://dl1.drivenext.cfd/dl/chain-test';
+  const requests = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return { statusCode: 302, headers: { location: drivenext }, body: '' };
+      if (url === drivenext) {
+        return htmlPage('<button onclick="AdsGate.gateClick(this)">Generate Link</button><span>Instant DL v3</span>');
+      }
+      throw new Error('Unexpected page fetch: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'html-not-a-file' }),
+  });
+
+  await assert.rejects(resolver.resolve(source), error => {
+    assert.equal(error.code, 'PROVIDER_INTERACTION_REQUIRED');
+    assert.match(error.message, /ItsFriday redirects to a DriveNext page/);
+    assert.equal(error.pagesVisited, 2);
+    return true;
+  });
+  assert.deepEqual(requests, [source, drivenext]);
+});
+
+test('ItsFriday redirect captures DriveNext ad inventory without visiting advertiser URLs', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/ad-inventory';
+  const drivenext = 'https://dl1.drivenext.cfd/dl/ad-inventory';
+  const adsAsset = 'https://dl1.drivenext.cfd/resource/ads.js';
+  const requests = [];
+  const adsScript = [
+    "const popunderUrl = 'https://popunder-ad.example/campaign/open';",
+    "const bannerUrl = 'https://banner-ad.example/creative/load';",
+    'function loadDeferredPopunders() {}',
+    'function injectOne() {}',
+    "const bait = 'adsbox adblock';",
+    'const gateClick = window.AdsGate;',
+  ].join('\n');
+  const html = [
+    '<div id="adblockNotice" class="alert error">Ad blocker detected. Ads keep this free service running.</div>',
+    '<script src="/resource/ads.js?v=1"></script>',
+    '<iframe src="https://ad-frame.example/slot/1" title="sponsored"></iframe>',
+    '<button id="genBtn" onclick="AdsGate.gateClick(\'generate-link\', generateLink)">Generate Link</button>',
+  ].join('');
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return { statusCode: 302, headers: { location: drivenext }, body: '' };
+      if (url === drivenext) return htmlPage(html);
+      if (url === adsAsset) {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/javascript; charset=utf-8' },
+          body: adsScript,
+        };
+      }
+      throw new Error('Unexpected external asset navigation: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'not-a-direct-file' }),
+  });
+
+  await assert.rejects(resolver.resolve(source), error => {
+    assert.equal(error.code, 'PROVIDER_INTERACTION_REQUIRED');
+    assert.match(error.message, /ItsFriday redirects to a DriveNext page/);
+    assert.equal(error.adInventory.length, 1);
+    const inventory = error.adInventory[0];
+    assert.equal(inventory.adblockNotice, true);
+    assert.equal(inventory.adScriptFound, true);
+    assert.equal(inventory.adIframeCount, 1);
+    assert.deepEqual(inventory.adScriptSummary.mechanisms, [
+      'popunder', 'banner', 'adblock-detection', 'provider-gate-handler',
+    ]);
+    assert.deepEqual(inventory.adScriptSummary.externalAdHosts.sort(), [
+      'banner-ad.example', 'popunder-ad.example',
+    ]);
+    assert.ok(error.resolutionTrace.some(item => item.type === 'provider-ad-inventory'));
+    return true;
+  });
+
+  assert.deepEqual(requests, [source, drivenext, adsAsset]);
+  assert.equal(requests.some(url => /popunder-ad|banner-ad|ad-frame/.test(url)), false);
+});
+
+test('ItsFriday to DriveNext to intermediate pages resolves a new server to its verified final file', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/full-chain';
+  const drivenext = 'https://dl1.drivenext.cfd/dl/full-chain';
+  const intermediate = 'https://go.example/step-two';
+  const finalFile = 'https://newmirror.example/downloads/movie.mkv?token=DO_NOT_LOG';
+  const requests = [];
+  const probes = [];
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      requests.push({ url, referer: options.headers && options.headers.referer || '' });
+      if (url === source) return { statusCode: 302, headers: { location: drivenext }, body: '' };
+      if (url === drivenext) {
+        return htmlPage('<div><h2>Instant DL v3</h2><a href="' + intermediate + '">Continue Download</a></div>');
+      }
+      if (url === intermediate) {
+        return htmlPage('<div class="server-card"><h3>NewMirror</h3><a href="' + finalFile + '">Download file</a></div>');
+      }
+      throw new Error('Unexpected page fetch: ' + url);
+    },
+    probeDownload: async url => {
+      probes.push(url);
+      if (url === finalFile) return {
+        ok: true,
+        resolvedUrl: finalFile,
+        host: 'newmirror.example',
+        contentType: 'video/x-matroska',
+        filename: 'movie.mkv',
+        contentLength: 123456789,
+        speedMbps: 18.6,
+      };
+      return { ok: false, reason: 'html-intermediate' };
+    },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.verified, true);
+  assert.equal(result.host, 'newmirror.example');
+  assert.equal(result.speedMbps, 18.6);
+  assert.equal(result.pagesVisited, 3);
+  assert.equal(result.candidatesChecked, 2);
+  assert.deepEqual(result.providerChain, ['itsfriday', 'drivenext']);
+  assert.deepEqual(requests.map(item => item.url), [source, drivenext, intermediate]);
+  assert.equal(requests[1].referer, source);
+  assert.equal(requests[2].referer, drivenext);
+  assert.ok(probes.includes(finalFile));
+  assert.equal(JSON.stringify(result.resolutionTrace).includes('DO_NOT_LOG'), false);
+});
+
+
+test('DriveNext records same-origin ad asset and public ad inventory without visiting advertiser URLs', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/ad-inventory';
+  const adsAsset = 'https://dl1.drivenext.cfd/resource/ads.js';
+  const requests = [];
+  const adsScript = [
+    "const popunderUrl = 'https://popunder-ad.example/campaign/open';",
+    "const bannerUrl = 'https://banner-ad.example/creative/load';",
+    'function loadDeferredPopunders() {}',
+    'function injectOne() {}',
+    "const bait = 'adsbox adblock';",
+    'const gateClick = window.AdsGate;',
+  ].join('\n');
+  const html = [
+    '<div id="adblockNotice" class="alert error">Ad blocker detected. Ads keep this free service running.</div>',
+    '<script src="/resource/ads.js?v=1"></script>',
+    '<script src="https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE"></script>',
+    '<iframe src="https://ad-frame.example/slot/1" title="sponsored"></iframe>',
+    '<button id="genBtn" onclick="AdsGate.gateClick(event, this)">Generate Link</button>',
+  ].join('');
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return htmlPage(html);
+      if (url === adsAsset) {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/javascript; charset=utf-8' },
+          body: adsScript,
+        };
+      }
+      throw new Error('Unexpected external asset navigation: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'not-a-direct-file' }),
+  });
+
+  await assert.rejects(resolver.resolve(source), error => {
+    assert.equal(error.code, 'PROVIDER_INTERACTION_REQUIRED');
+    assert.equal(error.adInventory.length, 1);
+    const inventory = error.adInventory[0];
+    assert.equal(inventory.adblockNotice, true);
+    assert.equal(inventory.adScriptFound, true);
+    assert.equal(inventory.adIframeCount, 1);
+    assert.equal(inventory.adScriptSummary.asset, '/resource/ads.js');
+    assert.deepEqual(inventory.adScriptSummary.mechanisms, [
+      'popunder', 'banner', 'adblock-detection', 'provider-gate-handler',
+    ]);
+    assert.deepEqual(inventory.adScriptSummary.externalAdHosts.sort(), [
+      'banner-ad.example', 'popunder-ad.example',
+    ]);
+    assert.ok(error.resolutionTrace.some(item => item.type === 'provider-ad-inventory'));
+    return true;
+  });
+
+  assert.deepEqual(requests, [source, adsAsset]);
+  assert.equal(requests.some(url => /popunder-ad|banner-ad/.test(url)), false);
+});
+
+
+test('HubCloud mirror probes to the same R2 host are serialized across concurrent resolver requests', async () => {
+  const source = 'https://hubcloud.mov/drive/serial-test';
+  const generator = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=serial-test';
+  const r2 = 'https://one-bucket.r2.cloudflarestorage.com/movie/object?signature=fixture';
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.mov'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === source) return htmlPage('<a id="download" href="' + generator + '">Download</a>');
+      if (url === generator) return htmlPage('<a class="btn btn-success btn-lg h6" href="' + r2 + '">Download [FSL Server]</a>');
+      throw new Error('Unexpected HubCloud page');
+    },
+    probeDownload: async url => {
+      assert.equal(new URL(url).hostname, 'one-bucket.r2.cloudflarestorage.com');
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 25));
+      inFlight -= 1;
+      return { ok: true, resolvedUrl: 'https://cdn.example/kabali.mkv', host: 'cdn.example',
+        filename: 'kabali.mkv', contentLength: 123456, contentType: 'video/x-matroska', speedMbps: 2.1 };
+    },
+  });
+  const results = await Promise.all([resolver.resolve(source), resolver.resolve(source)]);
+  assert.equal(maxInFlight, 1);
+  assert.equal(results.every(result => result.verified && result.via === 'hubcloud-fsl'), true);
+});
+
+test('HubCloud retries one 429 mirror response after its short Retry-After cooldown', async () => {
+  const source = 'https://hubcloud.mov/drive/retry-test';
+  const generator = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=retry-test';
+  const r2 = 'https://one-bucket.r2.cloudflarestorage.com/movie/retry?signature=fixture';
+  let probes = 0;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.mov'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === source) return htmlPage('<a id="download" href="' + generator + '">Download</a>');
+      if (url === generator) return htmlPage('<a class="btn btn-success btn-lg h6" href="' + r2 + '">Download [FSL Server]</a>');
+      throw new Error('Unexpected HubCloud page');
+    },
+    probeDownload: async url => {
+      probes += 1;
+      assert.equal(new URL(url).hostname, 'one-bucket.r2.cloudflarestorage.com');
+      if (probes === 1) return { ok: false, statusCode: 429, retryAfterMs: 5, reason: 'http-status' };
+      return { ok: true, resolvedUrl: 'https://cdn.example/retried-kabali.mkv', host: 'cdn.example',
+        filename: 'retried-kabali.mkv', contentLength: 123456, contentType: 'video/x-matroska', speedMbps: 3.4 };
+    },
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(probes, 2);
+  assert.equal(result.verified, true);
+  assert.equal(result.via, 'hubcloud-fsl');
+});
+
+test('download verifier sniffs Matroska media when a provider mislabels it as ZIP', () => {
+  const ebml = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x86, 0x81]);
+  const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00]);
+  const rar = Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00]);
+  const sevenZip = Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
+  assert.equal(sniffContentTypeFromSample(ebml, 'movie.mkv'), 'video/x-matroska');
+  assert.equal(sniffContentTypeFromSample(zip, 'movie.mkv'), 'application/zip');
+  assert.equal(sniffContentTypeFromSample(rar, 'movie.mkv'), 'application/vnd.rar');
+  assert.equal(sniffContentTypeFromSample(sevenZip, 'movie.mkv'), 'application/x-7z-compressed');
+  assert.equal(responseLooksLikeDownload(206, { 'content-type': 'application/x-zip',
+    'content-disposition': 'attachment; filename="movie.mkv"', 'content-range': 'bytes 0-7/1000' }, ebml), true);
+  assert.equal(responseLooksLikeDownload(206, { 'content-type': 'application/x-zip',
+    'content-disposition': 'attachment; filename="movie.mkv"', 'content-range': 'bytes 0-7/1000' }, zip), false);
+});
+
+test('manual generated-link verification only returns a URL after a positive file probe', async () => {
+  const calls = [];
+  const result = await verifyGeneratedDownloadUrl('https://published.example/generated?id=42', {
+    lookupAddresses: publicLookup,
+    probeDownload: async (url, options) => {
+      calls.push({ url, options });
+      return { ok: true, resolvedUrl: 'https://cdn.example/final.mkv', host: 'cdn.example',
+        redirects: 1, filename: 'final.mkv', contentLength: 4096, contentType: 'video/x-matroska', speedMbps: 12 };
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://published.example/generated?id=42');
+  assert.equal(result.verified, true);
+  assert.equal(result.via, 'manual-generated-link');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/final.mkv');
+  await assert.rejects(
+    verifyGeneratedDownloadUrl('https://published.example/not-a-file', {
+      probeDownload: async () => ({ ok: false, reason: 'not-a-file-response', statusCode: 200 }),
+    }),
+    error => error.code === 'NO_WORKING_DOWNLOAD_LINK'
+  );
 });

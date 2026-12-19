@@ -68,9 +68,13 @@ test('GDFlix .io subdomains canonicalize and bare Telegram links are parsed', ()
 test('HubCloud .ist and ItsFriday worker URLs are recognized as importable download providers', () => {
   const { classifyUrl, detectHost, normalizeGdflixUrl, parseMessageBlock } = require('../utils/parser');
   const hub = 'https://hubcloud.ist/drive/Qulfiz41zzz0gq1';
+  const hubMov = 'https://hubcloud.mov/drive/iwakigzxbftx2it?token=sample';
   const friday = 'https://itsfriday.apexes.workers.dev/dl/161j0ia';
   assert.equal(classifyUrl(hub), 'HubCloud');
   assert.equal(detectHost(hub), 'HubCloud');
+  assert.equal(classifyUrl(hubMov), 'HubCloud');
+  assert.equal(detectHost(hubMov), 'HubCloud');
+  assert.equal(normalizeGdflixUrl(hubMov), 'https://hubcloud.one/drive/iwakigzxbftx2it?token=sample');
   assert.equal(classifyUrl(friday), 'ItsFriday');
   assert.equal(detectHost(friday), 'ItsFriday');
   assert.equal(normalizeGdflixUrl(friday), friday);
