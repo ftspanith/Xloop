@@ -402,9 +402,9 @@ function extractHubCloudServerLinks(html, currentUrl) {
     else if (/\b(?:cloudflare\s+storage|cf\s+storage|r2)\b/.test(text) || /cloudflarestorage|r2\.dev$/i.test(host)) optionType = 'cf-storage';
     else if (/\b(?:fastdl|fast\s*dl)\b/.test(text) || /fastdl/i.test(host)) optionType = 'fastdl';
     else if (/\b(?:hubcdn|pixel\.hubcdn)\b/.test(text) || /hubcdn/i.test(host)) optionType = 'hubcdn';
+    else if (/\.dev$/i.test(host) && !target.searchParams.has('id')) optionType = 'cf-worker';
     else if (/\bdownload\s+file\b/.test(text)) optionType = 'download-file';
     else if (isHubCloudHost(host) && target.searchParams.has('id')) optionType = 'hubcloud-redirect';
-    else if (/\.dev$/i.test(host) && !target.searchParams.has('id')) optionType = 'cf-worker';
     else if (/\bindex\b|\bfile\s+list\b|\blisting\b/.test(text) || /\/(?:index|wfile|list)\//i.test(target.pathname)) optionType = 'index';
     const isProviderPage = isHubCloudHost(host) && (
       node.attr('id') === 'download' || /\/(?:drive|links?|download|hubcloud\.php)\//i.test(target.pathname)
@@ -1099,7 +1099,7 @@ function createDownloadLinkResolver(options = {}) {
         resolvedUrl: resolved.href, host: probe.host || resolved.hostname,
         option: 'hubcloud', optionLabel: candidate.label || candidate.server || 'HubCloud download mirror',
         via: 'hubcloud-' + candidate.optionType, server: candidate.server || candidate.label || '',
-        serverPriority: Number(candidate.serverPriority) || getHubCloudServerPriority(candidate.label, candidate.href),
+        serverPriority: candidate.serverPriority == null ? getHubCloudServerPriority(candidate.label, candidate.href) : Number(candidate.serverPriority),
         redirects: Number(probe.redirects) || 0, verified: true,
         filename: String(probe.filename || '').trim(), contentLength: Number(probe.contentLength) || 0,
         contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
@@ -1109,7 +1109,8 @@ function createDownloadLinkResolver(options = {}) {
     const successful = attempts.map((attempt, index) =>
       attempt.status === 'fulfilled' && attempt.value ? { result: attempt.value, index } : null
     ).filter(Boolean).sort((a, b) =>
-      (Number(a.result.serverPriority) || 10) - (Number(b.result.serverPriority) || 10)
+      (a.result.serverPriority == null ? 10 : Number(a.result.serverPriority))
+        - (b.result.serverPriority == null ? 10 : Number(b.result.serverPriority))
       || (Number(b.result.speedMbps) || 0) - (Number(a.result.speedMbps) || 0)
       || a.index - b.index
     );
