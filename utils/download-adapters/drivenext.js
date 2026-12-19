@@ -56,7 +56,7 @@ function extractDriveNextCandidates(html, currentUrl) {
     ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
     const label = [ownLabel, heading].filter(Boolean).join(' ').slice(0, 240).trim();
 
-    if (/\b(?:watch\s*online|play\s*online|stream\s*online|tutorial|telegram|join\s*group|subscribe|vpn|privacy|dmca|contact|support|facebook|youtube|instagram|twitter|whatsapp|report\s*abuse|login|sign\s*up)\b/i.test(label)) return;
+    if (/\b(?:watch\s*online|play\s*online|stream\s*online|tutorial|telegram|join\s*group|subscribe|vpn|privacy|dmca|contact|support|facebook|youtube|instagram|twitter|whatsapp|report\s*abuse|login|sign\s*up|tg\s*cloud)\b/i.test(label)) return;
 
     const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
       || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
