@@ -30,18 +30,16 @@ test('resolver prevents provider-page navigation first and runs even when no pop
   assert.doesNotMatch(watchJs, /popup\.location\.replace\(originalUrl\)/);
   assert.match(watchJs, /fetch\('\/api\/downloads\/resolve'/);
   assert.match(watchJs, /setDownloadResolveAction\('dlResolveOpenLink', resolvedUrl/);
-  assert.ok(watchJs.includes("'dlResolveOriginalLink'") && watchJs.includes('originalUrl'));
-  assert.match(watchJs, /Direct link could not be verified/);
-  assert.match(watchJs, /original provider page/);
+  assert.doesNotMatch(watchJs, /dlResolveOriginalLink|Open original provider page manually/);
+  assert.match(watchJs, /Automatic redirect and re-scraping could not verify a direct file/);
   assert.ok(!watchJs.includes('window.location.assign(originalUrl)'));
 });
 
-test('watch page exposes automatic GDFlix fallback status and an emergency link in the loading overlay', () => {
+test('watch page exposes only automatic resolution and verified download actions', () => {
   assert.match(watchHtml, /id="dlResolveOverlay"/);
   assert.match(watchHtml, /id="dlResolveOpenLink"/);
-  assert.match(watchHtml, /id="dlResolveOriginalLink"/);
-  assert.match(watchHtml, /Open original provider page manually/);
   assert.match(watchHtml, /id="dlResolveDismiss"/);
+  assert.doesNotMatch(watchHtml, /dlResolveOriginalLink|dlResolveManualStep|dlResolveGeneratedUrl|dlResolveGeneratedVerify/);
   assert.match(watchHtml, /aria-live="polite"/);
   assert.match(watchHtml, /watch\.js\?v=[^"]+/);
   assert.match(watchHtml, /watch\.css\?v=[^"]+/);
@@ -64,12 +62,10 @@ test('untrusted provider metadata is escaped before being emitted in download ro
 });
 
 
-test('DriveNext interaction keeps XLOOP open and supports manual generated-link verification', () => {
-  assert.match(watchHtml, /id="dlResolveManualStep"/);
-  assert.match(watchHtml, /id="dlResolveGeneratedUrl"/);
-  assert.match(watchHtml, /id="dlResolveGeneratedVerify"/);
-  assert.ok(watchJs.includes("mode: 'generated'"));
-  assert.ok(watchJs.includes('showVerifiedDownload(payload)'));
-  assert.ok(watchJs.includes('will not automate ad clicks or bypass the gate'));
-  assert.ok(watchCss.includes('.dl-resolve-manual-input'));
+test('DriveNext interaction never asks the user to open a provider page or paste another URL', () => {
+  assert.doesNotMatch(watchHtml, /dlResolveManualStep|dlResolveGeneratedUrl|dlResolveGeneratedVerify|dlResolveOriginalLink/);
+  assert.doesNotMatch(watchJs, /Paste the generated URL|paste the next generated URL|mode: 'generated'|dlResolveGeneratedUrl/);
+  assert.doesNotMatch(watchJs, /dlResolveOriginalLink|Open original provider page manually/);
+  assert.doesNotMatch(watchCss, /dl-resolve-manual/);
+  assert.match(watchJs, /no unverified link was marked ready/);
 });
