@@ -97,6 +97,110 @@ function extractDriveNextZipDiskCandidates(html, currentUrl) {
   return extractDriveNextCandidates(html, currentUrl)
     .filter(candidate => candidate.option === 'zipdisk');
 }
+function extractDriveNextAdMarkup(html, currentUrl) {
+  const $ = cheerio.load(String(html || '').slice(0, 1_500_000));
+  let page;
+  try { page = new URL(currentUrl); } catch (_) { return null; }
+
+  let adsAssetUrl = '';
+  const scriptHosts = [];
+  $('script[src]').each((_, element) => {
+    const normalized = normalizePublishedUrl($(element).attr('src'), currentUrl);
+    if (!normalized) return;
+    try {
+      const target = new URL(normalized);
+      if (!scriptHosts.includes(target.hostname)) scriptHosts.push(target.hostname);
+      if (target.origin === page.origin && target.pathname === '/resource/ads.js') {
+        adsAssetUrl = target.origin + target.pathname;
+      }
+    } catch (_) { /* Ignore malformed script references. */ }
+  });
+
+  const adIframes = [];
+  $('iframe[src]').each((_, element) => {
+    const normalized = normalizePublishedUrl($(element).attr('src'), currentUrl);
+    if (!normalized) return;
+    try {
+      const target = new URL(normalized);
+      adIframes.push({
+        host: target.hostname,
+        path: target.pathname,
+        title: String($(element).attr('title') || '').slice(0, 100),
+      });
+    } catch (_) { /* Ignore malformed iframe references. */ }
+  });
+
+  const adContainers = [];
+  const seenContainers = new Set();
+  $('#adblockNotice, [id^="ad-"], [id^="ads-"], [class~="ad"], [class*="ad-"], [class*="ads"], [data-ad], [data-ads], [data-adslot]').each((_, element) => {
+    const node = $(element);
+    const id = String(node.attr('id') || '').slice(0, 80);
+    const className = String(node.attr('class') || '').slice(0, 120);
+    const key = id + '|' + className;
+    if (seenContainers.has(key) || adContainers.length >= 20) return;
+    seenContainers.add(key);
+    adContainers.push({
+      tag: String(element.name || '').toLowerCase(),
+      id,
+      className,
+      text: node.text().replace(/\s+/g, ' ').trim().slice(0, 180),
+      iframeCount: node.find('iframe').length,
+    });
+  });
+
+  const gateControls = [];
+  $('[onclick]').each((_, element) => {
+    const handler = String($(element).attr('onclick') || '');
+    if (!/AdsGate\s*\.\s*gateClick\s*\(/i.test(handler)) return;
+    gateControls.push({
+      tag: String(element.name || '').toLowerCase(),
+      id: String($(element).attr('id') || '').slice(0, 80),
+      label: $(element).text().replace(/\s+/g, ' ').trim().slice(0, 100),
+    });
+  });
+
+  const adblockNotice = $('#adblockNotice').text().replace(/\s+/g, ' ').trim().slice(0, 240);
+  return {
+    adsAssetUrl: adsAssetUrl || '',
+    scriptHosts: scriptHosts.slice(0, 12),
+    adIframes: adIframes.slice(0, 12),
+    adContainers,
+    gateControls: gateControls.slice(0, 8),
+    adblockNotice,
+  };
+}
+
+function summarizeDriveNextAdsScript(script, scriptUrl) {
+  const source = String(script || '').slice(0, 250_000);
+  const mechanisms = [];
+  if (/popunder/i.test(source)) mechanisms.push('popunder');
+  if (/\bbanner\b/i.test(source)) mechanisms.push('banner');
+  if (/\badblock|adsbox\b/i.test(source)) mechanisms.push('adblock-detection');
+  if (/AdsGate|gateClick/i.test(source)) mechanisms.push('provider-gate-handler');
+
+  const externalHosts = [];
+  const urls = source.match(/https?:\/\/[^'"\s)]+/gi) || [];
+  for (const raw of urls) {
+    try {
+      const host = new URL(raw).hostname.toLowerCase();
+      if (host && host !== new URL(scriptUrl).hostname && !externalHosts.includes(host)) {
+        externalHosts.push(host);
+      }
+    } catch (_) { /* Ignore non-URL script strings. */ }
+    if (externalHosts.length >= 12) break;
+  }
+
+  return {
+    asset: '/resource/ads.js',
+    bytes: Buffer.byteLength(source),
+    mechanisms,
+    externalAdHosts: externalHosts,
+    hasDeferredAdLoader: /loadDeferredPopunders/i.test(source),
+    hasBannerInjector: /injectOne/i.test(source),
+    hasAdblockProbe: /adsbox|bait/i.test(source),
+  };
+}
+
 function hasGatedDriveNextAction(html) {
   const source = String(html || '').slice(0, 1_500_000);
   const $ = cheerio.load(source);
@@ -143,6 +247,7 @@ function createDriveNextAdapter({
     const attempted = new Set();
     const trace = [];
     const successful = [];
+    const adInventories = [];
     let interactionRequired = false;
     let candidateCount = 0;
 
@@ -293,6 +398,66 @@ function createDriveNextAdapter({
       }
 
       addTrace({ type: 'html-page', url: safeUrl(current.href), depth: current.depth, bytes: body.length });
+
+      // Scrape public ad markup and the provider's same-origin ad script as text only.
+      // Do not execute ad JavaScript, follow advertiser URLs, or synthesize gate clicks.
+      const adMarkup = extractDriveNextAdMarkup(body, current.href);
+      if (adMarkup) {
+        let adScriptSummary = null;
+        if (adMarkup.adsAssetUrl) {
+          try {
+            const assetPage = await requestPage(adMarkup.adsAssetUrl, {
+              timeoutMs: Math.min(7_000, Math.max(1, deadline - Date.now())),
+              deadline,
+              maxBytes: 250_000,
+              signal,
+              headers: { referer: current.href },
+            });
+            const assetStatus = Number(assetPage && assetPage.statusCode) || 0;
+            const assetHeaders = assetPage && assetPage.headers || {};
+            const assetType = String(assetHeaders['content-type'] || assetHeaders['Content-Type'] || '').toLowerCase();
+            if (assetStatus >= 200 && assetStatus < 300
+              && (!assetType || /javascript|ecmascript|text\/plain/i.test(assetType))) {
+              adScriptSummary = summarizeDriveNextAdsScript(assetPage.body, adMarkup.adsAssetUrl);
+            }
+          } catch (error) {
+            if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+            adScriptSummary = {
+              asset: '/resource/ads.js',
+              fetchError: String(error && (error.code || error.message) || 'asset-fetch-failed').slice(0, 100),
+            };
+          }
+        }
+
+        const inventory = {
+          page: safeUrl(current.href),
+          adblockNotice: Boolean(adMarkup.adblockNotice),
+          adblockNoticeText: adMarkup.adblockNotice,
+          adScriptFound: Boolean(adMarkup.adsAssetUrl),
+          adScriptSummary,
+          externalScriptHosts: adMarkup.scriptHosts,
+          adIframeCount: adMarkup.adIframes.length,
+          adIframeHosts: [...new Set(adMarkup.adIframes.map(item => item.host))].slice(0, 12),
+          adContainers: adMarkup.adContainers,
+          gateControls: adMarkup.gateControls,
+        };
+        if (adInventories.length < 12) adInventories.push(inventory);
+        addTrace({
+          type: 'provider-ad-inventory',
+          page: inventory.page,
+          adblockNotice: inventory.adblockNotice,
+          adScriptFound: inventory.adScriptFound,
+          adMechanisms: adScriptSummary && adScriptSummary.mechanisms || [],
+          externalAdHosts: adScriptSummary && adScriptSummary.externalAdHosts || [],
+          adIframeCount: inventory.adIframeCount,
+          adContainers: adMarkup.adContainers.map(item => ({
+            id: item.id,
+            className: item.className,
+            text: item.text,
+          })).slice(0, 8),
+        });
+      }
+
       if (hasGatedDriveNextAction(body)) {
         interactionRequired = true;
         addTrace({
@@ -349,6 +514,7 @@ function createDriveNextAdapter({
       error.resolutionTrace = trace.slice(0, 60);
       error.pagesVisited = visited.size;
       error.candidatesChecked = candidateCount;
+      error.adInventory = adInventories.slice(0, 12);
       throw error;
     }
 
@@ -359,6 +525,7 @@ function createDriveNextAdapter({
     error.resolutionTrace = trace.slice(0, 60);
     error.pagesVisited = visited.size;
     error.candidatesChecked = candidateCount;
+    error.adInventory = adInventories.slice(0, 12);
     throw error;
   };
 }
@@ -369,5 +536,7 @@ module.exports = {
   extractDriveNextCandidates,
   extractDriveNextZipDiskCandidates,
   hasGatedDriveNextAction,
+  extractDriveNextAdMarkup,
+  summarizeDriveNextAdsScript,
   createDriveNextAdapter,
 };
