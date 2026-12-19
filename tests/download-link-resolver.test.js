@@ -17,6 +17,7 @@ const {
   getHubCloudServerPriority,
   isHubCloudHost,
   isItsFridayHost,
+  isItsFridayStageHost,
   extractItsFridayGenerateAction,
   extractItsFridayResponseTarget,
   classifyResolverSource,
@@ -951,6 +952,88 @@ test('ItsFriday response parser recognizes JSON and refresh targets but never su
     source
   );
   assert.equal(externalForm, null);
+});
+
+
+test('ItsFriday follows a generated DriveNext page and verifies the final file URL', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/chain-id';
+  const driveNextPage = 'https://dl1.drivenext.cfd/dl/5ttug3e';
+  const generateAction = 'https://dl1.drivenext.cfd/generate/5ttug3e';
+  const finalUrl = 'https://cdn.example/final-movie.mkv';
+  const requested = [];
+  const probed = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      requested.push({ url, method: options.method || 'GET', headers: options.headers || {} });
+      if (url === source) {
+        return htmlPage('<a href="' + driveNextPage + '">Generate Link</a>');
+      }
+      if (url === driveNextPage) {
+        return {
+          ...htmlPage(
+            '<form action="/generate/5ttug3e" method="POST">' +
+            '<input type="hidden" name="token" value="drive-next-token">' +
+            '<button type="submit">Generate Link</button>' +
+            '</form>'
+          ),
+          headers: { 'content-type': 'text/html', 'set-cookie': ['dn_session=stage; Path=/; Secure'] },
+        };
+      }
+      if (url === generateAction && options.method === 'POST') {
+        assert.match(options.headers.cookie, /dn_session=stage/);
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ data: { downloadUrl: finalUrl } }),
+        };
+      }
+      throw new Error('Unexpected ItsFriday / DriveNext request: ' + url);
+    },
+    probeDownload: async url => {
+      probed.push(url);
+      return url === finalUrl
+        ? { ok: true, resolvedUrl: finalUrl, host: 'cdn.example', redirects: 0, filename: 'final-movie.mkv', contentType: 'video/x-matroska', speedMbps: 80 }
+        : { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.resolvedUrl, finalUrl);
+  assert.equal(result.option, 'itsfriday');
+  assert.equal(result.via, 'itsfriday-generate-link');
+  assert.equal(result.verified, true);
+  assert.deepEqual(requested.map(item => [item.url, item.method]), [
+    [source, 'GET'],
+    [driveNextPage, 'GET'],
+    [generateAction, 'POST'],
+  ]);
+  assert.equal(probed.includes(finalUrl), true);
+  assert.equal(isItsFridayStageHost('dl1.drivenext.cfd'), true);
+  assert.equal(isItsFridayStageHost('drivenext.cfd.evil.example'), false);
+});
+
+test('ItsFriday does not fetch untrusted external HTML as an intermediate page', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/untrusted-chain';
+  const untrusted = 'https://untrusted.example/generate/file';
+  const requested = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requested.push(url);
+      if (url === source) return htmlPage('<a href="' + untrusted + '">Generate Link</a>');
+      throw new Error('Untrusted page must not be fetched');
+    },
+    probeDownload: async () => ({ ok: false, reason: 'not-a-file-response' }),
+  });
+
+  await assert.rejects(
+    resolver.resolve(source),
+    error => error.code === 'NO_WORKING_DOWNLOAD_LINK'
+  );
+  assert.deepEqual(requested, [source]);
 });
 
 test('ItsFriday worker /dl URL is verified as a direct redirecting download and never cached', async () => {
