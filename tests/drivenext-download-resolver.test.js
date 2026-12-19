@@ -8,6 +8,8 @@ const {
   extractDriveNextCandidates,
   extractDriveNextZipDiskCandidates,
   hasGatedDriveNextAction,
+  isDownloadWrapperHost,
+  extractDriveNextScriptCandidates,
 } = require('../utils/download-link-resolver');
 
 function htmlPage(body) {
@@ -24,6 +26,114 @@ test('DriveNext host matching accepts observed roots and rejects lookalikes', ()
   assert.equal(isDriveNextHost('drivenext.store'), true);
   assert.equal(isDriveNextHost('dl1.drivenext.cfd.evil.example'), false);
   assert.equal(isDriveNextHost('notdrivenext.cfd'), false);
+});
+
+test('download wrapper host recognition is exact and excludes arbitrary pages.dev hosts', () => {
+  assert.equal(isDownloadWrapperHost('busycdn.instadl.rest'), true);
+  assert.equal(isDownloadWrapperHost('instavids.pages.dev'), true);
+  assert.equal(isDownloadWrapperHost('fastdl-one.pages.dev'), true);
+  assert.equal(isDownloadWrapperHost('other.pages.dev'), false);
+  assert.equal(isDownloadWrapperHost('instavids.pages.dev.evil.example'), false);
+});
+
+test('DriveNext script scraper extracts explicit download variables but ignores ad destinations', () => {
+  const script = [
+    'const generatedDownloadUrl = "https://mirror.example/files/movie.mkv?token=FIXTURE";',
+    'const bannerUrl = "https://banner-ad.example/campaign/open";',
+    'window.location.href = "https://popunder-ad.example/open";',
+  ].join('\\n');
+  const found = extractDriveNextScriptCandidates(script, 'https://dl1.drivenext.cfd/dl/source');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].href, 'https://mirror.example/files/movie.mkv?token=FIXTURE');
+  assert.match(found[0].label, /generatedDownloadUrl/);
+});
+
+test('BusyCDN redirects to InstaVids and resolves its published URL without a second paste', async () => {
+  const source = 'https://busycdn.instadl.rest/instant/source?bytes=1401085714';
+  const landing = 'https://instavids.pages.dev/?url=' +
+    encodeURIComponent('https://video-downloads.googleusercontent.com/movie.mkv');
+  const file = 'https://video-downloads.googleusercontent.com/movie.mkv';
+  const requests = [];
+  const probes = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomains: ['gdflix.vip'],
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return { statusCode: 302, headers: { location: landing }, body: '' };
+      if (url === landing) return htmlPage('<div class="loading">Please wait</div><a id="vd" href="#"><button>Download Here</button></a>');
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => {
+      probes.push(url);
+      if (url === file) return {
+        ok: true, resolvedUrl: file, host: 'video-downloads.googleusercontent.com',
+        contentType: 'video/x-matroska', filename: 'movie.mkv',
+        contentLength: 123456, speedMbps: 12,
+      };
+      return { ok: false, reason: 'not-a-file-response', statusCode: 200 };
+    },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, file);
+  assert.equal(result.filename, 'movie.mkv');
+  assert.deepEqual(requests, [source, landing]);
+  assert.ok(probes.includes(file));
+  assert.deepEqual(result.providerChain, ['download-wrapper', 'intermediate']);
+});
+
+test('a gated DriveNext page still yields independently published data-download URLs', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/gated-public-link';
+  const file = 'https://mirror.example/files/movie.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomains: ['gdflix.vip'],
+    requestPage: async () => htmlPage(
+      '<button data-download-url="' + file + '" onclick="AdsGate.gateClick(event, this)">Generate Link</button>'
+    ),
+    probeDownload: async url => url === file ? {
+      ok: true, resolvedUrl: file, host: 'mirror.example',
+      contentType: 'video/x-matroska', filename: 'movie.mkv', speedMbps: 20,
+    } : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, file);
+  assert.equal(result.host, 'mirror.example');
+});
+
+test('DriveNext scrapes same-origin download scripts without executing them or opening ad URLs', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/script-stage';
+  const scriptUrl = 'https://dl1.drivenext.cfd/assets/download.js';
+  const file = 'https://mirror.example/downloads/movie.mkv';
+  const requests = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomains: ['gdflix.vip'],
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return htmlPage(
+        '<script src="/assets/download.js"></script>' +
+        '<button onclick="AdsGate.gateClick(event, this)">Generate Link</button>'
+      );
+      if (url === scriptUrl) return {
+        statusCode: 200,
+        headers: { 'content-type': 'application/javascript; charset=utf-8' },
+        body: 'const generatedDownloadUrl = "' + file + '";',
+      };
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => url === file ? {
+      ok: true, resolvedUrl: file, host: 'mirror.example',
+      contentType: 'video/x-matroska', filename: 'movie.mkv', speedMbps: 18,
+    } : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, file);
+  assert.ok(requests.includes(scriptUrl));
+  assert.equal(requests.some(url => /banner-ad|popunder-ad/.test(url)), false);
 });
 
 test('DriveNext parser extracts only published ZipDisk anchors and deliberately ignores TG Cloud', () => {

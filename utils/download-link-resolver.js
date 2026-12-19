@@ -5,7 +5,15 @@ const https = require('node:https');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const cheerio = require('cheerio');
-const { isDriveNextHost, createDriveNextAdapter, extractDriveNextCandidates, extractDriveNextZipDiskCandidates, hasGatedDriveNextAction } = require('./download-adapters/drivenext');
+const {
+  isDriveNextHost,
+  isDownloadWrapperHost,
+  createDriveNextAdapter,
+  extractDriveNextCandidates,
+  extractDriveNextScriptCandidates,
+  extractDriveNextZipDiskCandidates,
+  hasGatedDriveNextAction,
+} = require('./download-adapters/drivenext');
 
 const DEFAULT_BASE_DOMAINS = [
   'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
@@ -839,6 +847,7 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
           return { ok: false, reason: 'invalid-landing-target' };
         }
         current = nextTarget;
+        hop -= 1; // Landing-page unwrapping is not an HTTP redirect.
         continue;
       } catch (_) {
         return { ok: false, reason: 'invalid-landing-target' };
@@ -1101,7 +1110,15 @@ function createDownloadLinkResolver(options = {}) {
     sourceName: 'ItsFriday',
     viaPrefix: 'itsfriday-to-drivenext',
   });
-
+  // Exact observed BusyCDN/FastDL/InstaVids hosts are routed through this bounded
+  // redirect/page scraper; arbitrary pages.dev hosts remain unsupported.
+  const resolveDownloadWrappers = createDriveNextAdapter({
+    requestPage,
+    probeDownload: probeDriveNextDownload,
+    isSourceHost: isDownloadWrapperHost,
+    sourceName: 'Download wrapper',
+    viaPrefix: 'download-wrapper',
+  });
 
   async function fetchHubCloudGeneratorPage(rawPageUrl, deadline, signal, referer = '') {
     const target = normalizeHttpsUrl(rawPageUrl);
@@ -1415,12 +1432,15 @@ async function withHubCloudProbeLock(rawUrl, task) {
     const initial = normalizeHttpsUrl(rawUrl);
     const sourceProvider = isDriveNextHost(initial.hostname)
       ? 'drivenext'
-      : classifyResolverSource(initial.hostname, baseDomains, intermediateDomains);
+      : isDownloadWrapperHost(initial.hostname)
+        ? 'download-wrapper'
+        : classifyResolverSource(initial.hostname, baseDomains, intermediateDomains);
     if (!sourceProvider) {
       const error = new Error('This URL is not on a configured download provider domain');
       error.code = 'UNSUPPORTED_SOURCE_HOST'; throw error;
     }
     if (sourceProvider === 'drivenext') return resolveDriveNext(initial, { ...resolveOptions, deadline });
+    if (sourceProvider === 'download-wrapper') return resolveDownloadWrappers(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'hubcloud') return resolveHubCloud(initial, resolveOptions);
     if (sourceProvider === 'itsfriday') return resolveItsFriday(initial, resolveOptions);
 
@@ -1793,7 +1813,9 @@ module.exports = {
   isHubCloudHost,
   isItsFridayHost,
   isDriveNextHost,
+  isDownloadWrapperHost,
   extractDriveNextCandidates,
+  extractDriveNextScriptCandidates,
   extractDriveNextZipDiskCandidates,
   hasGatedDriveNextAction,
   classifyResolverSource,

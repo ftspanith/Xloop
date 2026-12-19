@@ -1363,3 +1363,154 @@ test('manual generated-link verification only returns a URL after a positive fil
     error => error.code === 'NO_WORKING_DOWNLOAD_LINK'
   );
 });
+
+
+function mockFastDlProbeHttp(t, respond) {
+  const https = require('node:https');
+  const { EventEmitter } = require('node:events');
+  const calls = [];
+
+  t.mock.method(https, 'request', (options, callback) => {
+    calls.push({ hostname: options.hostname, path: options.path });
+
+    const request = new EventEmitter();
+    request.setTimeout = () => request;
+    request.destroy = error => {
+      if (error) request.emit('error', error);
+      return request;
+    };
+
+    request.end = () => {
+      const spec = respond(options);
+      const response = new EventEmitter();
+      response.statusCode = spec.statusCode;
+      response.headers = spec.headers || {};
+      response.resume = () => {};
+      response.destroy = () => {};
+
+      callback(response);
+
+      if (spec.statusCode >= 200 && spec.statusCode < 300) {
+        if (spec.body !== undefined) response.emit('data', Buffer.from(spec.body));
+        response.emit('end');
+      }
+    };
+
+    return request;
+  });
+
+  return calls;
+}
+
+test('FastDL landing unwrap does not consume redirect budget', async t => {
+  const calls = mockFastDlProbeHttp(t, options => {
+    if (options.hostname === 'edge.example' && options.path === '/start') {
+      return { statusCode: 302, headers: { location: 'https://cdn.example/mirror' } };
+    }
+    if (options.hostname === 'cdn.example' && options.path === '/mirror') {
+      return { statusCode: 302, headers: { location: '/files/movie.mkv' } };
+    }
+    if (options.hostname === 'cdn.example' && options.path === '/files/movie.mkv') {
+      return {
+        statusCode: 200,
+        headers: { 'content-type': 'application/octet-stream', 'content-length': '10' },
+        body: 'movie-data',
+      };
+    }
+    throw new Error('Unexpected probe: ' + options.hostname + options.path);
+  });
+
+  const landing = 'https://fastdl-one.pages.dev/?url=' +
+    encodeURIComponent('https://edge.example/start');
+
+  const result = await probeFinalDownloadUrl(landing, {
+    allowedDomains: ['edge.example', 'cdn.example'],
+    lookupAddresses: publicLookup,
+    maxRedirects: 2,
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.resolvedUrl, 'https://cdn.example/files/movie.mkv');
+  assert.equal(result.redirects, 2);
+  assert.equal(result.contentType, 'application/octet-stream');
+  assert.equal(calls.length, 3);
+});
+
+test('FastDL rejects missing, malformed and self-referencing landing targets', async () => {
+  const missing = await probeFinalDownloadUrl(
+    'https://fastdl-one.pages.dev/',
+    { lookupAddresses: publicLookup }
+  );
+  assert.deepEqual(missing, { ok: false, reason: 'missing-landing-target' });
+
+  const malformed = await probeFinalDownloadUrl(
+    'https://fastdl-one.pages.dev/?url=' + encodeURIComponent('javascript:alert(1)'),
+    { lookupAddresses: publicLookup }
+  );
+  assert.deepEqual(malformed, { ok: false, reason: 'invalid-landing-target' });
+
+  const selfReference = await probeFinalDownloadUrl(
+    'https://fastdl-one.pages.dev/?url=' +
+      encodeURIComponent('https://fastdl-one.pages.dev/next'),
+    { lookupAddresses: publicLookup }
+  );
+  assert.deepEqual(selfReference, { ok: false, reason: 'invalid-landing-target' });
+});
+
+test('FastDL rejects unallowlisted destinations and private DNS addresses', async () => {
+  const disallowed = await probeFinalDownloadUrl(
+    'https://fastdl-one.pages.dev/?url=' +
+      encodeURIComponent('https://other.example/file'),
+    {
+      allowedDomains: ['cdn.example'],
+      lookupAddresses: publicLookup,
+    }
+  );
+  assert.equal(disallowed.ok, false);
+  assert.equal(disallowed.reason, 'destination-not-allowlisted');
+
+  await assert.rejects(
+    () => probeFinalDownloadUrl(
+      'https://fastdl-one.pages.dev/?url=' +
+        encodeURIComponent('https://cdn.example/file'),
+      {
+        lookupAddresses: async () => [{ address: '127.0.0.1', family: 4 }],
+      }
+    ),
+    error => error.code === 'BLOCKED_HOST'
+  );
+});
+
+test('FastDL final HTML response is not accepted as a downloadable file', async t => {
+  mockFastDlProbeHttp(t, () => ({
+    statusCode: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': '28',
+    },
+    body: '<html>not a download</html>',
+  }));
+
+  const result = await probeFinalDownloadUrl('https://cdn.example/file', {
+    lookupAddresses: publicLookup,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'not-a-file-response');
+});
+
+test('FastDL destination redirect loops are detected', async t => {
+  const calls = mockFastDlProbeHttp(t, () => ({
+    statusCode: 302,
+    headers: { location: 'https://cdn.example/start' },
+  }));
+
+  const result = await probeFinalDownloadUrl('https://cdn.example/start', {
+    lookupAddresses: publicLookup,
+    maxRedirects: 3,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'redirect-loop');
+  assert.equal(calls.length, 1);
+});

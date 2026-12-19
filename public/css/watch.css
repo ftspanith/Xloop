@@ -1822,29 +1822,3 @@
 }
 
 
-.dl-resolve-manual {
-  display: grid;
-  gap: 9px;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-color, rgba(255,255,255,.12));
-  text-align: left;
-}
-.dl-resolve-manual[hidden] { display: none; }
-.dl-resolve-manual-title { margin: 0; font-weight: 700; }
-.dl-resolve-manual-copy { margin: 0; color: var(--text-muted, #9ca3af); font-size: .9rem; line-height: 1.45; }
-.dl-resolve-manual-label { font-size: .82rem; font-weight: 600; }
-.dl-resolve-manual-input {
-  width: 100%;
-  min-width: 0;
-  padding: 11px 12px;
-  border: 1px solid var(--border-color, rgba(255,255,255,.2));
-  border-radius: 10px;
-  background: var(--surface-2, rgba(255,255,255,.06));
-  color: inherit;
-  font: inherit;
-}
-.dl-resolve-manual-input:focus-visible { outline: 2px solid var(--accent, #8b5cf6); outline-offset: 2px; }
-.dl-resolve-manual-submit { width: 100%; cursor: pointer; }
-.dl-resolve-manual-submit:disabled { opacity: .6; cursor: wait; }
-.dl-resolve-manual-error { min-height: 0; margin: 0; color: var(--danger, #f87171); font-size: .82rem; }
