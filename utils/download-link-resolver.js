@@ -5,7 +5,7 @@ const https = require('node:https');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const cheerio = require('cheerio');
-const { isDriveNextHost, createDriveNextAdapter, extractDriveNextZipDiskCandidates, hasGatedDriveNextAction } = require('./download-adapters/drivenext');
+const { isDriveNextHost, createDriveNextAdapter, extractDriveNextCandidates, extractDriveNextZipDiskCandidates, hasGatedDriveNextAction } = require('./download-adapters/drivenext');
 
 const DEFAULT_BASE_DOMAINS = [
   'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
@@ -313,18 +313,19 @@ function extractIndexCandidates(html, currentUrl) {
 
 function getHubCloudServerPriority(label, href = '') {
   const value = (String(label || '') + ' ' + String(href || '')).toLowerCase();
-  // First-choice delivery families are a preference tier, not an advertised Gbps guarantee.
-  if (/\b(?:cloudflare|cf[\s_-]*storage|r2|s3|aws)\b/.test(value)) return 0;
-  if (/\b(?:cf[\s_-]*worker|worker|googleusercontent)\b/.test(value)) return 1;
-  if (/\bfsl[\s_-]*v?2\b/.test(value)) return 2;
-  if (/\b(?:fast[\s_-]*(?:dl|cloud)|fastdl)\b/.test(value)) return 3;
-  if (/\bfsl\b/.test(value)) return 4;
-  if (/\bhubcdn\b/.test(value)) return 5;
-  if (/\bbuzzserver\b/.test(value)) return 6;
-  if (/\bmega\b/.test(value)) return 7;
-  if (/\bdownload\s+file\b/.test(value)) return 8;
-  if (/\bindex\b|\bfile\s+list\b/.test(value)) return 9;
-  return 10;
+  // Preference is only a tie-breaker after all verified mirrors have been speed-tested.
+  if (/\b(?:insta(?:nt)?\s*(?:dl\s*)?10\s*gbps|10\s*gbps\s*insta(?:nt)?)\b/.test(value)) return 0;
+  if (/\b(?:cloudflare|cf[\s_-]*storage|r2|s3|aws)\b/.test(value)) return 1;
+  if (/\b(?:cf[\s_-]*worker|worker|googleusercontent)\b/.test(value)) return 2;
+  if (/\bfsl[\s_-]*v?2\b/.test(value)) return 3;
+  if (/\b(?:fast[\s_-]*(?:dl|cloud)|fastdl)\b/.test(value)) return 4;
+  if (/\bfsl\b/.test(value)) return 5;
+  if (/\bhubcdn\b/.test(value)) return 6;
+  if (/\bbuzzserver\b/.test(value)) return 7;
+  if (/\bmega\b/.test(value)) return 8;
+  if (/\bdownload\s+file\b/.test(value)) return 9;
+  if (/\bindex\b|\bfile\s+list\b/.test(value)) return 10;
+  return 11;
 }
 function decodeHubCloudBase64(value) {
   const raw = String(value || '').trim();
@@ -393,7 +394,8 @@ function extractHubCloudServerLinks(html, currentUrl) {
     const host = target.hostname.toLowerCase();
     let optionType = 'other';
     let serverType = 'direct';
-    if (/\bbuzzserver\b/.test(text)) { optionType = 'buzz'; serverType = 'buzz'; }
+    if (/\b(?:insta(?:nt)?\s*(?:dl\s*)?10\s*gbps|10\s*gbps\s*insta(?:nt)?)\b/.test(text)) optionType = 'instant-10gbps';
+    else if (/\bbuzzserver\b/.test(text)) { optionType = 'buzz'; serverType = 'buzz'; }
     else if (/\bfsl[\s_-]*v?2\b/.test(text)) optionType = 'fsl-v2';
     else if (/\bfsl\s+server\b/.test(text)) optionType = 'fsl';
     else if (/\bs3\s+server\b|\baws\s+s3\b/.test(text)) optionType = 's3';
@@ -945,7 +947,10 @@ function normalizePreference(value) {
 function fastestVerified(results) {
   return (results || [])
     .filter(Boolean)
-    .sort((a, b) => (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0))[0] || null;
+    .sort((a, b) =>
+      (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+      || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
+    )[0] || null;
 }
 
 function createDownloadLinkResolver(options = {}) {
@@ -1109,9 +1114,9 @@ function createDownloadLinkResolver(options = {}) {
     const successful = attempts.map((attempt, index) =>
       attempt.status === 'fulfilled' && attempt.value ? { result: attempt.value, index } : null
     ).filter(Boolean).sort((a, b) =>
-      (a.result.serverPriority == null ? 10 : Number(a.result.serverPriority))
-        - (b.result.serverPriority == null ? 10 : Number(b.result.serverPriority))
-      || (Number(b.result.speedMbps) || 0) - (Number(a.result.speedMbps) || 0)
+      (Number(b.result.speedMbps) || 0) - (Number(a.result.speedMbps) || 0)
+      || (a.result.serverPriority == null ? 11 : Number(a.result.serverPriority))
+        - (b.result.serverPriority == null ? 11 : Number(b.result.serverPriority))
       || a.index - b.index
     );
     if (successful.length) {
@@ -1363,6 +1368,7 @@ function createDownloadLinkResolver(options = {}) {
           contentLength: Number(probe.contentLength) || 0,
           contentType: String(probe.contentType || ''),
           speedMbps: Number(probe.speedMbps) || 0,
+          optionPriority: Math.max(0, preference.indexOf(optionType)) || (preference.includes(optionType) ? 0 : preference.length),
           probeDurationMs,
         };
       }
@@ -1481,20 +1487,16 @@ function createDownloadLinkResolver(options = {}) {
           : null)
         .filter(Boolean)
         .sort((a, b) =>
-          (Number(a.result.optionDurationMs) || 0) - (Number(b.result.optionDurationMs) || 0)
+          // Compare measured download throughput first. The configured order
+          // (Instant DL, Cloud R2, FSL V2, ...) is a tie-breaker only.
+          (Number(b.result.speedMbps) || 0) - (Number(a.result.speedMbps) || 0)
+          || (Number(a.result.optionPriority) || 0) - (Number(b.result.optionPriority) || 0)
+          || (Number(a.result.optionDurationMs) || 0) - (Number(b.result.optionDurationMs) || 0)
           || a.index - b.index
         );
 
       if (successful.length) {
-        // An Index link is the slower listing-page route. Prefer a verified
-        // Instant DL result whenever both are available, even if the Index
-        // file probe happened to finish first. If Instant DL failed, keep the
-        // existing fastest-verified fallback behavior.
-        const preferredInstant = byType.has('index')
-          ? successful.find(item => item.result.option === 'instant')
-          : null;
-        const selected = preferredInstant || successful[0];
-        const { probeDurationMs, optionDurationMs, ...winner } = selected.result;
+        const { probeDurationMs, optionDurationMs, optionPriority, ...winner } = successful[0].result;
         return winner;
       }
 
@@ -1542,6 +1544,7 @@ module.exports = {
   isHubCloudHost,
   isItsFridayHost,
   isDriveNextHost,
+  extractDriveNextCandidates,
   extractDriveNextZipDiskCandidates,
   hasGatedDriveNextAction,
   classifyResolverSource,
