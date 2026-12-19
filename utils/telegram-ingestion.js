@@ -79,10 +79,10 @@ function isJunkTelegramUrl(value) {
   try {
     const parsed = new URL(url);
     if (parsed.hostname.toLowerCase() === 'itsfriday.apexes.workers.dev') {
-      return !/^\\/dl\\/[a-z0-9_-]{4,}\\/?$/i.test(parsed.pathname) || !!parsed.username || !!parsed.password;
+      return !/^\/dl\/[a-z0-9_-]{4,}\/?$/i.test(parsed.pathname) || !!parsed.username || !!parsed.password;
     }
   } catch (_) { return true; }
-  if (/workers\\.dev/i.test(url)) return !WORKERS_DEV_ALLOW_EXT.test(url);
+  if (/workers\.dev/i.test(url)) return !WORKERS_DEV_ALLOW_EXT.test(url);
   try {
     const parsed = new URL(url);
     // Reject bare homepage/root links ("https://gdflix.dev/") with no file/drive/pack path
