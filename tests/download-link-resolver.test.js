@@ -1092,6 +1092,67 @@ test('ItsFriday follows its published redirect into DriveNext and reports a real
   assert.deepEqual(requests, [source, drivenext]);
 });
 
+test('ItsFriday redirect captures DriveNext ad inventory without visiting advertiser URLs', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/ad-inventory';
+  const drivenext = 'https://dl1.drivenext.cfd/dl/ad-inventory';
+  const adsAsset = 'https://dl1.drivenext.cfd/resource/ads.js';
+  const requests = [];
+  const adsScript = [
+    "const popunderUrl = 'https://popunder-ad.example/campaign/open';",
+    "const bannerUrl = 'https://banner-ad.example/creative/load';",
+    'function loadDeferredPopunders() {}',
+    'function injectOne() {}',
+    "const bait = 'adsbox adblock';",
+    'const gateClick = window.AdsGate;',
+  ].join('\n');
+  const html = [
+    '<div id="adblockNotice" class="alert error">Ad blocker detected. Ads keep this free service running.</div>',
+    '<script src="/resource/ads.js?v=1"></script>',
+    '<iframe src="https://ad-frame.example/slot/1" title="sponsored"></iframe>',
+    '<button id="genBtn" onclick="AdsGate.gateClick(\'generate-link\', generateLink)">Generate Link</button>',
+  ].join('');
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return { statusCode: 302, headers: { location: drivenext }, body: '' };
+      if (url === drivenext) return htmlPage(html);
+      if (url === adsAsset) {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/javascript; charset=utf-8' },
+          body: adsScript,
+        };
+      }
+      throw new Error('Unexpected external asset navigation: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'not-a-direct-file' }),
+  });
+
+  await assert.rejects(resolver.resolve(source), error => {
+    assert.equal(error.code, 'PROVIDER_INTERACTION_REQUIRED');
+    assert.match(error.message, /ItsFriday redirects to a DriveNext page/);
+    assert.equal(error.adInventory.length, 1);
+    const inventory = error.adInventory[0];
+    assert.equal(inventory.adblockNotice, true);
+    assert.equal(inventory.adScriptFound, true);
+    assert.equal(inventory.adIframeCount, 1);
+    assert.deepEqual(inventory.adScriptSummary.mechanisms, [
+      'popunder', 'banner', 'adblock-detection', 'provider-gate-handler',
+    ]);
+    assert.deepEqual(inventory.adScriptSummary.externalAdHosts.sort(), [
+      'banner-ad.example', 'popunder-ad.example',
+    ]);
+    assert.ok(error.resolutionTrace.some(item => item.type === 'provider-ad-inventory'));
+    return true;
+  });
+
+  assert.deepEqual(requests, [source, drivenext, adsAsset]);
+  assert.equal(requests.some(url => /popunder-ad|banner-ad|ad-frame/.test(url)), false);
+});
+
 test('ItsFriday to DriveNext to intermediate pages resolves a new server to its verified final file', async () => {
   const source = 'https://itsfriday.apexes.workers.dev/dl/full-chain';
   const drivenext = 'https://dl1.drivenext.cfd/dl/full-chain';
