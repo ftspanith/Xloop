@@ -58,11 +58,17 @@ The observed DriveNext page wrapped Generate Link and provider-button actions wi
 
 | Provider | Existing implementation state | Required approach |
 | --- | --- | --- |
-| GDFlix | Existing option extraction and provider actions in `utils/download-link-resolver.js` | Preserve current behaviour; isolate/refactor only with regression coverage |
-| HubCloud / DriveHub | Existing page and mirror extraction | Keep its own page parser and server-priority rules |
+| GDFlix | Existing Instant DL / Cloud / Fast / Index extraction and page actions | Probe available options concurrently; choose the highest measured Mbps. Instant DL is the preferred tie-breaker, followed by Cloud R2, FSL V2, Direct Server MGT, Cloud, Fast DL, and Index |
+| HubCloud / DriveHub | Dedicated mirror extraction including Instant 10Gbps, Cloudflare/R2/S3, CF Worker, FSL V2, FastDL, HubCDN, and other published servers | Probe all bounded candidates in parallel; highest measured Mbps wins. Instant 10Gbps is the preferred tie-breaker, then Cloudflare/R2/S3, CF Worker, FSL V2, FastDL, and remaining tiers |
 | ItsFriday | Existing dedicated worker verification | Keep exact-host matching and direct media validation |
-| DriveNext | Dedicated gate-aware adapter; only a published, ungated ZipDisk URL is probed | Verified ZipDisk file responses through the shared range verifier; `AdsGate`-wrapped actions return `PROVIDER_INTERACTION_REQUIRED`; InstantDL v3 remains disabled until its exact POST contract and additional samples are validated |
+| DriveNext | Dedicated gate-aware adapter; InstantDL v3 is the first candidate and ZipDisk is the fallback | Probe both published direct-file URLs in parallel; highest measured Mbps wins, with InstantDL v3 winning a tie. `AdsGate`-wrapped controls still return `PROVIDER_INTERACTION_REQUIRED`; no provider gate is bypassed and non-file InstantDL landing pages are not treated as downloads |
 | FilePress, FileBee, AppDrive, TMBCloud, and other imported hosts | Recognized by ingestion; not all need an intermediate resolver | Keep direct-provider behaviour unless a real multi-stage flow is observed; add a separate adapter only when its own pattern is captured |
+
+## Live download selection
+
+For GDFlix, HubCloud, and DriveNext, provider option names and advertised bandwidth claims establish the preferred tie-break order only. The resolver probes eligible published candidates concurrently with a bounded HTTP Range request, requires a verified file response, and compares the measured sample throughput (speedMbps). The fastest verified response wins; when measured speeds tie or are unavailable, the provider-specific preference order is used. This avoids selecting a slower link solely because its label says Cloudflare, 10Gbps, Instant, or another premium tier.
+
+DriveNext InstantDL v3 is attempted before ZipDisk by preference, but its observed worker-page JSON generation flow is not synthesized from an assumed payload. If the link is not itself a verified direct file, ZipDisk remains eligible. A source page that requires an AdsGate interaction continues to return an interaction-required result so the visitor can complete the provider's own step.
 
 ## MongoDB and UI invariants
 
