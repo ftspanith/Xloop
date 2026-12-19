@@ -107,6 +107,30 @@ test('DriveNext uses the fastest verified route; InstantDL v3 wins only on a spe
   assert.equal(result.speedMbps, 180);
 });
 
+test('DriveNext InstantDL v3 wins when live download speeds are tied', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/instant-tie';
+  const instant = 'https://instant.example/movie.mkv';
+  const zipdisk = 'https://test.god-loki.workers.dev/dl/file-tie';
+  const resolver = createDownloadLinkResolver({
+    baseDomains: ['gdflix.vip'],
+    intermediateDomains: ['hubcloud.ist'],
+    requestPage: async () => htmlPage([
+      '<div class="card"><h3>InstantDL v3</h3><a href="' + instant + '">Download</a></div>',
+      '<div class="card"><h3>ZipDisk</h3><a href="' + zipdisk + '">Download</a></div>',
+    ].join('')),
+    probeDownload: async url => ({
+      ok: true,
+      resolvedUrl: url,
+      host: new URL(url).hostname,
+      redirects: 0,
+      speedMbps: 64,
+    }),
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(result.resolvedUrl, instant);
+  assert.equal(result.option, 'drivenext-instantdl-v3');
+});
+
 test('DriveNext AdsGate controls require provider-side interaction and are never submitted or bypassed', async () => {
   const source = 'https://dl1.drivenext.cfd/dl/sample-token';
   const gated = '<button onclick="AdsGate.gateClick(event, this)">Generate Link</button><button>ZipDisk</button>';
