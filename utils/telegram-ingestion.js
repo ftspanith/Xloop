@@ -22,6 +22,7 @@ const {
 const HOST_PRIORITY = [
   'GDFlix',       // 1st: fastest, most reliable
   'HubCloud',     // 2nd
+  'ItsFriday',    // Dedicated worker-based download endpoint
   'TMBCloud',     // 3rd
   'FilePress',    // 4th
   'DTFlix',       // 5th
@@ -45,6 +46,7 @@ const ALLOWED_PROVIDERS = new Set([
   'FileBee',
   'DriveNext',
   'AppDrive',
+  'ItsFriday',
 ]);
 
 function isAllowedTelegramDownloadUrl(value) {
@@ -72,7 +74,15 @@ const WORKERS_DEV_ALLOW_EXT = /\.(mkv|mp4|m4v|avi|webm|mov|zip|rar|7z)([?#]|$)/i
 function isJunkTelegramUrl(value) {
   const url = String(value || '');
   if (!url) return true;
-  if (/workers\.dev/i.test(url)) return !WORKERS_DEV_ALLOW_EXT.test(url);
+  // ItsFriday intentionally publishes opaque /dl/<id> routes without a file extension.
+  // Accept only the exact observed worker host and path shape.
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.toLowerCase() === 'itsfriday.apexes.workers.dev') {
+      return !/^\\/dl\\/[a-z0-9_-]{4,}\\/?$/i.test(parsed.pathname) || !!parsed.username || !!parsed.password;
+    }
+  } catch (_) { return true; }
+  if (/workers\\.dev/i.test(url)) return !WORKERS_DEV_ALLOW_EXT.test(url);
   try {
     const parsed = new URL(url);
     // Reject bare homepage/root links ("https://gdflix.dev/") with no file/drive/pack path
@@ -237,7 +247,7 @@ function extractTelegramLinks(inputMessages, account = '1') {
             url,
             bypassedUrl:    null,
             sourceAccount:  String(message.sourceAccount || account || '1'),
-            isFast:         /gdflix|hubcloud|gdlink|tmbcloud|fpgo|filebee|filepress|drivenext|appdrive|dtflix/i.test(url),
+            isFast:         /gdflix|hubcloud|itsfriday|gdlink|tmbcloud|fpgo|filebee|filepress|drivenext|appdrive|dtflix/i.test(url),
             imdbId:         parsed.imdbId || null,
             tmdbIdHint:     parsed.tmdbIdHint || null,
             date:           message.date || message.date_unixtime || null,
