@@ -424,6 +424,193 @@ function extractHubCloudServerLinks(html, currentUrl) {
   return candidates;
 }
 
+
+const ITSFRIDAY_MAX_CHAIN_HOPS = 9;
+const ITSFRIDAY_GENERATE_LABEL = /\b(?:generate(?:\s+(?:download|direct))?\s+link|generate\s+download|continue\s+to\s+download|download\s+now|direct\s+download|create\s+download|start\s+download|get\s+download\s+link|click\s+to\s+download)\b/i;
+
+function extractItsFridayJsonTarget(body, currentUrl) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(body || ''));
+  } catch (_) {
+    return '';
+  }
+
+  const targetKey = /^(?:url|uri|href|link|redirect|redirectto|location|downloadurl|downloadlink|generatedurl|generatedlink|visiturl|quickurl|directurl|nexturl|targeturl)$/i;
+  let visited = 0;
+  function visit(value, depth) {
+    if (depth > 6 || visited > 160 || value == null) return '';
+    if (typeof value === 'string') return '';
+    if (Array.isArray(value)) {
+      for (const item of value.slice(0, 30)) {
+        visited += 1;
+        const found = visit(item, depth + 1);
+        if (found) return found;
+      }
+      return '';
+    }
+    if (typeof value !== 'object') return '';
+    const entries = Object.entries(value);
+    entries.sort((a, b) => Number(targetKey.test(b[0])) - Number(targetKey.test(a[0])));
+    for (const [key, child] of entries) {
+      visited += 1;
+      if (targetKey.test(String(key)) && typeof child === 'string' && child.trim()) {
+        try {
+          return normalizeHttpsUrl(child.trim(), currentUrl).href;
+        } catch (_) {}
+      }
+      const found = visit(child, depth + 1);
+      if (found) return found;
+    }
+    return '';
+  }
+  return visit(parsed, 0);
+}
+
+function extractItsFridayGenerateAction(html, currentUrl) {
+  const $ = cheerio.load(String(html || ''));
+  let selected = null;
+
+  $('form').each((index, element) => {
+    if (selected) return;
+    const form = $(element);
+    const formMeta = [
+      form.attr('id'), form.attr('class'), form.attr('aria-label'),
+      form.attr('name'), form.text(),
+    ].filter(Boolean).join(' ');
+    let submitter = null;
+    form.find('button, input[type="submit"], input[type="button"]').each((buttonIndex, button) => {
+      if (submitter) return;
+      const node = $(button);
+      const label = [
+        node.text(), node.attr('value'), node.attr('aria-label'),
+        node.attr('title'), node.attr('id'), node.attr('class'),
+      ].filter(Boolean).join(' ');
+      if (ITSFRIDAY_GENERATE_LABEL.test(label)) submitter = node;
+    });
+    if (!submitter && !ITSFRIDAY_GENERATE_LABEL.test(formMeta)) return;
+
+    const rawAction = form.attr('action') || currentUrl;
+    let action;
+    try {
+      action = normalizeHttpsUrl(rawAction, currentUrl);
+    } catch (_) {
+      return;
+    }
+    // Only submit ordinary same-provider forms. External destinations are
+    // treated as links to verify, never as forms to which tokens are posted.
+    if (!isItsFridayHost(action.hostname)) return;
+
+    const fields = new URLSearchParams();
+    let fieldCount = 0;
+    form.find('input[name], select[name], textarea[name]').each((fieldIndex, field) => {
+      if (fieldCount >= 40) return;
+      const node = $(field);
+      if (node.is(':disabled')) return;
+      const name = String(node.attr('name') || '').trim();
+      if (!name || name.length > 128) return;
+      const tag = String(field.tagName || '').toLowerCase();
+      const type = String(node.attr('type') || '').toLowerCase();
+      if (tag === 'input' && ['button', 'submit', 'reset', 'file', 'password'].includes(type)) return;
+      if (tag === 'input' && ['checkbox', 'radio'].includes(type) && !node.is(':checked')) return;
+      let value = '';
+      if (tag === 'select') value = String(node.find('option:selected').first().attr('value') || node.find('option:selected').first().text() || '');
+      else value = String(node.attr('value') != null ? node.attr('value') : node.text() || '');
+      if (value.length > 4096) return;
+      fields.append(name, value);
+      fieldCount += 1;
+    });
+    if (submitter && submitter.attr('name')) {
+      const submitName = String(submitter.attr('name')).trim();
+      const submitValue = String(submitter.attr('value') || submitter.text() || '').trim();
+      if (submitName && submitName.length <= 128 && submitValue.length <= 512) fields.append(submitName, submitValue);
+    }
+
+    const method = String(form.attr('method') || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
+    if (method === 'GET') {
+      for (const [name, value] of fields.entries()) action.searchParams.append(name, value);
+      selected = { kind: 'url', href: action.href, method: 'GET', label: 'ItsFriday Generate Link form' };
+      return;
+    }
+    const body = fields.toString();
+    if (Buffer.byteLength(body, 'utf8') > 64 * 1024) return;
+    selected = {
+      kind: 'form',
+      href: action.href,
+      method: 'POST',
+      body,
+      contentType: 'application/x-www-form-urlencoded',
+      label: 'ItsFriday Generate Link form',
+    };
+  });
+
+  if (selected) return selected;
+
+  const selector = 'a[href], [data-href], [data-url], [data-download-url], [data-link], [onclick]';
+  $(selector).each((index, element) => {
+    if (selected) return;
+    const node = $(element);
+    const onclick = String(node.attr('onclick') || '');
+    const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
+      || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
+    const label = [
+      node.text(), node.attr('aria-label'), node.attr('title'),
+      node.attr('value'), node.attr('id'), node.attr('class'),
+      node.attr('data-action'),
+    ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    if (!ITSFRIDAY_GENERATE_LABEL.test(label)) return;
+    const rawHref = node.attr('href') || node.attr('data-download-url')
+      || node.attr('data-href') || node.attr('data-url')
+      || node.attr('data-link') || (jsTarget && jsTarget[1]) || '';
+    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+    try {
+      selected = {
+        kind: 'url',
+        href: normalizeHttpsUrl(rawHref, currentUrl).href,
+        method: 'GET',
+        label: label.slice(0, 120),
+      };
+    } catch (_) {}
+  });
+  return selected;
+}
+
+function extractItsFridayResponseTarget(page, currentUrl) {
+  const headers = page && page.headers || {};
+  const status = Number(page && page.statusCode) || 0;
+  const location = headers.location || headers.Location;
+  if ([301, 302, 303, 307, 308].includes(status) && location) {
+    try { return { kind: 'url', href: normalizeHttpsUrl(location, currentUrl).href, reason: 'http-redirect' }; } catch (_) {}
+  }
+
+  const body = String(page && page.body || '');
+  const jsonTarget = extractItsFridayJsonTarget(body, currentUrl);
+  if (jsonTarget) return { kind: 'url', href: jsonTarget, reason: 'json-response' };
+
+  const $ = cheerio.load(body);
+  const refresh = $('meta[http-equiv]').filter((_, element) =>
+    String($(element).attr('http-equiv') || '').toLowerCase() === 'refresh'
+  ).first().attr('content');
+  if (refresh) {
+    const match = String(refresh).match(/url\s*=\s*['"]?([^'"]+)['"]?/i);
+    if (match && match[1]) {
+      try { return { kind: 'url', href: normalizeHttpsUrl(match[1].trim(), currentUrl).href, reason: 'meta-refresh' }; } catch (_) {}
+    }
+  }
+
+  const action = extractItsFridayGenerateAction(body, currentUrl);
+  if (action) return action;
+
+  const scripts = $('script').map((_, node) => $(node).html() || '').get().join('\n');
+  const scriptTarget = scripts.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i)
+    || scripts.match(/window\.open\s*\(\s*['"]([^'"]+)['"]/i)
+    || scripts.match(/(?:var|let|const)\s+(?:generatedUrl|downloadUrl|redirectUrl|nextUrl)\s*=\s*['"]([^'"]+)['"]/i);
+  if (scriptTarget && scriptTarget[1]) {
+    try { return { kind: 'url', href: normalizeHttpsUrl(scriptTarget[1], currentUrl).href, reason: 'script-navigation' }; } catch (_) {}
+  }
+  return null;
+}
+
 function extractTaskAction(html, currentUrl, optionType) {
   if (!['cloud', 'instant'].includes(optionType)) return null;
   const $ = cheerio.load(String(html || ''));
@@ -1015,7 +1202,7 @@ function createDownloadLinkResolver(options = {}) {
 
   async function resolveHubCloud(initial, resolveOptions = {}) {
     const signal = resolveOptions.signal;
-    const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
+    const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
     const ensureActive = () => {
       if (signal && signal.aborted) { const error = new Error('Resolution was cancelled'); error.code = 'REQUEST_ABORTED'; throw error; }
       if (Date.now() >= deadline) { const error = new Error('The overall resolution time limit was reached'); error.code = 'REQUEST_TIMEOUT'; throw error; }
@@ -1116,26 +1303,151 @@ function createDownloadLinkResolver(options = {}) {
 
   async function resolveItsFriday(initial, resolveOptions = {}) {
     const signal = resolveOptions.signal;
-    const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
-    if (signal && signal.aborted) { const error = new Error('Resolution was cancelled'); error.code = 'REQUEST_ABORTED'; throw error; }
-    const probe = await probeDownload(initial.href, { signal, deadline, maxRedirects: 5 });
-    if (!probe || !probe.ok || !probe.resolvedUrl) {
-      const error = new Error('ItsFriday did not return a verified direct download');
-      error.code = 'NO_WORKING_DOWNLOAD_LINK'; throw error;
-    }
-    const resolved = normalizeHttpsUrl(probe.resolvedUrl);
-    return {
-      resolvedUrl: resolved.href, host: probe.host || resolved.hostname,
-      option: 'itsfriday', optionLabel: 'ItsFriday direct download', via: 'itsfriday-worker',
-      redirects: Number(probe.redirects) || 0, verified: true,
-      filename: String(probe.filename || '').trim(), contentLength: Number(probe.contentLength) || 0,
-      contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
+    const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    const visited = new Set();
+    let current = initial;
+    let referer = '';
+    let cookieHeader = '';
+    let prefetchedPage = null;
+    let actionRequests = 0;
+    let chainHops = 0;
+
+    const ensureActive = () => {
+      if (signal && signal.aborted) {
+        const error = new Error('Resolution was cancelled');
+        error.code = 'REQUEST_ABORTED';
+        throw error;
+      }
+      if (Date.now() >= deadline) {
+        const error = new Error('The overall ItsFriday resolution time limit was reached');
+        error.code = 'REQUEST_TIMEOUT';
+        throw error;
+      }
     };
+
+    for (let hop = 0; hop < ITSFRIDAY_MAX_CHAIN_HOPS; hop += 1) {
+      ensureActive();
+      const hasPrefetchedPage = Boolean(prefetchedPage && prefetchedPage.url === current.href);
+      if (visited.has(current.href)) {
+        const error = new Error('ItsFriday returned a repeated URL in its Generate Link chain');
+        error.code = 'REDIRECT_LOOP';
+        throw error;
+      }
+      visited.add(current.href);
+
+      let page;
+      if (hasPrefetchedPage) {
+        page = prefetchedPage.response;
+        prefetchedPage = null;
+      } else {
+        const provider = classifyResolverSource(current.hostname, baseDomains, intermediateDomains);
+        if (provider && provider !== 'itsfriday') {
+          const delegated = await resolve(current.href, { signal, deadline });
+          return {
+            ...delegated,
+            via: 'itsfriday-chain-' + String(delegated.via || delegated.option || provider),
+            chainHops,
+          };
+        }
+
+        const probe = await probeDownload(current.href, { signal, deadline, maxRedirects: 5 });
+        ensureActive();
+        if (probe && probe.ok && probe.resolvedUrl) {
+          const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+          return {
+            resolvedUrl: resolved.href,
+            host: probe.host || resolved.hostname,
+            option: 'itsfriday',
+            optionLabel: actionRequests || chainHops ? 'ItsFriday generated download' : 'ItsFriday direct download',
+            via: actionRequests || chainHops ? 'itsfriday-generate-link' : 'itsfriday-worker',
+            redirects: (Number(probe.redirects) || 0) + chainHops,
+            chainHops,
+            verified: true,
+            filename: String(probe.filename || '').trim(),
+            contentLength: Number(probe.contentLength) || 0,
+            contentType: String(probe.contentType || ''),
+            speedMbps: Number(probe.speedMbps) || 0,
+          };
+        }
+
+        if (!isItsFridayHost(current.hostname)) break;
+        const headers = {};
+        if (cookieHeader) headers.cookie = cookieHeader;
+        if (referer) {
+          try {
+            if (new URL(referer).hostname === current.hostname) headers.referer = referer;
+          } catch (_) {}
+        }
+        page = await requestPage(current.href, {
+          timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+          deadline,
+          maxBytes: MAX_HTML_BYTES,
+          headers,
+          signal,
+        });
+        cookieHeader = mergeCookieHeaders(cookieHeader, page && page.headers);
+      }
+
+      ensureActive();
+      const status = Number(page && page.statusCode) || 0;
+      const location = page && page.headers && (page.headers.location || page.headers.Location);
+      if ([301, 302, 303, 307, 308].includes(status) && location) {
+        const next = normalizeHttpsUrl(location, current.href);
+        if (next.hostname !== current.hostname) cookieHeader = '';
+        referer = current.href;
+        current = next;
+        chainHops += 1;
+        continue;
+      }
+      if (status < 200 || status >= 300) {
+        break;
+      }
+
+      const next = extractItsFridayResponseTarget(page, current.href);
+      if (!next || !next.href) break;
+      const target = normalizeHttpsUrl(next.href, current.href);
+
+      if (next.kind === 'form') {
+        if (actionRequests >= 3 || !isItsFridayHost(target.hostname)) break;
+        const actionHeaders = {
+          'content-type': next.contentType || 'application/x-www-form-urlencoded',
+          accept: 'application/json,text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+        };
+        if (cookieHeader) actionHeaders.cookie = cookieHeader;
+        if (current.hostname === target.hostname) actionHeaders.referer = current.href;
+        const actionResponse = await requestPage(target.href, {
+          method: next.method || 'POST',
+          body: next.body || '',
+          timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+          deadline,
+          maxBytes: MAX_HTML_BYTES,
+          headers: actionHeaders,
+          signal,
+        });
+        cookieHeader = mergeCookieHeaders(cookieHeader, actionResponse && actionResponse.headers);
+        referer = current.href;
+        current = target;
+        prefetchedPage = { url: current.href, response: actionResponse };
+        actionRequests += 1;
+        chainHops += 1;
+        continue;
+      }
+
+      if (target.href === current.href) break;
+      if (target.hostname !== current.hostname) cookieHeader = '';
+      referer = current.href;
+      current = target;
+      chainHops += 1;
+    }
+
+    const error = new Error('ItsFriday Generate Link chain did not reach a verified direct download');
+    error.code = 'NO_WORKING_DOWNLOAD_LINK';
+    throw error;
   }
 
   async function resolve(rawUrl, resolveOptions = {}) {
     const signal = resolveOptions.signal;
-    const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
+    const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
     const ensureActive = () => {
       if (signal && signal.aborted) {
         const error = new Error('Resolution was cancelled');
@@ -1525,6 +1837,8 @@ module.exports = {
   classifyDownloadOption,
   extractHubCloudDownloadPageLink,
   extractHubCloudServerLinks,
+  extractItsFridayGenerateAction,
+  extractItsFridayResponseTarget,
   getHubCloudServerPriority,
   isHubCloudHost,
   isItsFridayHost,
