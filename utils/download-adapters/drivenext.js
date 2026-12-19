@@ -70,14 +70,20 @@ function extractDriveNextZipDiskCandidates(html, currentUrl) {
 }
 
 function hasGatedDriveNextAction(html) {
-  const $ = cheerio.load(String(html || '').slice(0, 1_500_000));
-  const visible = $('body').text().replace(/\s+/g, ' ').trim();
-  if (!/\b(?:generate\s*link|instant\s*dl|zip\s*disk)\b/i.test(visible)) return false;
-  if (/AdsGate\s*\.\s*gateClick\s*\(/i.test(String(html || ''))) return true;
+  const source = String(html || '').slice(0, 1_500_000);
+  const $ = cheerio.load(source);
+  const visible = [
+    $('body').text(),
+    source.replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
+      .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' '),
+  ].join(' ').replace(/\\s+/g, ' ').trim();
+  if (!/\\b(?:generate\\s*link|instant\\s*dl|zip\\s*disk)\\b/i.test(visible)) return false;
+  if (/AdsGate\\s*\\.\\s*gateClick\\s*\\(/i.test(source)) return true;
   let gated = false;
   $('[onclick]').each((_, element) => {
     const handler = String($(element).attr('onclick') || '');
-    if (/AdsGate\s*\.\s*gateClick\s*\(/i.test(handler)) gated = true;
+    if (/AdsGate\\s*\\.\\s*gateClick\\s*\\(/i.test(handler)) gated = true;
   });
   return gated;
 }
