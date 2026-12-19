@@ -5,7 +5,7 @@ const https = require('node:https');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const cheerio = require('cheerio');
-const { isDriveNextHost, createDriveNextAdapter } = require('./download-adapters/drivenext');
+const { isDriveNextHost, createDriveNextAdapter, extractDriveNextZipDiskCandidates, hasGatedDriveNextAction } = require('./download-adapters/drivenext');
 
 const DEFAULT_BASE_DOMAINS = [
   'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
