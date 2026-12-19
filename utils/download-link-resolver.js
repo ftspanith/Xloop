@@ -1463,7 +1463,7 @@ function createDownloadLinkResolver(options = {}) {
       chainHops += 1;
     }
 
-    const error = new Error('ItsFriday Generate Link chain did not reach a verified direct download');
+    const error = new Error('ItsFriday / DriveNext Generate Link chain did not reach a verified direct download');
     error.code = 'NO_WORKING_DOWNLOAD_LINK';
     throw error;
   }
