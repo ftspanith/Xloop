@@ -52,6 +52,32 @@ function consumeRateLimit(key) {
   };
 }
 
+function sanitizeProviderAdInventory(items) {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, 6).map(item => {
+    const summary = item && item.adScriptSummary || {};
+    const safeStrings = (values, max = 12) => Array.isArray(values)
+      ? values.filter(value => typeof value === 'string')
+        .map(value => value.trim().slice(0, 120)).filter(Boolean).slice(0, max)
+      : [];
+    return {
+      page: typeof item.page === 'string' ? item.page.slice(0, 300) : '',
+      adblockNoticePresent: Boolean(item.adblockNotice),
+      adsScriptFound: Boolean(item.adScriptFound),
+      adsScriptBytes: Math.max(0, Math.min(250_000, Number(summary.bytes) || 0)),
+      adMechanisms: safeStrings(summary.mechanisms, 8),
+      externalAdHosts: safeStrings(summary.externalAdHosts, 12),
+      adIframeCount: Math.max(0, Math.min(20, Number(item.adIframeCount) || 0)),
+      adIframeHosts: safeStrings(item.adIframeHosts, 12),
+      gateControlLabels: Array.isArray(item.gateControls)
+        ? item.gateControls.slice(0, 8).map(control =>
+          String(control && control.label || '').trim().slice(0, 100)
+        ).filter(Boolean)
+        : [],
+    };
+  });
+}
+
 router.post('/resolve', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -110,9 +136,13 @@ router.post('/resolve', async (req, res) => {
       PAGE_TOO_LARGE: 'The provider page exceeded the allowed size.',
       UPSTREAM_STATUS: 'The provider returned an error response.',
     };
+    const adDiagnostics = code === 'PROVIDER_INTERACTION_REQUIRED'
+      ? sanitizeProviderAdInventory(error && error.adInventory)
+      : [];
     return res.status(status).json({
       code,
       message: messages[code] || 'The download link could not be resolved. The original link can still be opened.',
+      ...(adDiagnostics.length ? { adDiagnostics } : {}),
     });
   } finally {
     if (releaseSlot) releaseSlot();
@@ -120,6 +150,7 @@ router.post('/resolve', async (req, res) => {
 });
 
 router.isSameOriginRequest = isSameOriginRequest;
+router.sanitizeProviderAdInventory = sanitizeProviderAdInventory;
 router.getResolverQueueStats = () => resolverLimiter.getStats();
 
 module.exports = router;
