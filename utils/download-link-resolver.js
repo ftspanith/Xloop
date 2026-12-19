@@ -66,8 +66,12 @@ function isHostWithinAnyDomain(hostname, domains) {
 }
 
 const ITSFRIDAY_WORKER_HOST = 'itsfriday.apexes.workers.dev';
+const DEFAULT_ITSFRIDAY_CHAIN_DOMAINS = ['drivenext.cfd'];
 function isItsFridayHost(hostname) {
   return String(hostname || '').toLowerCase().replace(/\.$/, '') === ITSFRIDAY_WORKER_HOST;
+}
+function isItsFridayStageHost(hostname, chainDomains = DEFAULT_ITSFRIDAY_CHAIN_DOMAINS) {
+  return isItsFridayHost(hostname) || isHostWithinAnyDomain(hostname, chainDomains);
 }
 function getHubCloudDomains(domains = DEFAULT_INTERMEDIATE_DOMAINS) {
   return (domains || []).filter(domain => /^(?:hubcloud|drivehub)\./i.test(String(domain || '')));
@@ -426,7 +430,7 @@ function extractHubCloudServerLinks(html, currentUrl) {
 
 
 const ITSFRIDAY_MAX_CHAIN_HOPS = 9;
-const ITSFRIDAY_GENERATE_LABEL = /\b(?:generate(?:\s+(?:download|direct))?\s+link|generate\s+download|continue\s+to\s+download|download\s+now|direct\s+download|create\s+download|start\s+download|get\s+download\s+link|click\s+to\s+download)\b/i;
+const ITSFRIDAY_GENERATE_LABEL = /\b(?:generate(?:\s+(?:download|direct))?\s+link|generate\s+download|continue\s+to\s+download|download\s+(?:now|link)|direct\s+download|create\s+download|start\s+download|get\s+download\s+link|click\s+to\s+download)\b/i;
 
 function extractItsFridayJsonTarget(body, currentUrl) {
   let parsed;
@@ -467,7 +471,7 @@ function extractItsFridayJsonTarget(body, currentUrl) {
   return visit(parsed, 0);
 }
 
-function extractItsFridayGenerateAction(html, currentUrl) {
+function extractItsFridayGenerateAction(html, currentUrl, chainDomains = DEFAULT_ITSFRIDAY_CHAIN_DOMAINS) {
   const $ = cheerio.load(String(html || ''));
   let selected = null;
 
@@ -499,7 +503,7 @@ function extractItsFridayGenerateAction(html, currentUrl) {
     }
     // Only submit ordinary same-provider forms. External destinations are
     // treated as links to verify, never as forms to which tokens are posted.
-    if (!isItsFridayHost(action.hostname)) return;
+    if (!isItsFridayStageHost(action.hostname, chainDomains)) return;
 
     const fields = new URLSearchParams();
     let fieldCount = 0;
@@ -575,7 +579,7 @@ function extractItsFridayGenerateAction(html, currentUrl) {
   return selected;
 }
 
-function extractItsFridayResponseTarget(page, currentUrl) {
+function extractItsFridayResponseTarget(page, currentUrl, chainDomains = DEFAULT_ITSFRIDAY_CHAIN_DOMAINS) {
   const headers = page && page.headers || {};
   const status = Number(page && page.statusCode) || 0;
   const location = headers.location || headers.Location;
@@ -598,7 +602,7 @@ function extractItsFridayResponseTarget(page, currentUrl) {
     }
   }
 
-  const action = extractItsFridayGenerateAction(body, currentUrl);
+  const action = extractItsFridayGenerateAction(body, currentUrl, chainDomains);
   if (action) return action;
 
   const scripts = $('script').map((_, node) => $(node).html() || '').get().join('\n');
@@ -1157,6 +1161,10 @@ function createDownloadLinkResolver(options = {}) {
     options.finalDomains || process.env.GDFLIX_REDIRECT_DOMAINS || '',
     DEFAULT_FINAL_DOMAINS
   );
+  const itsFridayChainDomains = parseDomainOptions(
+    options.itsFridayChainDomains || process.env.ITSFRIDAY_CHAIN_DOMAINS || '',
+    DEFAULT_ITSFRIDAY_CHAIN_DOMAINS
+  );
   const preference = normalizePreference(options.optionPreference || process.env.GDFLIX_DOWNLOAD_PREFERENCE || '');
   const lookupAddresses = options.lookupAddresses || lookupPublicAddresses;
   const requestPage = options.requestPage || ((url, requestOptions) =>
@@ -1381,7 +1389,7 @@ function createDownloadLinkResolver(options = {}) {
           };
         }
 
-        if (!isItsFridayHost(current.hostname)) break;
+        if (!isItsFridayStageHost(current.hostname, itsFridayChainDomains)) break;
         const headers = {};
         if (cookieHeader) headers.cookie = cookieHeader;
         if (referer) {
@@ -1414,12 +1422,12 @@ function createDownloadLinkResolver(options = {}) {
         break;
       }
 
-      const next = extractItsFridayResponseTarget(page, current.href);
+      const next = extractItsFridayResponseTarget(page, current.href, itsFridayChainDomains);
       if (!next || !next.href) break;
       const target = normalizeHttpsUrl(next.href, current.href);
 
       if (next.kind === 'form') {
-        if (actionRequests >= 3 || !isItsFridayHost(target.hostname)) break;
+        if (actionRequests >= 3 || !isItsFridayStageHost(target.hostname, itsFridayChainDomains)) break;
         const actionHeaders = {
           'content-type': next.contentType || 'application/x-www-form-urlencoded',
           accept: 'application/json,text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
@@ -1853,6 +1861,7 @@ module.exports = {
   getHubCloudServerPriority,
   isHubCloudHost,
   isItsFridayHost,
+  isItsFridayStageHost,
   classifyResolverSource,
   responseLooksLikeDownload,
   probeFinalDownloadUrl,
