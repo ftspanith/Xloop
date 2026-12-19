@@ -970,9 +970,14 @@ function createDownloadLinkResolver(options = {}) {
     requestHtmlPage(url, { ...requestOptions, lookupAddresses }));
   const probeDownload = options.probeDownload || ((url, probeOptions) =>
     probeFinalDownloadUrl(url, { ...probeOptions, lookupAddresses, allowedDomains: finalDomains }));
+  // GDFLIX_REDIRECT_DOMAINS is a GDFlix-specific restriction. DriveNext's
+  // published ZipDisk worker is verified with the same SSRF checks but not
+  // accidentally rejected by that unrelated environment setting.
+  const probeDriveNextDownload = options.probeDriveNextDownload || options.probeDownload || ((url, probeOptions) =>
+    probeFinalDownloadUrl(url, { ...probeOptions, lookupAddresses }));
 
   // DriveNext has its own page contract and is kept outside the GDFlix/HubCloud parsers.
-  const resolveDriveNext = createDriveNextAdapter({ requestPage, probeDownload });
+  const resolveDriveNext = createDriveNextAdapter({ requestPage, probeDownload: probeDriveNextDownload });
 
 
   async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', initialCookies = '') {
