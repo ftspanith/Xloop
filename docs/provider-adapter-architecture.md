@@ -61,7 +61,7 @@ The observed DriveNext page wrapped Generate Link and provider-button actions wi
 | GDFlix | Existing option extraction and provider actions in `utils/download-link-resolver.js` | Preserve current behaviour; isolate/refactor only with regression coverage |
 | HubCloud / DriveHub | Existing page and mirror extraction | Keep its own page parser and server-priority rules |
 | ItsFriday | Existing dedicated worker verification | Keep exact-host matching and direct media validation |
-| DriveNext | One sample verified; not yet integrated | Dedicated adapter; InstantDL primary and ZipDisk fallback only after access flow and more samples are validated |
+| DriveNext | Dedicated gate-aware adapter; only a published, ungated ZipDisk URL is probed | Verified ZipDisk file responses through the shared range verifier; `AdsGate`-wrapped actions return `PROVIDER_INTERACTION_REQUIRED`; InstantDL v3 remains disabled until its exact POST contract and additional samples are validated |
 | FilePress, FileBee, AppDrive, TMBCloud, and other imported hosts | Recognized by ingestion; not all need an intermediate resolver | Keep direct-provider behaviour unless a real multi-stage flow is observed; add a separate adapter only when its own pattern is captured |
 
 ## MongoDB and UI invariants
@@ -70,4 +70,4 @@ The observed DriveNext page wrapped Generate Link and provider-button actions wi
 - Never persist generated URLs, one-time tokens, session cookies, or redirect destinations.
 - Every Download click performs a fresh resolution; no generated-link cache.
 - Auto Import, Manual Import, Scraper, TMDB matching, download ordering, movie/series/episode records, and unrelated providers must remain unchanged.
-- The public Download button continues using the existing watch-page overlay and resolver API. DriveNext is added to the same UI handoff, not to the import/save pipeline.
+- The public Download button continues using the existing watch-page overlay and resolver API. DriveNext is added to the same UI handoff, not to the import/save pipeline. The DriveNext adapter never calls `AdsGate.gateClick`, synthesizes interactive verification, or guesses the InstantDL API payload; when the provider requires that step, the UI opens the preserved source URL.
