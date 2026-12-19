@@ -687,7 +687,7 @@ function createDriveNextAdapter({
 
     if (interactionRequired) {
       const message = sourceName === 'ItsFriday'
-        ? 'ItsFriday redirected to DriveNext. XLOOP scraped the available HTML, first-party scripts and published links, but no independently accessible final download URL was found without the provider gate.'
+        ? 'ItsFriday redirects to a DriveNext page. XLOOP scraped the available HTML, first-party scripts and published links, but no independently accessible final download URL was found without the provider gate.'
         : sourceName === 'Download wrapper'
           ? 'The wrapped download page did not expose a verified file URL after its redirect and public-page stages were scraped.'
           : 'DriveNext exposed a Generate Link / AdsGate control but no independently published final download URL could be verified.';
