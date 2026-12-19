@@ -21,14 +21,14 @@ const shellPages = pageNames.filter(name => !['login.html', 'add-series.html'].i
 test('every admin route loads the shared XLOOP admin stylesheet', () => {
   for (const name of pageNames) {
     const html = fs.readFileSync(path.join(adminDir, name), 'utf8');
-    assert.ok(html.includes('/css/admin-portal.css?v=xloop-admin-portal-1'), name + ' must use the shared admin design system');
+    assert.match(html, /href="\/css\/admin-portal\.css\?v=xloop-admin-portal-\d+"/, name + ' must use the shared admin design system');
   }
 });
 
 test('every authenticated admin tool uses the shared navigation shell', () => {
   for (const name of shellPages) {
     const html = fs.readFileSync(path.join(adminDir, name), 'utf8');
-    assert.ok(html.includes('/js/admin-portal.js?v=xloop-admin-portal-1'), name + ' must use shared admin navigation');
+    assert.match(html, /src="\/js\/admin-portal\.js\?v=xloop-admin-portal-\d+"/, name + ' must use shared admin navigation');
   }
 });
 
@@ -37,7 +37,7 @@ test('shared admin shell JavaScript parses successfully', () => {
 });
 
 test('shared navigation groups all existing admin tools without dropping route destinations', () => {
-  for (const label of ['Workspace', 'Content', 'Ingestion', 'Maintenance']) {
+  for (const label of ['Workspace', 'Ingestion', 'Automation', 'Maintenance']) {
     assert.ok(shell.includes("label: '" + label + "'"), 'navigation group ' + label + ' is present');
   }
   for (const route of [

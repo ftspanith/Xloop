@@ -31,6 +31,7 @@ Vercel may run multiple isolated instances. Their in-memory queues are independe
 | `GDFLIX_INTERMEDIATE_DOMAINS` | Permitted provider interstitial domains | Known HubCloud/DriveHub/TMBCloud domains |
 | `GDFLIX_REDIRECT_DOMAINS` | Optional comma-separated destination-host allowlist | Empty |
 | `GDFLIX_DOWNLOAD_PREFERENCE` | Tie-break order when verified candidates have equal probe times | `cloud-r2,fsl-v2-r2,direct-server-mgt,cloud,fast,instant,index` |
+| `ITSFRIDAY_CHAIN_DOMAINS` | Additional provider page hosts allowed inside the ItsFriday/DriveNext generated-link chain | `drivenext.cfd` |
 
 `GDFLIX_REDIRECT_DOMAINS` takes hostnames, not button labels. When configured, each option URL and every redirect in its download chain must stay within that allowlist. With the default empty setting, candidates must still originate from a recognized provider option, use HTTPS, resolve only to public IP addresses and pass the file-response probe.
 
@@ -75,6 +76,10 @@ For a HubCloud-hosted second-stage page, XLOOP inspects published server buttons
 
 Server-family preference is applied before the short throughput sample: Cloudflare Storage/R2/S3 first, CF Worker/Googleusercontent second, then FSL V2, FastDL, FSL, HubCDN and other published servers. Each candidate still needs to pass a bounded HTTP Range file-response verification. The 256 KiB sample is used to compare links within the same tier; it is an initial signal, not a sustained-speed or Gbps guarantee. No provider button label is treated as a published bandwidth specification.
 
-ItsFriday `https://itsfriday.apexes.workers.dev/dl/<id>` URLs are treated as worker-issued download endpoints. XLOOP follows a limited HTTPS redirect chain and returns only a verified binary/attachment response. The worker URL and any resulting destination are not cached; each click repeats verification.
+ItsFriday `https://itsfriday.apexes.workers.dev/dl/<id>` URLs and DriveNext `*.drivenext.cfd` URLs are resolved on demand. The existing fast path first checks whether the URL already redirects to a verified file. If it returns a page instead, XLOOP inspects the ordinary Generate Link anchor or same-provider GET/POST form. It carries cookies and a same-host referer between normal page/form requests, and reads the next URL from HTTP redirects, JSON response fields, meta refresh or literal JavaScript navigation assignments. It does not execute arbitrary provider scripts.
 
-HubCloud host rotations include `hubcloud.ist`. The ItsFriday worker host is matched exactly, not by an untrusted substring. If a page requires interactive verification, returns a challenge, or does not expose a supported download response, XLOOP stops and leaves the original provider link available. It does not solve CAPTCHAs or bypass access controls.
+The chain can continue from ItsFriday to DriveNext and back to ItsFriday, and can hand off to the existing GDFlix or HubCloud resolvers. DriveNext is also accepted as a direct source URL. By default, only the exact ItsFriday worker host and the DriveNext domain (including its subdomains) are treated as HTML stage hosts. Additional stage domains can be added with `ITSFRIDAY_CHAIN_DOMAINS`; the resolver still applies HTTPS normalization, public-DNS checks, redirect/loop limits and the final binary/attachment probe. Unknown external HTML pages are not fetched, and forms are never submitted to an external host. A URL is returned to the watch page only after direct-file verification.
+
+Generated links, page cookies and form values remain in request memory only. They are never saved to MongoDB or reused across clicks. If the provider returns a challenge, CAPTCHA, unsupported page or an unverified destination, XLOOP stops and leaves the original provider page available. It does not solve CAPTCHAs or bypass access controls.
+
+HubCloud host rotations include `hubcloud.ist`. The ItsFriday worker host is matched exactly, not by an untrusted substring.
