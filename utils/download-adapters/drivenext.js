@@ -235,7 +235,10 @@ function createDriveNextAdapter({ requestPage, probeDownload }) {
       throw error;
     }
 
-    const candidates = extractDriveNextZipDiskCandidates(html, current.href);
+    // InstantDL v3 is the preferred published route, with ZipDisk as its
+    // provider-specific fallback. Both are probed in parallel; the live file
+    // throughput wins, while the route priority breaks a speed tie.
+    const candidates = extractDriveNextCandidates(html, current.href);
     const attempts = await Promise.allSettled(candidates.map(async candidate => {
       ensureActive();
       const started = Date.now();
@@ -246,9 +249,10 @@ function createDriveNextAdapter({ requestPage, probeDownload }) {
       return {
         resolvedUrl: resolved.href,
         host: result.host || resolved.hostname,
-        option: 'drivenext-zipdisk',
+        option: candidate.option === 'instantdl-v3' ? 'drivenext-instantdl-v3' : 'drivenext-zipdisk',
         optionLabel: candidate.label,
-        via: 'drivenext-zipdisk',
+        via: 'drivenext-' + candidate.option,
+        optionPriority: Number(candidate.priority) || 0,
         redirects: Number(result.redirects) || 0,
         verified: true,
         filename: String(result.filename || '').trim(),
@@ -263,15 +267,19 @@ function createDriveNextAdapter({ requestPage, probeDownload }) {
     const successful = attempts
       .filter(item => item.status === 'fulfilled' && item.value)
       .map(item => item.value)
-      .sort((a, b) => (a.probeDurationMs || 0) - (b.probeDurationMs || 0));
+      .sort((a, b) =>
+        (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+        || (Number(a.optionPriority) || 0) - (Number(b.optionPriority) || 0)
+        || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
+      );
     if (successful.length) {
-      const { probeDurationMs, ...winner } = successful[0];
+      const { probeDurationMs, optionPriority, ...winner } = successful[0];
       return winner;
     }
 
     const error = new Error(candidates.length
-      ? 'DriveNext ZipDisk links were found, but none passed direct-file verification'
-      : 'No ungated DriveNext ZipDisk URL was published on the accessible page');
+      ? 'DriveNext InstantDL v3 and ZipDisk URLs were found, but neither returned a verified direct-file response'
+      : 'No ungated DriveNext InstantDL v3 or ZipDisk URL was published on the accessible page');
     error.code = 'NO_WORKING_DOWNLOAD_LINK';
     throw error;
   };
