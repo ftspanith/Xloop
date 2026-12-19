@@ -26,11 +26,15 @@ function normalizePublishedUrl(rawValue, baseUrl) {
   }
 }
 
-function extractDriveNextZipDiskCandidates(html, currentUrl) {
+function extractDriveNextCandidates(html, currentUrl) {
   const $ = cheerio.load(String(html || '').slice(0, 1_500_000));
   const candidates = [];
   const seen = new Set();
-  const selector = 'a[href], a[data-href], a[data-url], a[data-download-url], a[data-link], [data-href], [data-url], [data-download-url], [data-link]';
+  const selector = [
+    'a[href]', 'button[href]', 'button[onclick]', '[role="button"][onclick]',
+    'a[data-href]', 'a[data-url]', 'a[data-download-url]', 'a[data-link]',
+    '[data-href]', '[data-url]', '[data-download-url]', '[data-link]',
+  ].join(', ');
 
   $(selector).each((_, element) => {
     const node = $(element);
@@ -49,26 +53,47 @@ function extractDriveNextZipDiskCandidates(html, currentUrl) {
     ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 
     // TG Cloud is deliberately not part of XLOOP's supported delivery flow.
-    if (/\btg\s*cloud\b/i.test(label) || !/\bzip\s*disk\b/i.test(label)) return;
+    if (/\btg\s*cloud\b/i.test(label)) return;
+
+    const instantDlV3 = /\b(?:instant\s*dl|instantdl|insta\s*dl)\b/i.test(label)
+      && /\bv\s*3\b|\bv3\b|\bversion\s*3\b/i.test(label);
+    const zipDisk = /\bzip\s*disk\b/i.test(label);
+    if (!instantDlV3 && !zipDisk) return;
+
     // Never invoke or replay AdsGate/provider click handlers on the server.
     if (/AdsGate\s*\.\s*gateClick\s*\(/i.test(onclick)) return;
 
+    const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
+      || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
     const rawTarget = [
       node.attr('href'),
       node.attr('data-download-url'),
       node.attr('data-href'),
       node.attr('data-url'),
       node.attr('data-link'),
+      jsTarget && jsTarget[1],
     ].find(value => value && !/^(?:#|javascript:|data:|mailto:|tel:)/i.test(String(value).trim()));
     const href = normalizePublishedUrl(rawTarget, currentUrl);
     if (!href || href === currentUrl || seen.has(href)) return;
     seen.add(href);
-    candidates.push({ href, label: 'ZipDisk', option: 'zipdisk' });
+    const option = instantDlV3 ? 'instantdl-v3' : 'zipdisk';
+    candidates.push({
+      href,
+      label: instantDlV3 ? 'InstantDL v3' : 'ZipDisk',
+      option,
+      priority: instantDlV3 ? 0 : 1,
+    });
   });
 
-  return candidates.slice(0, MAX_CANDIDATES);
+  return candidates
+    .sort((a, b) => a.priority - b.priority)
+    .slice(0, MAX_CANDIDATES);
 }
 
+function extractDriveNextZipDiskCandidates(html, currentUrl) {
+  return extractDriveNextCandidates(html, currentUrl)
+    .filter(candidate => candidate.option === 'zipdisk');
+}
 function hasGatedDriveNextAction(html) {
   const source = String(html || '').slice(0, 1_500_000);
   const $ = cheerio.load(source);
@@ -256,6 +281,7 @@ module.exports = {
   DRIVENEXT_ROOT_DOMAINS,
   isDriveNextHost,
   normalizePublishedUrl,
+  extractDriveNextCandidates,
   extractDriveNextZipDiskCandidates,
   hasGatedDriveNextAction,
   createDriveNextAdapter,
