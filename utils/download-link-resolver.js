@@ -436,7 +436,7 @@ function extractItsFridayJsonTarget(body, currentUrl) {
     return '';
   }
 
-  const targetKey = /^(?:url|uri|href|link|redirect|redirectto|location|downloadurl|downloadlink|generatedurl|generatedlink|visiturl|quickurl|directurl|nexturl|targeturl)$/i;
+  const targetKey = /^(?:url|uri|href|link|redirect(?:_?to)?|location|download(?:_?(?:url|link))?|generated_?(?:url|link)|visit_?url|quick_?url|direct_?(?:url|link)|next_?url|target_?url|file_?url|destination)$/i;
   let visited = 0;
   function visit(value, depth) {
     if (depth > 6 || visited > 160 || value == null) return '';
@@ -602,11 +602,18 @@ function extractItsFridayResponseTarget(page, currentUrl) {
   if (action) return action;
 
   const scripts = $('script').map((_, node) => $(node).html() || '').get().join('\n');
-  const scriptTarget = scripts.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i)
+  const directScriptTarget = scripts.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i)
     || scripts.match(/window\.open\s*\(\s*['"]([^'"]+)['"]/i)
-    || scripts.match(/(?:var|let|const)\s+(?:generatedUrl|downloadUrl|redirectUrl|nextUrl)\s*=\s*['"]([^'"]+)['"]/i);
+    || scripts.match(/(?:var|let|const)\s+(?:generatedUrl|downloadUrl|redirectUrl|nextUrl|finalUrl)\s*=\s*['"]([^'"]+)['"]/i);
+  const navigationVariable = scripts.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*([A-Za-z_$][\w$]*)/i)
+    || scripts.match(/window\.open\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/i);
+  const variableAssignment = navigationVariable
+    ? scripts.match(new RegExp('(?:var|let|const)\\s+' + navigationVariable[1] + '\\s*=\\s*([\\x22\\x27])([^\\x22\\x27]{1,4096})\\1'))
+    : null;
+  const scriptTarget = directScriptTarget || variableAssignment;
   if (scriptTarget && scriptTarget[1]) {
-    try { return { kind: 'url', href: normalizeHttpsUrl(scriptTarget[1], currentUrl).href, reason: 'script-navigation' }; } catch (_) {}
+    const rawTarget = directScriptTarget ? scriptTarget[1] : scriptTarget[2];
+    try { return { kind: 'url', href: normalizeHttpsUrl(rawTarget, currentUrl).href, reason: 'script-navigation' }; } catch (_) {}
   }
   return null;
 }
