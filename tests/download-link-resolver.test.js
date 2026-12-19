@@ -750,6 +750,8 @@ test('HubCloud resolves the real /drive page script link and extracts the publis
   assert.equal(isItsFridayHost('notitsfriday.apexes.workers.dev'), false);
   assert.equal(classifyResolverSource('hubcloud.ist', ['gdflix.vip'], ['hubcloud.ist']), 'hubcloud');
   assert.equal(classifyResolverSource('itsfriday.apexes.workers.dev', ['gdflix.vip'], ['hubcloud.ist']), 'itsfriday');
+  assert.equal(classifyResolverSource('dl1.drivenext.cfd', ['gdflix.vip'], ['hubcloud.ist']), 'drivenext');
+  assert.equal(classifyResolverSource('dl1.drivenext.cfd.evil.example', ['gdflix.vip'], ['hubcloud.ist']), '');
 });
 
 test('HubCloud download page exposes S3, Cloudflare Storage, CF Worker, FSLv2, FastDL and HubCDN mirrors', () => {
