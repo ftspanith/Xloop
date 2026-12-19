@@ -1142,3 +1142,64 @@ test('ItsFriday to DriveNext to intermediate pages resolves a new server to its 
   assert.ok(probes.includes(finalFile));
   assert.equal(JSON.stringify(result.resolutionTrace).includes('DO_NOT_LOG'), false);
 });
+
+
+test('DriveNext records same-origin ad asset and public ad inventory without visiting advertiser URLs', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/ad-inventory';
+  const adsAsset = 'https://dl1.drivenext.cfd/resource/ads.js';
+  const requests = [];
+  const adsScript = [
+    "const popunderUrl = 'https://popunder-ad.example/campaign/open';",
+    "const bannerUrl = 'https://banner-ad.example/creative/load';",
+    'function loadDeferredPopunders() {}',
+    'function injectOne() {}',
+    "const bait = 'adsbox adblock';",
+    'const gateClick = window.AdsGate;',
+  ].join('\n');
+  const html = [
+    '<div id="adblockNotice" class="alert error">Ad blocker detected. Ads keep this free service running.</div>',
+    '<script src="/resource/ads.js?v=1"></script>',
+    '<script src="https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE"></script>',
+    '<iframe src="https://ad-frame.example/slot/1" title="sponsored"></iframe>',
+    '<button id="genBtn" onclick="AdsGate.gateClick(event, this)">Generate Link</button>',
+  ].join('');
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return htmlPage(html);
+      if (url === adsAsset) {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/javascript; charset=utf-8' },
+          body: adsScript,
+        };
+      }
+      throw new Error('Unexpected external asset navigation: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'not-a-direct-file' }),
+  });
+
+  await assert.rejects(resolver.resolve(source), error => {
+    assert.equal(error.code, 'PROVIDER_INTERACTION_REQUIRED');
+    assert.equal(error.adInventory.length, 1);
+    const inventory = error.adInventory[0];
+    assert.equal(inventory.adblockNotice, true);
+    assert.equal(inventory.adScriptFound, true);
+    assert.equal(inventory.adIframeCount, 1);
+    assert.equal(inventory.adScriptSummary.asset, '/resource/ads.js');
+    assert.deepEqual(inventory.adScriptSummary.mechanisms, [
+      'popunder', 'banner', 'adblock-detection', 'provider-gate-handler',
+    ]);
+    assert.deepEqual(inventory.adScriptSummary.externalAdHosts.sort(), [
+      'banner-ad.example', 'popunder-ad.example',
+    ]);
+    assert.ok(error.resolutionTrace.some(item => item.type === 'provider-ad-inventory'));
+    return true;
+  });
+
+  assert.deepEqual(requests, [source, adsAsset]);
+  assert.equal(requests.some(url => /popunder-ad|banner-ad/.test(url)), false);
+});
