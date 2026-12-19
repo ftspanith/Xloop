@@ -10,12 +10,14 @@ const watchJs = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
 const watchHtml = fs.readFileSync(path.join(root, 'public/watch.html'), 'utf8');
 const watchCss = fs.readFileSync(path.join(root, 'public/css/watch.css'), 'utf8');
 
-test('GDFlix, HubCloud and ItsFriday download anchors retain their original URLs and opt into the resolver', () => {
+test('GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their original URLs and opt into the resolver', () => {
   assert.match(watchJs, /normalizeDownloadHttpUrl\(link\.url\)/);
   assert.match(watchJs, /data-resolve-download="true"/);
   assert.ok(watchJs.includes('function isGdflixResolverUrl(value)'));
   assert.ok(watchJs.includes("'hubcloud.ist'"));
   assert.ok(watchJs.includes("'itsfriday.apexes.workers.dev'"));
+  assert.ok(watchJs.includes("'drivenext.cfd'"));
+  assert.ok(watchJs.includes("'drivenext.store'"));
   assert.ok(watchJs.includes('hostname.endsWith'));
   assert.doesNotMatch(watchJs, /labelMatches \|\| knownGdflixHost/);
   assert.match(watchJs, /target="_blank" rel="noopener noreferrer" class="dl-download-btn"/);
@@ -37,6 +39,7 @@ test('watch page exposes automatic GDFlix fallback status and an emergency link 
   assert.match(watchHtml, /id="dlResolveOverlay"/);
   assert.match(watchHtml, /id="dlResolveOpenLink"/);
   assert.match(watchHtml, /id="dlResolveOriginalLink"/);
+  assert.match(watchHtml, /Open original provider page manually/);
   assert.match(watchHtml, /id="dlResolveDismiss"/);
   assert.match(watchHtml, /aria-live="polite"/);
   assert.match(watchHtml, /watch\.js\?v=[^"]+/);
