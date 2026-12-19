@@ -1015,7 +1015,17 @@ function createDownloadLinkResolver(options = {}) {
     probeFinalDownloadUrl(url, { ...probeOptions, lookupAddresses }));
 
   // DriveNext has its own page contract and is kept outside the GDFlix/HubCloud parsers.
-  const resolveDriveNext = createDriveNextAdapter({ requestPage, probeDownload: probeDriveNextDownload });
+  const resolveDriveNext = createDriveNextAdapter({
+    requestPage,
+    probeDownload: probeDriveNextDownload,
+  });
+  const resolveItsFridayPages = createDriveNextAdapter({
+    requestPage,
+    probeDownload: probeDriveNextDownload,
+    isSourceHost: isItsFridayHost,
+    sourceName: 'ItsFriday',
+    viaPrefix: 'itsfriday-to-drivenext',
+  });
 
 
   async function fetchHubCloudGeneratorPage(rawPageUrl, deadline, signal, referer = '') {
@@ -1184,21 +1194,45 @@ async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', ini
 
   async function resolveItsFriday(initial, resolveOptions = {}) {
     const signal = resolveOptions.signal;
-    const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
-    if (signal && signal.aborted) { const error = new Error('Resolution was cancelled'); error.code = 'REQUEST_ABORTED'; throw error; }
-    const probe = await probeDownload(initial.href, { signal, deadline, maxRedirects: 5 });
-    if (!probe || !probe.ok || !probe.resolvedUrl) {
-      const error = new Error('ItsFriday did not return a verified direct download');
-      error.code = 'NO_WORKING_DOWNLOAD_LINK'; throw error;
+    const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    if (signal && signal.aborted) {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      throw error;
     }
-    const resolved = normalizeHttpsUrl(probe.resolvedUrl);
-    return {
-      resolvedUrl: resolved.href, host: probe.host || resolved.hostname,
-      option: 'itsfriday', optionLabel: 'ItsFriday direct download', via: 'itsfriday-worker',
-      redirects: Number(probe.redirects) || 0, verified: true,
-      filename: String(probe.filename || '').trim(), contentLength: Number(probe.contentLength) || 0,
-      contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
-    };
+
+    // Keep the direct-file fast path, but hand HTML/DriveNext redirects to
+    // the provider-aware multi-hop scraper instead of treating them as files.
+    const probe = await probeDriveNextDownload(initial.href, {
+      signal,
+      deadline,
+      maxRedirects: 5,
+    });
+    if (probe && probe.ok && probe.resolvedUrl) {
+      const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+      const isHtml = /text\/html|application\/xhtml\+xml/i.test(String(probe.contentType || ''));
+      if (!isHtml && !isDriveNextHost(resolved.hostname) && !isItsFridayHost(resolved.hostname)) {
+        return {
+          resolvedUrl: resolved.href,
+          host: probe.host || resolved.hostname,
+          option: 'itsfriday',
+          optionLabel: 'ItsFriday direct download',
+          via: 'itsfriday-worker',
+          redirects: Number(probe.redirects) || 0,
+          verified: true,
+          filename: String(probe.filename || '').trim(),
+          contentLength: Number(probe.contentLength) || 0,
+          contentType: String(probe.contentType || ''),
+          speedMbps: Number(probe.speedMbps) || 0,
+          sourceProvider: 'itsfriday',
+          providerChain: ['itsfriday'],
+          pagesVisited: 0,
+          candidatesChecked: 1,
+        };
+      }
+    }
+
+    return resolveItsFridayPages(initial, { ...resolveOptions, deadline });
   }
 
   async function resolve(rawUrl, resolveOptions = {}) {
