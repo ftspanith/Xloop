@@ -173,6 +173,8 @@ function extractTitleFromStreamingUrl(url) {
 // Provider families are matched by their actual registrable host labels, not
 // by a substring anywhere in the URL. This accepts new subdomains and TLD
 // rotations without accidentally allowing "notgdflix.example.com".
+const TRUSTED_DRIVENEXT_DOMAINS = new Set(['drivenext.cfd', 'drivenext.store']);
+
 const PROVIDER_FAMILIES = {
   gdflix: 'GDFlix', gdlink: 'GDFlix',
   hubcloud: 'HubCloud', drivehub: 'HubCloud',
@@ -207,7 +209,11 @@ function getProviderDomain(value) {
     const brand = labels[brandIndex];
     const category = PROVIDER_FAMILIES[brand];
     if (!category) return null;
-    return { brand, category, domain: labels.slice(brandIndex).join('.') };
+    const domain = labels.slice(brandIndex).join('.');
+    // DriveNext uses provider-specific routing subdomains such as dl1.drivenext.cfd.
+    // Accept only observed/approved DriveNext roots; do not classify arbitrary lookalikes.
+    if (brand === 'drivenext' && !TRUSTED_DRIVENEXT_DOMAINS.has(domain)) return null;
+    return { brand, category, domain };
   } catch (_) {
     return null;
   }
@@ -231,7 +237,7 @@ const KNOWN_PROVIDER_DOMAINS = new Set([
   'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
   'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.lol',
   'filepress.baby',
-  'drivenext.store',
+  'drivenext.cfd', 'drivenext.store',
   'appdrive.info', 'appdrive.pro', 'appdrive.me', 'appdrive.fit',
 ]);
 
@@ -240,7 +246,11 @@ function normalizeGdflixUrl(value) {
     const parsed = new URL(String(value || '').trim());
     const provider = getProviderDomain(parsed.hostname);
     if (!provider) return value;
-    if (provider.brand === 'filepress' || provider.brand === 'fpgo' || provider.brand === 'filebee') {
+    if (provider.brand === 'drivenext') {
+      // Preserve DriveNext routing hosts (for example dl1.drivenext.cfd).
+      // The subdomain is part of the provider URL and must not be collapsed.
+      parsed.hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    } else if (provider.brand === 'filepress' || provider.brand === 'fpgo' || provider.brand === 'filebee') {
       // Canonical live base domain for all FilePress / FPGo / FileBee links
       parsed.hostname = 'rt.filepress.baby';
     } else if (KNOWN_PROVIDER_DOMAINS.has(provider.domain)) {
