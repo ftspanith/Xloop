@@ -135,14 +135,14 @@
     <div class="dl-resolve-actions">
       <a class="dl-resolve-action" id="dlResolveOpenLink" target="_blank" rel="noopener noreferrer" hidden>Open verified direct download</a>
       <button class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveCopyLink" type="button" hidden>Copy download link</button>
-      <a class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveOriginalLink" target="_blank" rel="noopener noreferrer" hidden>Open original GDFlix page manually</a>
+      <a class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveOriginalLink" target="_blank" rel="noopener noreferrer" hidden>Open original provider page manually</a>
       <button class="dl-resolve-action dl-resolve-action-secondary" id="dlResolveDismiss" type="button">Close</button>
     </div>
   </div>
 </div>
 
 <script src="/js/app.js?v=xloop-motion-system-20261216-4"></script>
-<script src="/js/watch.js?v=xloop-provider-resolver-20261219-1"></script>
+<script src="/js/watch.js?v=xloop-provider-adapters-20261219-1"></script>
 <script>
   document.getElementById("dlResolveCopyLink")?.addEventListener("click", async () => {
     const link = document.getElementById("dlResolveOpenLink");
