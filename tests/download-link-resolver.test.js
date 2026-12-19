@@ -988,3 +988,157 @@ test('HubCloud follows its exact gamerxyt generator page and verifies PixelServe
   assert.equal(result.via, 'hubcloud-buzz');
   assert.equal(result.server, 'Buzz Server', 'option labels stay link-specific instead of inheriting the shared card filename');
 });
+
+
+test('DriveNext discovers unfamiliar server labels and follows successive HTML download stages', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/multi-hop-start';
+  const stage = 'https://stage.example/continue';
+  const slowFile = 'https://slowsrv.example/files/movie.mkv?token=SLOW_SECRET';
+  const fastFile = 'https://novasrv.example/dl/movie.mkv?sig=FAST_SECRET';
+  const requests = [];
+  const probes = [];
+  const sourceHtml = '<div class="card"><h3>Instant DL v3</h3><a href="' + stage + '">Continue Download</a></div>'
+    + '<a href="https://t.me/example">Telegram group</a>'
+    + '<a href="https://ads.example/redirect">Watch Online</a>';
+  const stageHtml = '<div class="card"><h3>SlowSrv Mirror</h3><a href="' + slowFile + '">Download file</a></div>'
+    + '<div class="card"><h3>NovaSrv Mirror</h3><a href="' + fastFile + '">Download file</a></div>';
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return htmlPage(sourceHtml);
+      if (url === stage) return htmlPage(stageHtml);
+      throw new Error('Unexpected page fetch: ' + url);
+    },
+    probeDownload: async url => {
+      probes.push(url);
+      if (url === slowFile) return {
+        ok: true, resolvedUrl: slowFile, host: 'slowsrv.example',
+        contentType: 'video/x-matroska', filename: 'movie.mkv', speedMbps: 3.5,
+      };
+      if (url === fastFile) return {
+        ok: true, resolvedUrl: fastFile, host: 'novasrv.example',
+        contentType: 'video/x-matroska', filename: 'movie.mkv', speedMbps: 21.4,
+      };
+      return { ok: false, reason: 'html-intermediate' };
+    },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.verified, true);
+  assert.equal(result.host, 'novasrv.example');
+  assert.equal(result.speedMbps, 21.4);
+  assert.ok(result.optionLabel.includes('NovaSrv'));
+  assert.equal(result.pagesVisited, 2);
+  assert.equal(result.candidatesChecked, 3);
+  assert.deepEqual(requests, [source, stage]);
+  assert.ok(probes.includes(slowFile));
+  assert.ok(probes.includes(fastFile));
+  assert.equal(JSON.stringify(result.resolutionTrace).includes('FAST_SECRET'), false);
+  assert.equal(JSON.stringify(result.resolutionTrace).includes('SLOW_SECRET'), false);
+});
+
+test('DriveNext multi-hop scraper detects page cycles and stops cleanly', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/cycle-source';
+  const next = 'https://stage.example/cycle-next';
+  const requests = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return htmlPage('<a href="' + next + '">Continue Download</a>');
+      if (url === next) return htmlPage('<a href="' + source + '">Download again</a>');
+      throw new Error('Unexpected cycle page: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'html-intermediate' }),
+  });
+
+  await assert.rejects(resolver.resolve(source), error => {
+    assert.equal(error.code, 'NO_WORKING_DOWNLOAD_LINK');
+    assert.equal(error.pagesVisited, 2);
+    assert.equal(error.candidatesChecked, 2);
+    return true;
+  });
+  assert.deepEqual(requests, [source, next]);
+});
+
+test('ItsFriday follows its published redirect into DriveNext and reports a real AdsGate handoff', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/chain-test';
+  const drivenext = 'https://dl1.drivenext.cfd/dl/chain-test';
+  const requests = [];
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requests.push(url);
+      if (url === source) return { statusCode: 302, headers: { location: drivenext }, body: '' };
+      if (url === drivenext) {
+        return htmlPage('<button onclick="AdsGate.gateClick(this)">Generate Link</button><span>Instant DL v3</span>');
+      }
+      throw new Error('Unexpected page fetch: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'html-not-a-file' }),
+  });
+
+  await assert.rejects(resolver.resolve(source), error => {
+    assert.equal(error.code, 'PROVIDER_INTERACTION_REQUIRED');
+    assert.match(error.message, /ItsFriday redirects to a DriveNext page/);
+    assert.equal(error.pagesVisited, 2);
+    return true;
+  });
+  assert.deepEqual(requests, [source, drivenext]);
+});
+
+test('ItsFriday to DriveNext to intermediate pages resolves a new server to its verified final file', async () => {
+  const source = 'https://itsfriday.apexes.workers.dev/dl/full-chain';
+  const drivenext = 'https://dl1.drivenext.cfd/dl/full-chain';
+  const intermediate = 'https://go.example/step-two';
+  const finalFile = 'https://newmirror.example/downloads/movie.mkv?token=DO_NOT_LOG';
+  const requests = [];
+  const probes = [];
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      requests.push({ url, referer: options.headers && options.headers.referer || '' });
+      if (url === source) return { statusCode: 302, headers: { location: drivenext }, body: '' };
+      if (url === drivenext) {
+        return htmlPage('<div><h2>Instant DL v3</h2><a href="' + intermediate + '">Continue Download</a></div>');
+      }
+      if (url === intermediate) {
+        return htmlPage('<div class="server-card"><h3>NewMirror</h3><a href="' + finalFile + '">Download file</a></div>');
+      }
+      throw new Error('Unexpected page fetch: ' + url);
+    },
+    probeDownload: async url => {
+      probes.push(url);
+      if (url === finalFile) return {
+        ok: true,
+        resolvedUrl: finalFile,
+        host: 'newmirror.example',
+        contentType: 'video/x-matroska',
+        filename: 'movie.mkv',
+        contentLength: 123456789,
+        speedMbps: 18.6,
+      };
+      return { ok: false, reason: 'html-intermediate' };
+    },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.verified, true);
+  assert.equal(result.host, 'newmirror.example');
+  assert.equal(result.speedMbps, 18.6);
+  assert.equal(result.pagesVisited, 3);
+  assert.equal(result.candidatesChecked, 2);
+  assert.deepEqual(result.providerChain, ['itsfriday', 'drivenext']);
+  assert.deepEqual(requests.map(item => item.url), [source, drivenext, intermediate]);
+  assert.equal(requests[1].referer, source);
+  assert.equal(requests[2].referer, drivenext);
+  assert.ok(probes.includes(finalFile));
+  assert.equal(JSON.stringify(result.resolutionTrace).includes('DO_NOT_LOG'), false);
+});
