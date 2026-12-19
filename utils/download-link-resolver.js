@@ -5,6 +5,7 @@ const https = require('node:https');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const cheerio = require('cheerio');
+const { isDriveNextHost, createDriveNextAdapter } = require('./download-adapters/drivenext');
 
 const DEFAULT_BASE_DOMAINS = [
   'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
@@ -970,6 +971,9 @@ function createDownloadLinkResolver(options = {}) {
   const probeDownload = options.probeDownload || ((url, probeOptions) =>
     probeFinalDownloadUrl(url, { ...probeOptions, lookupAddresses, allowedDomains: finalDomains }));
 
+  // DriveNext has its own page contract and is kept outside the GDFlix/HubCloud parsers.
+  const resolveDriveNext = createDriveNextAdapter({ requestPage, probeDownload });
+
 
   async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', initialCookies = '') {
     let target = normalizeHttpsUrl(rawPageUrl);
@@ -1149,11 +1153,14 @@ function createDownloadLinkResolver(options = {}) {
       }
     };
     const initial = normalizeHttpsUrl(rawUrl);
-    const sourceProvider = classifyResolverSource(initial.hostname, baseDomains, intermediateDomains);
+    const sourceProvider = isDriveNextHost(initial.hostname)
+      ? 'drivenext'
+      : classifyResolverSource(initial.hostname, baseDomains, intermediateDomains);
     if (!sourceProvider) {
-      const error = new Error('This URL is not on a configured GDFlix, HubCloud or ItsFriday domain');
+      const error = new Error('This URL is not on a configured download provider domain');
       error.code = 'UNSUPPORTED_SOURCE_HOST'; throw error;
     }
+    if (sourceProvider === 'drivenext') return resolveDriveNext(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'hubcloud') return resolveHubCloud(initial, resolveOptions);
     if (sourceProvider === 'itsfriday') return resolveItsFriday(initial, resolveOptions);
 
