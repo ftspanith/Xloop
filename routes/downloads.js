@@ -90,6 +90,7 @@ router.post('/resolve', async (req, res) => {
       : code === 'BLOCKED_HOST' || code === 'UNSUPPORTED_REDIRECT_HOST' ? 403
       : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' ? 422
       : code === 'RATE_LIMITED' ? 429
+      : code === 'PROVIDER_INTERACTION_REQUIRED' ? 409
       : code === 'QUEUE_FULL' ? 503
       : 502;
     if (code === 'QUEUE_FULL') res.setHeader('Retry-After', '3');
@@ -99,6 +100,7 @@ router.post('/resolve', async (req, res) => {
       BLOCKED_HOST: 'The provider destination could not be safely verified.',
       UNSUPPORTED_REDIRECT_HOST: 'The provider redirected to an unsupported destination.',
       NO_DOWNLOAD_LINK: 'No supported download destination was found. The original link can still be opened.',
+      PROVIDER_INTERACTION_REQUIRED: 'This provider requires an on-site interaction before a direct link can be generated. The original provider page will open so you can complete it there.',
       NO_WORKING_DOWNLOAD_LINK: 'The provider download mirrors were checked, but none passed direct-file verification. The original provider page is still available.',
       QUEUE_FULL: 'All download resolver slots and waiting positions are occupied. Please retry shortly.',
       REDIRECT_LOOP: 'The provider returned a redirect loop.',
