@@ -249,7 +249,7 @@ function normalizeGdflixUrl(value) {
     if (provider.brand === 'drivenext') {
       // Preserve DriveNext routing hosts (for example dl1.drivenext.cfd).
       // The subdomain is part of the provider URL and must not be collapsed.
-      parsed.hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
+      parsed.hostname = parsed.hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
     } else if (provider.brand === 'filepress' || provider.brand === 'fpgo' || provider.brand === 'filebee') {
       // Canonical live base domain for all FilePress / FPGo / FileBee links
       parsed.hostname = 'rt.filepress.baby';
