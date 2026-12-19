@@ -368,6 +368,7 @@ function isGdflixResolverUrl(value) {
       'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
       'hubcloud.me', 'hubcloud.best', 'hubcloud.ist',
       'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
+      'drivenext.cfd', 'drivenext.store',
     ];
     return hostname === 'itsfriday.apexes.workers.dev'
       || resolverDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain));
