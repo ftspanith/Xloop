@@ -23,15 +23,15 @@
     { label: 'Workspace', items: [
       ['dashboard.html', 'Dashboard', 'dashboard'],
       ['manager.html', 'Content Manager', 'manager'],
-      ['collection.html', 'Collection Master', 'collections']
-    ]},
-    { label: 'Content', items: [
-      ['add-movie.html', 'Add Content', 'add'],
-      ['add-manual.html', 'Smart Add', 'smart']
+      ['collection.html', 'Collections', 'collections']
     ]},
     { label: 'Ingestion', items: [
+      ['add-movie.html', 'Add Content', 'add'],
+      ['add-manual.html', 'Smart Add', 'smart'],
       ['bulk-import.html', 'Bulk Import', 'import'],
-      ['scraper.html', 'Telegram Scraper', 'scraper'],
+      ['scraper.html', 'Telegram Scraper', 'scraper']
+    ]},
+    { label: 'Automation', items: [
       ['orchestrator.html', 'Master Orchestrator', 'pipeline'],
       ['cleaner.html', 'Filename Cleaner', 'cleaner']
     ]},
@@ -44,13 +44,13 @@
   const PAGE_META = {
     'dashboard.html': ['Workspace', 'Dashboard'],
     'manager.html': ['Workspace', 'Content Manager'],
-    'collection.html': ['Workspace', 'Collection Master'],
-    'add-movie.html': ['Content', 'Add Content'],
-    'add-manual.html': ['Content', 'Smart Add'],
+    'collection.html': ['Workspace', 'Collections'],
+    'add-movie.html': ['Ingestion', 'Add Content'],
+    'add-manual.html': ['Ingestion', 'Smart Add'],
     'bulk-import.html': ['Ingestion', 'Bulk Import'],
     'scraper.html': ['Ingestion', 'Telegram Scraper'],
-    'orchestrator.html': ['Ingestion', 'Master Orchestrator'],
-    'cleaner.html': ['Ingestion', 'Filename Cleaner'],
+    'orchestrator.html': ['Automation', 'Master Orchestrator'],
+    'cleaner.html': ['Automation', 'Filename Cleaner'],
     'fix-posters.html': ['Maintenance', 'Fix Posters'],
     'localhost.html': ['Maintenance', 'System Utilities']
   };

@@ -1,0 +1,211 @@
+/* XLOOP Admin Studio refresh — restrained public-brand language for operations. */
+:root{
+ --ap-bg:#090a0b;--ap-sidebar:#0b0c0e;--ap-surface:#111315;--ap-surface-2:#17191c;--ap-surface-3:#1d2024;
+ --ap-border:rgba(255,255,255,.075);--ap-border-strong:rgba(255,255,255,.13);--ap-text:#f3f4f5;--ap-muted:#a0a4ab;--ap-subtle:#70757d;
+ --ap-red:#e50914;--ap-red-hover:#f11b25;--ap-red-soft:rgba(229,9,20,.085);--ap-green:#51c995;--ap-amber:#d8ad69;--ap-blue:#82a9d9;
+ --ap-sidebar-width:244px;--ap-radius-xl:16px;--ap-radius-lg:13px;--ap-radius-md:10px;--ap-radius-sm:8px;--ap-shadow:0 18px 48px rgba(0,0,0,.24);--ap-ease:cubic-bezier(.2,.7,.25,1)
+}
+html{color-scheme:dark}
+body:has(.admin-layout){background:#090a0b!important;color:var(--ap-text);font-family:Inter,"DM Sans",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.admin-layout{min-height:100vh;background:transparent}
+.admin-sidebar{width:var(--ap-sidebar-width)!important;background:#0b0c0e!important;border-right:1px solid #202226!important;box-shadow:8px 0 28px rgba(0,0,0,.12)!important}
+.admin-logo{min-height:72px;padding:0 18px!important;border-bottom:1px solid #202226!important}
+.ap-brand{gap:10px}.ap-brand-mark{width:32px;height:32px;flex-basis:32px;border:1px solid rgba(229,9,20,.28);border-radius:9px;background:#171012;color:#fff;box-shadow:none;font-size:1rem}
+.ap-brand-name{font-size:1rem;letter-spacing:-.045em}.ap-brand-sub{color:#747982;font-size:.57rem;letter-spacing:.15em}
+.admin-nav{padding:17px 11px 14px!important}.ap-nav-group{margin:0 0 17px}
+.ap-nav-label{padding:0 10px;margin:3px 0 7px;color:#666c74;font-size:.59rem;font-weight:760;letter-spacing:.14em}
+.admin-nav a.ap-nav-link{min-height:38px;gap:10px;margin:2px 0!important;padding:8px 10px!important;border-radius:8px!important;color:#9ba0a8!important;font-size:.76rem!important;font-weight:620!important;transition:background .16s var(--ap-ease),color .16s var(--ap-ease),border-color .16s var(--ap-ease)}
+.ap-nav-link svg{width:16px;height:16px;flex-basis:16px;opacity:.82}
+.admin-nav a.ap-nav-link:hover{background:#17191c;border-color:rgba(255,255,255,.045);color:#f1f2f3!important}
+.admin-nav a.ap-nav-link.active,.admin-nav a.ap-nav-link[aria-current=page]{background:rgba(229,9,20,.085);border-color:rgba(229,9,20,.15);color:#fff!important;box-shadow:inset 2px 0 0 #e50914}
+.admin-nav a.ap-nav-link.active svg,.admin-nav a.ap-nav-link[aria-current=page] svg{color:#ef7a80;opacity:1}
+.ap-nav-footer{padding-top:11px;border-top:1px solid #202226}.ap-nav-footer .ap-nav-link.ap-logout{color:#b98589!important}
+.ap-nav-footer .ap-nav-link.ap-logout:hover{background:rgba(229,9,20,.08);color:#f2b0b3!important}
+.sidebar-close-btn{background:#17191c!important;border-color:#2a2d32!important;color:#c1c4ca!important}
+.admin-content{width:calc(100% - var(--ap-sidebar-width));padding:0 clamp(22px,3.2vw,48px) 54px!important;background:transparent!important}
+.ap-topbar{min-height:68px;margin:0 0 28px;border-bottom:1px solid #202226;background:rgba(9,10,11,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.ap-topbar-left{gap:12px}.ap-breadcrumb{color:#70757d;font-size:.6rem;letter-spacing:.14em}.ap-breadcrumb span{color:#c2c5ca}.ap-topbar-caption{color:#7e838b;font-size:.68rem}
+.ap-topbar-link{min-height:34px;padding:0 11px;border:1px solid #292c31;border-radius:8px;background:#121416;color:#c5c8ce;font-size:.7rem;transition:background .16s var(--ap-ease),border-color .16s var(--ap-ease),color .16s var(--ap-ease)}
+.ap-topbar-link:hover{background:#1a1d20;border-color:#3a3e44;color:#fff}
+.ap-admin-chip{height:33px;border-color:#292c31;border-radius:8px;background:#121416;color:#aeb3ba;font-size:.66rem}
+.ap-admin-chip::before{width:6px;height:6px;background:#60bd91;box-shadow:0 0 0 3px rgba(96,189,145,.09)}
+.ap-menu-toggle{width:36px;height:36px;border:1px solid #292c31;border-radius:8px;background:#121416;color:#e4e6e9;transition:background .16s ease,border-color .16s ease}
+.ap-menu-toggle:hover{background:#1a1d20;border-color:#3a3e44}
+.admin-page-title,.admin-content h1:not(.ap-brand-name){margin-top:0;color:#f3f4f5!important;font-family:Inter,"DM Sans",system-ui,sans-serif;font-size:clamp(1.35rem,1.9vw,1.7rem)!important;font-weight:760!important;letter-spacing:-.045em!important;line-height:1.18!important}
+.admin-page-title{margin-bottom:22px!important}.admin-content h2{color:#e8eaed;font-weight:710;letter-spacing:-.03em}.admin-content h3{color:#dfe2e6;font-weight:680;letter-spacing:-.02em}
+.admin-content p{color:#a1a6ae}.admin-content .page-header,.admin-content .page-head-row{margin-bottom:20px}
+.admin-content .page-header p,.admin-content .page-head-row p{color:#818790;font-size:.82rem;line-height:1.55}
+.admin-content .ap-manager-heading{min-height:48px;margin-bottom:20px;padding-bottom:12px;border-bottom:1px solid #202226}
+.admin-content .header{padding:0 0 13px;margin:0 0 18px;border-bottom:1px solid #202226}
+.admin-content .header-logo{color:#ec6d74;font-size:1rem}.admin-content .header-title{color:#f1f2f4;font-size:1rem;font-weight:740}
+.admin-content .header-sep{border-color:#303338}.admin-content .header-back{padding:7px 10px;border:1px solid #2b2e33;border-radius:8px;background:#141619;color:#b7bbc2;font-size:.72rem;text-decoration:none}
+.admin-content .header-back:hover{color:#fff;background:#1b1e22}.admin-content .container{width:100%;max-width:1540px;margin:0 auto;padding:0}
+
+/* Neutral surface elevation, shared by every workflow. */
+.admin-content .add-card,.admin-content .form-card,.admin-content .card,.admin-content .paste-card,.admin-content .cloud-link-card,
+.admin-content .preview-card,.admin-content .cleaner-card,.admin-content .cm-panel,.admin-content .orch-card,.admin-content .dash-table-card,
+.admin-content .command-output-card,.admin-content .mode-card,.admin-content .orch-mode-card,.admin-content .orch-stat,.admin-content .dash-stat,
+.admin-content .movie-card,.admin-content .output-card,.admin-content .poster-card,.admin-content .ap-dash-shortcuts,
+.admin-content .ap-dash-pipeline,.admin-content .ap-dash-sync,.admin-content .ap-dash-recent{
+ border:1px solid #24272c!important;border-radius:var(--ap-radius-lg)!important;background:#111315!important;box-shadow:0 7px 22px rgba(0,0,0,.10)!important
+}
+.admin-content .add-card,.admin-content .form-card,.admin-content .card,.admin-content .paste-card,.admin-content .cloud-link-card,.admin-content .cleaner-card,.admin-content .cm-panel{padding:clamp(15px,1.8vw,21px)}
+.admin-content .add-card:hover,.admin-content .form-card:hover,.admin-content .card:hover,.admin-content .paste-card:hover,.admin-content .cleaner-card:hover,.admin-content .cm-panel:hover,.admin-content .movie-card:hover{border-color:#34383e!important;box-shadow:0 10px 26px rgba(0,0,0,.16)!important}
+.admin-content .add-card.qp-card{border-color:rgba(229,9,20,.19)!important;background:linear-gradient(130deg,rgba(229,9,20,.045),#111315 58%)!important}
+.admin-content .dash-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin:0 0 26px}
+.admin-content .dash-stat{min-width:0;min-height:108px;padding:16px 17px;transition:border-color .16s ease,background .16s ease}
+.admin-content .dash-stat::before{height:2px;background:linear-gradient(90deg,rgba(229,9,20,.75),rgba(229,9,20,0));opacity:.5}
+.admin-content .dash-stat:hover{transform:none;border-color:#393238!important;box-shadow:0 8px 24px rgba(0,0,0,.16)!important}
+.admin-content .dash-stat-label{color:#8a9098;font-size:.63rem;letter-spacing:.1em}
+.admin-content .dash-stat-value{color:#f0f1f3;font:760 clamp(1.45rem,2vw,1.9rem)/1 Inter,"DM Sans",sans-serif;letter-spacing:-.05em}
+.admin-content .dash-stat-sub{color:#7d838c;font-size:.67rem}.admin-content .orch-stat{padding:12px 14px;border-radius:10px!important}.admin-content .orch-stat-val{color:#eef0f2;font-size:1.4rem;font-weight:760}
+.admin-content .dash-section-header{margin:25px 0 12px!important;padding:0 0 10px;border-bottom:1px solid #25282d;animation:none}
+.admin-content .dash-section-title{color:#a0a5ad;font-size:.66rem;letter-spacing:.13em;font-weight:760}.admin-content .dash-section-title::before{width:2px;height:11px;background:#d9434b}
+.admin-content .orch-card{margin-bottom:20px;overflow:hidden}.admin-content .orch-card-top{padding:16px 18px;border-color:#272a2f}
+.admin-content .orch-card-icon{border-radius:9px;background:rgba(229,9,20,.07);border-color:rgba(229,9,20,.15)}
+.admin-content .orch-card-actions{padding:13px 17px;gap:8px;flex-wrap:wrap}
+.admin-content .orch-action-btn{min-height:38px;padding:0 13px;border-radius:8px;font-size:.73rem;font-weight:700;letter-spacing:0;transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease}
+.admin-content .orch-btn-primary{background:#e50914;border-color:#e50914;box-shadow:none}
+.admin-content .orch-btn-primary:hover:not(:disabled){background:#f11b25;transform:translateY(-1px);box-shadow:0 5px 14px rgba(229,9,20,.14)}
+.admin-content .orch-btn-outline{background:#151719;border-color:#30343a}.admin-content .orch-btn-outline:hover:not(:disabled){background:#202327;transform:translateY(-1px)}
+.admin-content .orch-btn-danger{color:#db9b9f;border-color:rgba(229,9,20,.24)}.admin-content .orch-btn-danger:hover:not(:disabled){background:rgba(229,9,20,.09);transform:translateY(-1px)}
+.admin-content .dash-terminal,.admin-content .log-wrap,.admin-content .log-wrap2,.admin-content #logArea{background:#0b0d0f!important;border:1px solid #25292e!important;border-radius:10px!important}
+.admin-content .dash-terminal-header,.admin-content .log-header-bar,.admin-content .log-header-bar2{background:#14171a;border-color:#25292e}
+.admin-content #orchTerminalBody,.admin-content #logBox{color:#a2aab4;font-size:.71rem}
+.admin-content .admin-table-wrap,.admin-content .admin-table-card,.admin-content .table-wrap{overflow-x:auto;border:1px solid #26292e;border-radius:12px;background:#111315}
+.admin-content .admin-table{min-width:640px}.admin-content .admin-table th{padding:11px 13px;background:#17191c;color:#9298a1;border-color:#25282d;font-size:.61rem;font-weight:760;letter-spacing:.1em}
+.admin-content .admin-table td{padding:11px 13px;color:#d5d8dd;border-color:#25282d}.admin-content .admin-table tr:hover td{background:rgba(255,255,255,.018)}
+
+/* Inputs and choices. */
+.admin-content .form-grid{gap:14px}.admin-content .form-label,.admin-content label{color:#aeb3bb;font-size:.72rem;font-weight:650}
+.admin-content .form-input,.admin-content .form-select,.admin-content .form-textarea,
+.admin-content input:not([type=checkbox]):not([type=radio]):not([type=file]),.admin-content select,.admin-content textarea,
+.admin-content .cm-input,.admin-content .cleaner-input,.admin-content .cleaner-textarea,.admin-content .add-channel-input,
+.admin-content .dl-row-card input,.admin-content .dl-row-card select{
+ min-width:0;border:1px solid #30343a!important;border-radius:8px!important;background:#0c0e10!important;color:#eef0f2!important;box-shadow:none!important;outline:none;
+ transition:border-color .16s ease,background .16s ease,box-shadow .16s ease
+}
+.admin-content .form-input,.admin-content .form-select,.admin-content .form-textarea{min-height:39px;padding:9px 11px;font-size:.8rem}
+.admin-content textarea.form-input,.admin-content .form-textarea,.admin-content .cleaner-textarea{min-height:92px}
+.admin-content input:focus,.admin-content select:focus,.admin-content textarea:focus,.admin-content .cm-input:focus,
+.admin-content .cleaner-input:focus,.admin-content .add-channel-input:focus,.admin-content .dl-row-card input:focus,.admin-content .dl-row-card select:focus{
+ border-color:rgba(229,9,20,.52)!important;box-shadow:0 0 0 3px rgba(229,9,20,.085)!important;background:#101214!important
+}
+.admin-content select option{background:#121416;color:#f3f4f5}.admin-content input::placeholder,.admin-content textarea::placeholder{color:#626872}
+.admin-content input[type=checkbox],.admin-content input[type=radio]{accent-color:#e50914}.admin-content input[type=file]{color:#9298a1;font-size:.72rem}
+.admin-content input:disabled,.admin-content select:disabled,.admin-content textarea:disabled,.admin-content button:disabled{opacity:.52;cursor:not-allowed}
+.admin-content .tabs,.admin-content .content-type-bar,.admin-content .mode-tabs{display:flex;flex-wrap:wrap;gap:5px;padding:5px;border:1px solid #25282d;border-radius:10px;background:#0e1012}
+.admin-content .tab-btn,.admin-content .mode-tab,.admin-content .ctype-btn,.admin-content .scope-btn,.admin-content .date-shortcut{
+ min-height:34px;padding:0 11px;border:1px solid transparent!important;border-radius:7px!important;background:transparent!important;color:#9298a1!important;font-size:.71rem!important;font-weight:660!important;box-shadow:none!important;transition:background .15s ease,color .15s ease,border-color .15s ease!important
+}
+.admin-content .tab-btn:hover,.admin-content .mode-tab:hover,.admin-content .ctype-btn:hover,.admin-content .scope-btn:hover,.admin-content .date-shortcut:hover{background:#1a1d20!important;color:#eceef0!important}
+.admin-content .tab-btn.active,.admin-content .mode-tab.active,.admin-content .tab-btn[aria-selected=true],.admin-content .mode-tab[aria-selected=true],
+.admin-content .ctype-btn.active,.admin-content .scope-btn.scope-active,.admin-content .date-shortcut.active{background:rgba(229,9,20,.095)!important;border-color:rgba(229,9,20,.19)!important;color:#f1c3c6!important;box-shadow:none!important}
+.admin-content .mode-card,.admin-content .orch-mode-card{border-radius:11px!important;box-shadow:none!important}
+.admin-content .mode-card:hover,.admin-content .orch-mode-card:hover{transform:translateY(-1px);border-color:#383c42!important}
+.admin-content .mode-card.selected,.admin-content .orch-mode-card.selected{border-color:rgba(229,9,20,.3)!important;background:rgba(229,9,20,.045)!important}
+.admin-content .mode-card .mode-icon,.admin-content .orch-mode-card .mode-icon{background:rgba(229,9,20,.065)!important;border-color:rgba(229,9,20,.14)!important;color:#d9878c!important}
+
+/* Button hierarchy: one clear primary action, quiet supporting controls. */
+.admin-content button,.admin-content .btn,.admin-content input[type=submit]{font-family:inherit;touch-action:manipulation}
+.admin-content .btn-primary,.admin-content .btn.btn-primary,.admin-content .btn-clean,.admin-content .btn-parse,.admin-content .btn-submit,
+.admin-content .btn-publish,.admin-content .btn-primary-action,.admin-content .btn-green,.admin-content .btn-success,.admin-content .btn-publish-direct,
+.admin-content .btn-primary-direct,.admin-content .generate-btn,.admin-content .btn-add,.admin-content .cm-btn-gen,.admin-content .orch-btn-start,.admin-content .poster-btn.primary{
+ min-height:38px;padding:0 14px;border:1px solid #d91c26!important;border-radius:8px!important;background:#e50914!important;color:#fff!important;
+ font-size:.74rem!important;font-weight:720!important;letter-spacing:0!important;box-shadow:none!important;
+ transition:background .15s ease,border-color .15s ease,transform .15s ease,box-shadow .15s ease!important
+}
+.admin-content .btn-primary:hover:not(:disabled),.admin-content .btn.btn-primary:hover:not(:disabled),.admin-content .btn-clean:hover:not(:disabled),
+.admin-content .btn-parse:hover:not(:disabled),.admin-content .btn-submit:hover:not(:disabled),.admin-content .btn-publish:hover:not(:disabled),
+.admin-content .btn-primary-action:hover:not(:disabled),.admin-content .btn-green:hover:not(:disabled),.admin-content .btn-success:hover:not(:disabled),
+.admin-content .btn-publish-direct:hover:not(:disabled),.admin-content .btn-primary-direct:hover:not(:disabled),.admin-content .generate-btn:hover:not(:disabled),
+.admin-content .btn-add:hover:not(:disabled),.admin-content .cm-btn-gen:hover:not(:disabled),.admin-content .orch-btn-start:hover:not(:disabled),
+.admin-content .poster-btn.primary:hover:not(:disabled){background:#f01823!important;border-color:#f01823!important;transform:translateY(-1px);box-shadow:0 4px 12px rgba(229,9,20,.13)!important}
+.admin-content .btn-secondary,.admin-content .btn-secondary-action,.admin-content .btn-ghost,.admin-content .btn-copy,.admin-content .btn-sm,
+.admin-content .btn-clear,.admin-content .btn-dl-toggle,.admin-content .btn-dl-add,.admin-content .cm-btn-sec,.admin-content .cm-btn-search,
+.admin-content .chip-action-btn,.admin-content .add-channel-btn,.admin-content .scope-btn,.admin-content .date-shortcut,.admin-content .dash-contact-copy,
+.admin-content .modal-cancel,.admin-content .term-clear-btn,.admin-content .copy-btn,.admin-content .poster-btn,.admin-content .aci-cancel-btn,
+.admin-content #continueBtn,.admin-content #acc1BtnFile,.admin-content #acc2BtnFile,.admin-content .ap-dash-tool{
+ min-height:34px;border:1px solid #30343a!important;border-radius:8px!important;background:#151719!important;color:#bfc4cb!important;font-size:.71rem!important;
+ font-weight:650!important;box-shadow:none!important;transition:background .15s ease,border-color .15s ease,color .15s ease,transform .15s ease!important
+}
+.admin-content .btn-secondary:hover,.admin-content .btn-secondary-action:hover,.admin-content .btn-ghost:hover,.admin-content .btn-copy:hover,
+.admin-content .btn-sm:hover,.admin-content .btn-clear:hover,.admin-content .btn-dl-toggle:hover,.admin-content .btn-dl-add:hover,
+.admin-content .cm-btn-sec:hover,.admin-content .cm-btn-search:hover,.admin-content .chip-action-btn:hover,.admin-content .add-channel-btn:hover,
+.admin-content .scope-btn:hover,.admin-content .date-shortcut:hover,.admin-content .dash-contact-copy:hover,.admin-content .modal-cancel:hover,
+.admin-content .term-clear-btn:hover,.admin-content .copy-btn:hover,.admin-content .poster-btn:hover,.admin-content .aci-cancel-btn:hover,
+.admin-content #continueBtn:hover,.admin-content #acc1BtnFile:hover,.admin-content #acc2BtnFile:hover,.admin-content .ap-dash-tool:hover{
+ background:#202327!important;border-color:#41464d!important;color:#f2f3f5!important
+}
+.admin-content .btn-danger,.admin-content .btn-dl-remove,.admin-content .rm-btn,.admin-content .remove-btn,.admin-content .modal-confirm-wipe,
+.admin-content .btn-wipe,.admin-content .orch-btn-wipe,.admin-content .orch-btn-wipe-sm{
+ border:1px solid rgba(216,173,105,.26)!important;border-radius:8px!important;background:rgba(216,173,105,.065)!important;color:#d6bb8d!important;box-shadow:none!important
+}
+.admin-content .btn-danger:hover,.admin-content .btn-dl-remove:hover,.admin-content .rm-btn:hover,.admin-content .remove-btn:hover,
+.admin-content .modal-confirm-wipe:hover,.admin-content .btn-wipe:hover,.admin-content .orch-btn-wipe:hover,.admin-content .orch-btn-wipe-sm:hover{
+ background:rgba(216,173,105,.12)!important;border-color:rgba(216,173,105,.4)!important;color:#f0d8ad!important
+}
+.admin-content .section-header{color:#eef0f2;font-size:.91rem}.admin-content .section-header::after{height:2px;width:24px;background:#d84a52;opacity:.7}
+.admin-content .near-match-panel,.admin-content .edit-mode-banner,.admin-content .existing-links-box,.admin-content .manual-clean-box,
+.admin-content .info-banner,.admin-content .sub-panel,.admin-content .output-card{border-color:#292d32!important;border-radius:10px!important;background:#141619!important}
+.admin-content .error-banner{border-radius:9px}.admin-content .success-banner,.admin-content .aci-success{border-radius:10px}
+
+/* Dashboard zones and data views. */
+.admin-content .ap-dash-shortcuts,.admin-content .ap-dash-pipeline,.admin-content .ap-dash-sync,.admin-content .ap-dash-recent{padding:16px}
+.admin-content .ap-dash-shortcuts-head h2{font-size:.94rem}.admin-content .ap-dash-eyebrow,.admin-content .ap-dash-maintenance-label{color:#777d85;font-size:.59rem}
+.admin-content .ap-dash-action{min-height:65px;border-color:#292c31;border-radius:9px;background:#151719;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.admin-content .ap-dash-action:hover{background:#1a1d20;border-color:#3a3033;transform:translateY(-1px)}
+.admin-content .ap-dash-action-icon{border-color:rgba(229,9,20,.15);border-radius:8px;background:rgba(229,9,20,.065);color:#d9868b}
+.admin-content .ap-dash-action-copy strong{color:#e7e9ec;font-size:.71rem}.admin-content .ap-dash-action-copy small{color:#828891;font-size:.61rem}
+.admin-content .ap-dash-action-arrow{color:#737983}.admin-content .ap-dash-maintenance{border-color:#292c31}
+.admin-content .ap-dash-tool{min-height:31px}.admin-content .ap-dash-tool svg{color:#a1a6ae}
+.admin-content .ap-dash-pipeline>.dash-section-header,.admin-content .ap-dash-sync>.dash-section-header,.admin-content .ap-dash-recent>.dash-section-header{margin:0 0 13px!important}
+.admin-content .movie-card,.admin-content .cm-result-item,.admin-content .cm-item,.admin-content .poster-grid>*,.admin-content .group-block{border-color:#282c31;border-radius:10px}
+.admin-content .cm-panel-title{color:#e6e8eb}.admin-content .cm-label,.admin-content .cmd-label,.admin-content .section-label{color:#8c929b}
+.admin-content .cm-progress,.admin-content .progress-bar-wrap{background:#25292e}
+.admin-content .cm-pbar,.admin-content #progressFill,.admin-content .progress-fill,.admin-content .progress-bar-fill{background:linear-gradient(90deg,#a81720,#e50914)!important}
+.admin-content .output-pre,.admin-content .json-pre,.admin-content .cmd-box,.admin-content .output-json,.admin-content .output-filenames{border:1px solid #292d32;border-radius:9px;background:#0b0d0f;color:#c6cbd2}
+.admin-content .badge,.admin-content .meta-pill,.admin-content .type-badge,.admin-content .mode-badge{border-radius:6px;font-weight:650}
+.admin-content .status-dot,.admin-content .live-dot{box-shadow:0 0 0 3px rgba(81,201,149,.09)}
+.admin-content .modal-overlay,.admin-content .wipe-modal{background:rgba(0,0,0,.72);backdrop-filter:blur(8px)}
+.admin-content .modal,.admin-content .modal-box,.admin-content .modal-content,.admin-content .modal-card{border:1px solid #34383e!important;border-radius:13px!important;background:#141619!important;box-shadow:0 24px 70px rgba(0,0,0,.48)!important}
+.admin-content .modal-title,.admin-content .modal-box h2{color:#f0f1f3}
+.admin-content .toast{border:1px solid #353940;border-radius:9px;background:#191c20;color:#e5e7eb;box-shadow:0 12px 32px rgba(0,0,0,.3)}
+.admin-content a{text-underline-offset:3px}.admin-content a:focus-visible,.admin-content button:focus-visible,.admin-content input:focus-visible,.admin-content select:focus-visible,.admin-content textarea:focus-visible{outline:2px solid rgba(229,9,20,.58);outline-offset:2px}
+.admin-content button:active:not(:disabled),.admin-content .btn:active:not(:disabled){transform:translateY(0) scale(.985)}
+.admin-content .ap-page-enter{animation:ap-admin-enter .26s var(--ap-ease) both}
+@keyframes ap-admin-enter{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.admin-content .dash-stat,.admin-content .dash-section-header,.admin-content .orch-card,.admin-content .dash-table-card{animation:none!important}
+.admin-layout .sidebar-backdrop{background:rgba(0,0,0,.68);backdrop-filter:blur(3px)}.admin-layout .sidebar-backdrop.visible{opacity:1;visibility:visible}
+.admin-bottom-nav,.mobile-menu-btn,.ap-legacy-menu-hidden{display:none!important}
+
+/* Login shares the same surface, typography and accent. */
+body.login-page{background:#090a0b!important;color:#f3f4f5}
+.login-wrap{background:radial-gradient(ellipse at 50% -16%,rgba(229,9,20,.07),transparent 48%),#090a0b!important}
+.login-card{border:1px solid #2a2d32!important;border-radius:15px!important;background:#121416!important;box-shadow:0 22px 64px rgba(0,0,0,.42)!important}
+.login-logo{color:#e50914!important}.login-sub{color:#8d939c!important}.login-card .form-label{color:#aeb3bb}
+.login-card .form-input{border:1px solid #30343a!important;border-radius:8px!important;background:#0b0d0f!important;color:#f1f2f4!important}
+.login-card .form-input:focus{border-color:rgba(229,9,20,.55)!important;box-shadow:0 0 0 3px rgba(229,9,20,.09)!important}
+.login-submit{min-height:43px;border-radius:8px!important;background:#e50914!important;box-shadow:none!important;transition:background .16s ease,transform .16s ease!important}
+.login-submit:hover{background:#f01823!important;transform:translateY(-1px)}
+@media(max-width:1100px){.admin-content .dash-stats,.admin-content .ap-dash-action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){
+ :root{--ap-sidebar-width:244px}.admin-sidebar{transform:translateX(-102%)}.admin-sidebar.open{transform:translateX(0)}
+ .sidebar-close-btn{display:inline-flex!important}.admin-content{width:100%;margin-left:0!important;padding:0 22px 40px!important}.ap-menu-toggle{display:inline-flex}
+}
+@media(max-width:620px){
+ .admin-content{padding:0 14px 28px!important}.ap-topbar{min-height:60px;margin-bottom:19px;gap:8px}.ap-topbar-caption{display:none}
+ .ap-topbar-actions{gap:6px}.ap-topbar-link{min-height:33px;padding:0 9px;font-size:.66rem}.ap-admin-chip{display:none}
+ .admin-content .dash-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:20px}
+ .admin-content .dash-stat{min-height:96px;padding:12px}.admin-content .dash-stat-value{font-size:1.45rem}
+ .admin-content .form-grid{grid-template-columns:1fr}.admin-content .form-group.full{grid-column:auto}
+ .admin-content .orch-card-actions{display:grid;grid-template-columns:1fr 1fr}.admin-content .orch-card-actions>*{min-width:0}
+ .admin-content .orch-card-actions .orch-btn-primary{grid-column:1/-1}.admin-content .admin-page-title{margin-bottom:16px!important}
+ .admin-content .card,.admin-content .add-card,.admin-content .form-card,.admin-content .paste-card,.admin-content .cloud-link-card,
+ .admin-content .cleaner-card,.admin-content .cm-panel,.admin-content .ap-dash-shortcuts,.admin-content .ap-dash-pipeline,
+ .admin-content .ap-dash-sync,.admin-content .ap-dash-recent{padding:13px}
+ .admin-content .header{flex-wrap:wrap;gap:8px}.admin-content .tabs{overflow-x:auto;flex-wrap:nowrap}
+ .admin-content .tab-btn{flex:0 0 auto;white-space:nowrap}.admin-content .page-head-row{align-items:flex-start;flex-wrap:wrap}
+}
+@media(max-width:380px){.admin-content .dash-stats{grid-template-columns:1fr 1fr}.ap-topbar-link .ap-link-long{display:none}.admin-content .ap-dash-action-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.admin-content .ap-page-enter{animation:none!important}*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
