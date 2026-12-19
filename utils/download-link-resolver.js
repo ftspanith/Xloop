@@ -847,6 +847,7 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
           return { ok: false, reason: 'invalid-landing-target' };
         }
         current = nextTarget;
+        hop -= 1; // Landing-page unwrapping is not an HTTP redirect.
         continue;
       } catch (_) {
         return { ok: false, reason: 'invalid-landing-target' };
