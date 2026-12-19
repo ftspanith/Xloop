@@ -77,6 +77,7 @@ test('DriveNext published ZipDisk is returned only after the shared file probe v
 test('DriveNext AdsGate controls require provider-side interaction and are never submitted or bypassed', async () => {
   const source = 'https://dl1.drivenext.cfd/dl/sample-token';
   const gated = '<button onclick="AdsGate.gateClick(event, this)">Generate Link</button><button>ZipDisk</button>';
+  assert.equal(hasGatedDriveNextAction(gated), true);
   let probeCalls = 0;
   const resolver = createDownloadLinkResolver({
     baseDomains: ['gdflix.vip'],
