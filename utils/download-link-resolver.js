@@ -79,10 +79,11 @@ function getHubCloudDomains(domains = DEFAULT_INTERMEDIATE_DOMAINS) {
 function isHubCloudHost(hostname, domains = DEFAULT_INTERMEDIATE_DOMAINS) {
   return isHostWithinAnyDomain(hostname, getHubCloudDomains(domains));
 }
-function classifyResolverSource(hostname, baseDomains, intermediateDomains) {
+function classifyResolverSource(hostname, baseDomains, intermediateDomains, itsFridayChainDomains = DEFAULT_ITSFRIDAY_CHAIN_DOMAINS) {
   if (isHostWithinAnyDomain(hostname, baseDomains)) return 'gdflix';
   if (isHubCloudHost(hostname, intermediateDomains)) return 'hubcloud';
   if (isItsFridayHost(hostname)) return 'itsfriday';
+  if (isHostWithinAnyDomain(hostname, itsFridayChainDomains)) return 'drivenext';
   return '';
 }
 
@@ -1322,6 +1323,7 @@ function createDownloadLinkResolver(options = {}) {
 
   async function resolveItsFriday(initial, resolveOptions = {}) {
     const signal = resolveOptions.signal;
+    const sourceProvider = resolveOptions.sourceProvider || 'itsfriday';
     const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
     const visited = new Set();
     let current = initial;
@@ -1359,12 +1361,12 @@ function createDownloadLinkResolver(options = {}) {
         page = prefetchedPage.response;
         prefetchedPage = null;
       } else {
-        const provider = classifyResolverSource(current.hostname, baseDomains, intermediateDomains);
-        if (provider && provider !== 'itsfriday') {
+        const provider = classifyResolverSource(current.hostname, baseDomains, intermediateDomains, itsFridayChainDomains);
+        if (provider === 'gdflix' || provider === 'hubcloud') {
           const delegated = await resolve(current.href, { signal, deadline });
           return {
             ...delegated,
-            via: 'itsfriday-chain-' + String(delegated.via || delegated.option || provider),
+            via: sourceProvider + '-chain-' + String(delegated.via || delegated.option || provider),
             chainHops,
           };
         }
@@ -1376,9 +1378,11 @@ function createDownloadLinkResolver(options = {}) {
           return {
             resolvedUrl: resolved.href,
             host: probe.host || resolved.hostname,
-            option: 'itsfriday',
-            optionLabel: actionRequests || chainHops ? 'ItsFriday generated download' : 'ItsFriday direct download',
-            via: actionRequests || chainHops ? 'itsfriday-generate-link' : 'itsfriday-worker',
+            option: sourceProvider,
+            optionLabel: actionRequests || chainHops
+              ? (sourceProvider === 'drivenext' ? 'DriveNext generated download' : 'ItsFriday generated download')
+              : (sourceProvider === 'drivenext' ? 'DriveNext direct download' : 'ItsFriday direct download'),
+            via: actionRequests || chainHops ? sourceProvider + '-generate-link' : sourceProvider + '-worker',
             redirects: (Number(probe.redirects) || 0) + chainHops,
             chainHops,
             verified: true,
@@ -1480,13 +1484,15 @@ function createDownloadLinkResolver(options = {}) {
       }
     };
     const initial = normalizeHttpsUrl(rawUrl);
-    const sourceProvider = classifyResolverSource(initial.hostname, baseDomains, intermediateDomains);
+    const sourceProvider = classifyResolverSource(initial.hostname, baseDomains, intermediateDomains, itsFridayChainDomains);
     if (!sourceProvider) {
-      const error = new Error('This URL is not on a configured GDFlix, HubCloud or ItsFriday domain');
+      const error = new Error('This URL is not on a configured GDFlix, HubCloud, ItsFriday or DriveNext domain');
       error.code = 'UNSUPPORTED_SOURCE_HOST'; throw error;
     }
     if (sourceProvider === 'hubcloud') return resolveHubCloud(initial, resolveOptions);
-    if (sourceProvider === 'itsfriday') return resolveItsFriday(initial, resolveOptions);
+    if (sourceProvider === 'itsfriday' || sourceProvider === 'drivenext') {
+      return resolveItsFriday(initial, { ...resolveOptions, sourceProvider });
+    }
 
     let current = initial;
     const visited = new Set();
