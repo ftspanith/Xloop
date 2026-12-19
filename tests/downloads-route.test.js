@@ -48,3 +48,33 @@ test('download resolver has a bounded 10-active / 50-waiting queue for member bu
     maxQueued: 50,
   });
 });
+
+
+test('resolver API ad diagnostics expose only bounded host and mechanism metadata', () => {
+  const sanitized = downloadsRouter.sanitizeProviderAdInventory([{
+    page: 'https://dl1.drivenext.cfd/dl/example',
+    adblockNotice: true,
+    adScriptFound: true,
+    adScriptSummary: {
+      bytes: 7309,
+      mechanisms: ['banner', 'popunder', 'adblock-detection', 'provider-gate-handler'],
+      externalAdHosts: ['popunder-ad.example', 'banner-ad.example'],
+      secretUrl: 'https://ads.example/click?token=NEVER_RETURN',
+    },
+    adIframeCount: 1,
+    adIframeHosts: ['ad-frame.example'],
+    gateControls: [{ label: 'Generate Link', handler: 'AdsGate.gateClick' }],
+    privatePageHtml: '<script>secret()</script>',
+  }]);
+
+  assert.equal(sanitized.length, 1);
+  assert.equal(sanitized[0].adblockNoticePresent, true);
+  assert.equal(sanitized[0].adsScriptBytes, 7309);
+  assert.deepEqual(sanitized[0].adMechanisms, [
+    'banner', 'popunder', 'adblock-detection', 'provider-gate-handler',
+  ]);
+  assert.deepEqual(sanitized[0].externalAdHosts, ['popunder-ad.example', 'banner-ad.example']);
+  assert.deepEqual(sanitized[0].gateControlLabels, ['Generate Link']);
+  assert.equal(JSON.stringify(sanitized).includes('NEVER_RETURN'), false);
+  assert.equal(JSON.stringify(sanitized).includes('privatePageHtml'), false);
+});
