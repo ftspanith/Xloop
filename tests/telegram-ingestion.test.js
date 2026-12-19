@@ -67,6 +67,7 @@ test('allowlist keeps GDFlix, HubCloud, TMBCloud, FilePress, FileBee, DriveNext 
     'https://drivenext.store/dl/6z5l79f',
     'https://appdrive.info/file/eXOYFDPMzr',
     'https://appdrive.fit/file/AaqMvbmImr',
+    'https://itsfriday.apexes.workers.dev/dl/161j0ia',
   ];
   for (const url of allowed) assert.equal(isAllowedTelegramDownloadUrl(url), true, url);
 });
@@ -144,6 +145,23 @@ test('allowlist and normalizer handle rotated TLDs and rt.filepress.baby base do
     assert.equal(classifyUrlForTest(url), host, url);
     assert.equal(normalizeTelegramUrl(url), normalized, url);
   }
+});
+
+test('ItsFriday opaque worker URLs are ingested only on the exact host and /dl route', () => {
+  const url = 'https://itsfriday.apexes.workers.dev/dl/161j0ia';
+  assert.equal(isJunkTelegramUrl(url), false);
+  assert.equal(isAllowedTelegramDownloadUrl(url), true);
+  const extracted = extractTelegramLinks([{
+    channel_id: '333', id: 161, text: [
+      'Example Film (2026)',
+      'Example.Film.2026.1080p.WEB-DL.TEL.mkv',
+      url,
+    ].join('\\n'),
+  }], '1');
+  assert.equal(extracted.links.length, 1);
+  assert.equal(extracted.links[0].host, 'ItsFriday');
+  assert.equal(extracted.links[0].url, url);
+  assert.equal(isJunkTelegramUrl('https://other.apexes.workers.dev/dl/161j0ia'), true);
 });
 
 test('provider matching does not accept lookalike unrelated hostnames', () => {
