@@ -1014,6 +1014,51 @@ test('ItsFriday follows a generated DriveNext page and verifies the final file U
   assert.equal(isItsFridayStageHost('drivenext.cfd.evil.example'), false);
 });
 
+
+test('DriveNext accepts a direct scraped URL and resolves its normal Generate Link form', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/5ttug3e';
+  const generateAction = 'https://dl1.drivenext.cfd/generate/5ttug3e';
+  const finalUrl = 'https://cdn.example/drivenext-final.mkv';
+  let submitted = null;
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      if (url === source) {
+        return {
+          ...htmlPage(
+            '<form action="/generate/5ttug3e" method="POST">' +
+            '<input type="hidden" name="token" value="drive-next-token">' +
+            '<button type="submit">Generate Link</button></form>'
+          ),
+          headers: { 'set-cookie': ['dn_session=source; Path=/; Secure'] },
+        };
+      }
+      if (url === generateAction && options.method === 'POST') {
+        submitted = options;
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ downloadUrl: finalUrl }),
+        };
+      }
+      throw new Error('Unexpected DriveNext request: ' + url);
+    },
+    probeDownload: async url => url === finalUrl
+      ? { ok: true, resolvedUrl: finalUrl, host: 'cdn.example', redirects: 0, filename: 'drivenext-final.mkv', contentType: 'video/x-matroska', speedMbps: 64 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(source);
+  assert.equal(result.option, 'drivenext');
+  assert.equal(result.optionLabel, 'DriveNext generated download');
+  assert.equal(result.via, 'drivenext-generate-link');
+  assert.equal(result.resolvedUrl, finalUrl);
+  assert.equal(result.verified, true);
+  assert.match(submitted.body, /token=drive-next-token/);
+  assert.match(submitted.headers.cookie, /dn_session=source/);
+});
+
 test('ItsFriday does not fetch untrusted external HTML as an intermediate page', async () => {
   const source = 'https://itsfriday.apexes.workers.dev/dl/untrusted-chain';
   const untrusted = 'https://untrusted.example/generate/file';
