@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   createDownloadLinkResolver,
   isDriveNextHost,
+  extractDriveNextCandidates,
   extractDriveNextZipDiskCandidates,
   hasGatedDriveNextAction,
 } = require('../utils/download-link-resolver');
@@ -31,13 +32,17 @@ test('DriveNext parser extracts only published ZipDisk anchors and deliberately 
     '<div class="card"><h3>InstantDL v3</h3><a href="https://instant.example/landing/abc">Instant DL</a></div>',
     '<div class="card"><h3>TG Cloud</h3><a href="https://tg.example/file/abc">TG Cloud</a></div>',
   ].join('');
+  const all = extractDriveNextCandidates(html, 'https://dl1.drivenext.cfd/dl/sample');
+  assert.deepEqual(all.map(item => item.option), ['instantdl-v3', 'zipdisk']);
+  assert.equal(all[0].priority, 0);
+  assert.equal(all[0].href, 'https://instant.example/landing/abc');
   const found = extractDriveNextZipDiskCandidates(html, 'https://dl1.drivenext.cfd/dl/sample');
   assert.equal(found.length, 1);
   assert.equal(found[0].option, 'zipdisk');
   assert.equal(found[0].href, 'https://test.god-loki.workers.dev/dl/file-123');
 });
 
-test('DriveNext published ZipDisk is returned only after the shared file probe verifies it', async () => {
+test('DriveNext falls back to a verified ZipDisk when the preferred InstantDL v3 landing URL is not a file', async () => {
   const source = 'https://dl1.drivenext.cfd/dl/sample-token';
   const candidate = 'https://test.god-loki.workers.dev/dl/file-123';
   let requestedUrl = '';
@@ -72,6 +77,34 @@ test('DriveNext published ZipDisk is returned only after the shared file probe v
   assert.equal(result.resolvedUrl, candidate);
   assert.equal(result.filename, 'Example.Movie.2026.mkv');
   assert.equal(result.contentLength, 4_103_620_064);
+});
+
+
+
+test('DriveNext uses the fastest verified route; InstantDL v3 wins only on a speed tie', async () => {
+  const source = 'https://dl1.drivenext.cfd/dl/sample-token';
+  const instant = 'https://instant.example/movie.mkv';
+  const zipdisk = 'https://test.god-loki.workers.dev/dl/file-123';
+  const resolver = createDownloadLinkResolver({
+    baseDomains: ['gdflix.vip'],
+    intermediateDomains: ['hubcloud.ist'],
+    requestPage: async () => htmlPage([
+      '<div class="card"><h3>InstantDL v3</h3><a href="' + instant + '">Download</a></div>',
+      '<div class="card"><h3>ZipDisk</h3><a href="' + zipdisk + '">Download</a></div>',
+    ].join('')),
+    probeDownload: async url => ({
+      ok: true,
+      resolvedUrl: url,
+      host: new URL(url).hostname,
+      redirects: 0,
+      speedMbps: url === instant ? 40 : 180,
+      filename: 'Example.Movie.2026.mkv',
+    }),
+  });
+  const result = await resolver.resolve(source);
+  assert.equal(result.resolvedUrl, zipdisk);
+  assert.equal(result.option, 'drivenext-zipdisk');
+  assert.equal(result.speedMbps, 180);
 });
 
 test('DriveNext AdsGate controls require provider-side interaction and are never submitted or bypassed', async () => {
