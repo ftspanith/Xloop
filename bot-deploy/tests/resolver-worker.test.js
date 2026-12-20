@@ -97,3 +97,62 @@ test('worker does not send an unverified URL', async () => {
   assert.equal(db.queue.status, 'failed');
   assert.equal(sent.some(item => item.text.includes('cdn.example')), false);
 });
+
+test('worker supports verify mode and sends alternate mirrors without persisting mirror URLs', async () => {
+  const db = makeFakeDb(
+    { jobId: 'job-3', telegramId: 789, mode: 'verify', sourceUrl: 'https://cdn.example/generated?id=1', status: 'pending', priority: 1, createdAt: new Date() },
+    { jobId: 'job-3', telegramId: 789, mode: 'verify', status: 'queued' }
+  );
+  const sent = [];
+  const bot = { telegram: { async sendMessage(id, text) { sent.push({ id, text }); } } };
+  const worker = createResolverWorker({
+    db,
+    bot,
+    pollIntervalMs: 5,
+    verify: async () => ({
+      status: 'SUCCESS',
+      verified: true,
+      resolvedUrl: 'https://fast.example/Movie.2026.1080p.HEVC.mkv?token=PRIMARY_SECRET',
+      sourceProvider: 'hubcloud',
+      option: 'hubcloud',
+      optionLabel: 'Cloudflare R2',
+      host: 'fast.example',
+      filename: 'Movie.2026.1080p.HEVC.mkv',
+      contentLength: 1024 * 1024 * 1024,
+      sizeLabel: '1 GB',
+      speedMbps: 88.5,
+      releaseMeta: { quality: '1080p', codec: 'HEVC', hdr: '', audio: '', languages: ['Telugu'] },
+      mirrors: [
+        {
+          optionLabel: 'Cloudflare R2',
+          host: 'fast.example',
+          resolvedUrl: 'https://fast.example/Movie.2026.1080p.HEVC.mkv?token=PRIMARY_SECRET',
+          contentLength: 1024 * 1024 * 1024,
+          sizeLabel: '1 GB',
+          speedMbps: 88.5,
+        },
+        {
+          optionLabel: 'FSL V2',
+          host: 'fsl.example',
+          resolvedUrl: 'https://fsl.example/Movie.2026.1080p.HEVC.mkv?token=MIRROR_SECRET',
+          contentLength: 1024 * 1024 * 1024,
+          sizeLabel: '1 GB',
+          speedMbps: 41.2,
+        },
+      ],
+    }),
+  });
+
+  worker.start();
+  await new Promise(resolve => setTimeout(resolve, 35));
+  await worker.stop();
+
+  assert.equal(db.job.status, 'resolved');
+  assert.equal(db.queue.status, 'completed');
+  assert.equal(db.job.result.mirrorCount, 2);
+  assert.equal(JSON.stringify(db.job).includes('PRIMARY_SECRET'), false);
+  assert.equal(JSON.stringify(db.job).includes('MIRROR_SECRET'), false);
+  assert.equal(JSON.stringify(db.job).includes('resolvedUrl'), false);
+  assert.ok(sent.some(item => item.text.includes('PRIMARY_SECRET')));
+  assert.ok(sent.some(item => item.text.includes('MIRROR_SECRET') && item.text.includes('FSL V2')));
+});

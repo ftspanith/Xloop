@@ -6,7 +6,13 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "start": "node bot/index.js",
-    "check": "node --check config/env.js && node --check database/mongo.js && node --check bot/index.js && node --check bot/server.js && node --check bot/app.js && node --check bot/commands/user.js && node --check bot/commands/admin.js && node --check bot/middleware/user-tracker.js && node --check bot/services/jobs.js && node --check bot/services/access.js && node --check bot/workers/resolver-worker.js && node --check resolver/index.js && node --check resolver/core/utils/download-link-resolver.js && node --check resolver/core/utils/download-adapters/drivenext.js && node --check tests/resolver.test.js && node --check tests/resolver-worker.test.js"
+    "start:webhook": "node bot/server.js",
+    "worker": "node bot/worker.js",
+    "setup": "node scripts/setup-cluster.js",
+    "setup:recover": "node scripts/setup-cluster.js --recover-stale",
+    "health": "node scripts/health-check.js",
+    "sync-commands": "node scripts/sync-telegram.js",
+    "check": "node --check config/mongo-env.js && node --check config/env.js && node --check database/mongo.js && node --check bot/http-helpers.js && node --check bot/index.js && node --check bot/server.js && node --check bot/worker.js && node --check bot/app.js && node --check bot/commands/public-commands.js && node --check bot/commands/user.js && node --check bot/commands/admin.js && node --check bot/middleware/user-tracker.js && node --check bot/services/jobs.js && node --check bot/services/access.js && node --check bot/workers/resolver-worker.js && node --check api/telegram.js && node --check api/health.js && node --check resolver/index.js && node --check resolver/core/utils/link-metadata.js && node --check resolver/core/utils/download-link-resolver.js && node --check resolver/core/utils/download-adapters/drivenext.js && node --check scripts/setup-cluster.js && node --check scripts/health-check.js && node --check scripts/sync-telegram.js && node --check tests/resolver.test.js && node --check tests/resolver-worker.test.js && node --check tests/vercel-webhook.test.js"
   },
   "keywords": [],
   "author": "",

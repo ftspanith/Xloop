@@ -1,11 +1,25 @@
 'use strict';
 
-const { createDownloadLinkResolver } = require('./core/utils/download-link-resolver');
+const {
+  createDownloadLinkResolver,
+  verifyGeneratedDownloadUrl,
+  requestHtmlPage,
+  normalizeHttpsUrl,
+  classifyResolverSource,
+  extractPageMediaMeta,
+  extractDownloadOptions,
+  extractHubCloudServerLinks,
+  extractFilenameFromUrl,
+} = require('./core/utils/download-link-resolver');
 const {
   DRIVENEXT_ROOT_DOMAINS,
   DRIVE_NEXT_LANDING_HOSTS,
   DOWNLOAD_WRAPPER_SOURCE_HOSTS,
+  isDriveNextHost,
+  isDownloadWrapperHost,
+  extractDriveNextCandidates,
 } = require('./core/utils/download-adapters/drivenext');
+const { enrichResolvedResult, extractReleaseTags } = require('./core/utils/link-metadata');
 
 // This is the same provider-aware resolver used by the Xloop web application.
 // It performs bounded HTTP inspection and file-response verification; it does
@@ -24,14 +38,34 @@ const ERROR_MESSAGES = Object.freeze({
   UNSUPPORTED_GENERATOR_HOST: 'The generator host is not supported.',
 });
 
-async function resolveUrl(input, options = {}) {
+function parseHttpUrl(input) {
   let parsed;
   try {
     parsed = new URL(input);
   } catch {
-    return { status: 'FAILED', code: 'INVALID_URL', message: 'Please submit a valid HTTP or HTTPS URL.' };
+    return null;
   }
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    return null;
+  }
+  return parsed;
+}
+
+function formatResolverError(error) {
+  const code = String(error?.code || 'RESOLVER_ERROR');
+  const status = code === 'PROVIDER_INTERACTION_REQUIRED' ? 'INTERACTION_REQUIRED' : 'FAILED';
+  return {
+    status,
+    code,
+    message: ERROR_MESSAGES[code] || 'The resolver could not verify a download link for this request.',
+    pagesVisited: Number(error?.pagesVisited) || 0,
+    candidatesChecked: Number(error?.candidatesChecked) || 0,
+  };
+}
+
+async function resolveUrl(input, options = {}) {
+  const parsed = parseHttpUrl(input);
+  if (!parsed) {
     return { status: 'FAILED', code: 'INVALID_URL', message: 'Please submit a valid HTTP or HTTPS URL.' };
   }
 
@@ -40,17 +74,91 @@ async function resolveUrl(input, options = {}) {
     if (!result || !result.resolvedUrl) {
       return { status: 'FAILED', code: 'NO_WORKING_DOWNLOAD_LINK', message: ERROR_MESSAGES.NO_WORKING_DOWNLOAD_LINK };
     }
-    return { status: 'SUCCESS', ...result };
+    return enrichResolvedResult({ status: 'SUCCESS', ...result });
   } catch (error) {
-    const code = String(error?.code || 'RESOLVER_ERROR');
-    const status = code === 'PROVIDER_INTERACTION_REQUIRED' ? 'INTERACTION_REQUIRED' : 'FAILED';
+    return formatResolverError(error);
+  }
+}
+
+async function verifyUrl(input, options = {}) {
+  const parsed = parseHttpUrl(input);
+  if (!parsed) {
+    return { status: 'FAILED', code: 'INVALID_URL', message: 'Please submit a valid HTTP or HTTPS URL.' };
+  }
+
+  try {
+    let result;
+    try {
+      result = await resolver.resolve(parsed.href, { signal: options.signal });
+    } catch (error) {
+      if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
+      result = await verifyGeneratedDownloadUrl(parsed.href, { signal: options.signal });
+    }
+    if (!result || !result.resolvedUrl) {
+      return { status: 'FAILED', code: 'NO_WORKING_DOWNLOAD_LINK', message: ERROR_MESSAGES.NO_WORKING_DOWNLOAD_LINK };
+    }
+    return enrichResolvedResult({ status: 'SUCCESS', ...result });
+  } catch (error) {
+    return formatResolverError(error);
+  }
+}
+
+async function inspectUrl(input, options = {}) {
+  const parsed = parseHttpUrl(input);
+  if (!parsed) {
+    return { status: 'FAILED', code: 'INVALID_URL', message: 'Please submit a valid HTTP or HTTPS URL.' };
+  }
+
+  let normalized;
+  try {
+    normalized = normalizeHttpsUrl(parsed.href);
+  } catch (error) {
+    return formatResolverError(error);
+  }
+
+  const provider = isDriveNextHost(normalized.hostname)
+    ? 'drivenext'
+    : isDownloadWrapperHost(normalized.hostname)
+      ? 'download-wrapper'
+      : classifyResolverSource(normalized.hostname, resolver.baseDomains, resolver.intermediateDomains);
+
+  if (!provider) {
+    return { status: 'FAILED', code: 'UNSUPPORTED_SOURCE_HOST', message: ERROR_MESSAGES.UNSUPPORTED_SOURCE_HOST };
+  }
+
+  const requestPage = options.requestPage || requestHtmlPage;
+  try {
+    const response = await requestPage(normalized.href, {
+      timeoutMs: 12000,
+      maxBytes: 1_500_000,
+      signal: options.signal,
+    });
+    const statusCode = Number(response?.statusCode) || 0;
+    const body = String(response?.body || '');
+    const pageMeta = extractPageMediaMeta(body);
+    const filename = pageMeta.title || extractFilenameFromUrl(normalized.href);
+    let optionsList = [];
+    if (provider === 'gdflix') {
+      optionsList = extractDownloadOptions(body, normalized.href).map(item => item.label || item.optionType);
+    } else if (provider === 'hubcloud') {
+      optionsList = extractHubCloudServerLinks(body, normalized.href, resolver.intermediateDomains)
+        .map(item => item.server || item.label);
+    } else {
+      optionsList = extractDriveNextCandidates(body, normalized.href).map(item => item.label || item.option);
+    }
+    const uniqueOptions = [...new Set(optionsList.map(v => String(v || '').trim()).filter(Boolean))].slice(0, 12);
     return {
-      status,
-      code,
-      message: ERROR_MESSAGES[code] || 'The resolver could not verify a download link for this request.',
-      pagesVisited: Number(error?.pagesVisited) || 0,
-      candidatesChecked: Number(error?.candidatesChecked) || 0,
+      status: 'SUCCESS',
+      provider,
+      host: normalized.hostname,
+      httpStatus: statusCode,
+      title: filename,
+      sizeLabel: pageMeta.pageSize || '',
+      releaseMeta: extractReleaseTags(filename),
+      options: uniqueOptions,
     };
+  } catch (error) {
+    return formatResolverError(error);
   }
 }
 
@@ -70,4 +178,4 @@ function getSupportedSites() {
   ];
 }
 
-module.exports = { resolveUrl, getSupportedSites };
+module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites };

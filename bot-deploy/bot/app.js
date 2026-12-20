@@ -6,19 +6,9 @@ const { trackUser } = require('./middleware/user-tracker');
 const { reportError } = require('./services/error-monitor');
 const registerUserCommands = require('./commands/user');
 const registerAdminCommands = require('./commands/admin');
+const { PUBLIC_COMMANDS } = require('./commands/public-commands');
 
-const PUBLIC_COMMANDS = [
-  { command: 'start', description: 'Open the main menu' },
-  { command: 'menu', description: 'Open the main menu' },
-  { command: 'b', description: 'Submit a link' },
-  { command: 'q', description: 'View recent jobs' },
-  { command: 'h', description: 'Help' },
-  { command: 'config', description: 'Notification settings' },
-  { command: 'ls', description: 'Supported sites' },
-  { command: 'ac', description: 'Admin contact' }
-];
-
-async function createConfiguredBot(db) {
+async function createConfiguredBot(db, options = {}) {
   const bot = new Telegraf(BOT_TOKEN);
 
   bot.use(async (ctx, next) => {
@@ -39,7 +29,14 @@ async function createConfiguredBot(db) {
     await reportError({ db, bot, error, context: { stage: error.xloopStage || 'telegram-catch', updateType: ctx.updateType, telegramId: ctx.from?.id } });
   });
 
-  await bot.telegram.setMyCommands(PUBLIC_COMMANDS);
+  if (options.syncCommands !== false) {
+    try {
+      await bot.telegram.setMyCommands([...PUBLIC_COMMANDS]);
+    } catch (error) {
+      console.warn('Could not sync Telegram commands:', error.message);
+    }
+  }
+
   return bot;
 }
 

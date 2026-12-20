@@ -1,5 +1,7 @@
 const { isAdmin } = require('../services/access');
 const { branded } = require('../services/branding');
+const { recoverStaleQueueJobs } = require('../../database/mongo');
+const { PUBLIC_COMMANDS } = require('./public-commands');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const valueAfterCommand = ctx => (ctx.message.text || '').replace(/^\/\w+(?:@\w+)?\s*/i, '').trim();
@@ -51,8 +53,8 @@ module.exports = function registerAdminCommands(bot, db) {
     return ctx.reply(branded(
       `Maintenance: ${maintenance?.value?.enabled ? 'ON' : 'OFF'}\n` +
       `Admin contact: ${contact?.value || 'Not set'}\n\n` +
-      'Profile commands: /setname, /setdescription, /setabout\n' +
-      'Other commands: /maintenance, /setcontact, /broadcast, /errorstatus, /errorlog'
+      'Profile commands: /setname, /setdescription, /setabout, /setcommands\n' +
+      'Other commands: /maintenance, /setcontact, /addsite, /remsite, /requeue, /broadcast, /errorstatus, /errorlog'
     ));
   });
 
@@ -84,7 +86,7 @@ module.exports = function registerAdminCommands(bot, db) {
       `Bot name: ${name?.value || 'Telegram default'}\n` +
       `Description: ${description?.value || 'Telegram default'}\n` +
       `About: ${about?.value || 'Telegram default'}\n\n` +
-      '/maintenance on|off\n/setname New bot name\n/setdescription Description\n/setabout Short bio\n/setcontact @username\n/broadcast Message\n/errorstatus\n/errorlog'
+      '/maintenance on|off\n/setname New bot name\n/setdescription Description\n/setabout Short bio\n/setcontact @username\n/setcommands\n/addsite Name | domain.com\n/remsite NameOrDomain\n/requeue\n/broadcast Message\n/errorstatus\n/errorlog'
     ));
   });
 
@@ -117,17 +119,7 @@ module.exports = function registerAdminCommands(bot, db) {
 
   bot.command('setcommands', async ctx => {
     if (!await checkAdmin(ctx)) return;
-    const commands = [
-      { command: 'start', description: 'Open the main menu' },
-      { command: 'menu', description: 'Open the main menu' },
-      { command: 'b', description: 'Submit a link' },
-      { command: 'q', description: 'View recent jobs' },
-      { command: 'h', description: 'Help' },
-      { command: 'config', description: 'Notification settings' },
-      { command: 'ls', description: 'Supported sites' },
-      { command: 'ac', description: 'Admin contact' }
-    ];
-    await bot.telegram.setMyCommands(commands);
+    await bot.telegram.setMyCommands([...PUBLIC_COMMANDS]);
     return ctx.reply(branded('Public command menu refreshed.'));
   });
 
@@ -146,6 +138,44 @@ module.exports = function registerAdminCommands(bot, db) {
     if (!contact) return ctx.reply(branded('Usage: /setcontact @username'));
     await saveConfig('admin_contact', contact, ctx);
     return ctx.reply(branded('Admin contact updated.'));
+  });
+
+  bot.command('addsite', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const raw = valueAfterCommand(ctx);
+    const parts = raw.split('|').map(v => v.trim()).filter(Boolean);
+    if (parts.length < 2) {
+      return ctx.reply(branded('Usage: /addsite Site Name | example.com'));
+    }
+    const [name, rawDomain] = parts;
+    const domain = rawDomain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+    await db.collection('sites').updateOne(
+      { domain },
+      { $set: { name, domain, enabled: true, updatedAt: new Date(), updatedBy: ctx.from.id }, $setOnInsert: { createdAt: new Date() } },
+      { upsert: true }
+    );
+    return ctx.reply(branded(`Site saved to registry: ${name} — ${domain}`));
+  });
+
+  bot.command('remsite', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const query = valueAfterCommand(ctx).toLowerCase();
+    if (!query) return ctx.reply(branded('Usage: /remsite domain.com (or site name)'));
+    const res = await db.collection('sites').updateMany(
+      { $or: [{ domain: query }, { name: new RegExp('^' + query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') }] },
+      { $set: { enabled: false, updatedAt: new Date(), updatedBy: ctx.from.id } }
+    );
+    return ctx.reply(branded(res.modifiedCount ? `Disabled ${res.modifiedCount} site(s) matching "${query}".` : `No matching site found for "${query}".`));
+  });
+
+  bot.command('requeue', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const recovered = await recoverStaleQueueJobs(db);
+    const [pending, processing] = await Promise.all([
+      db.collection('queue').countDocuments({ status: 'pending' }),
+      db.collection('queue').countDocuments({ status: 'processing' }),
+    ]);
+    return ctx.reply(branded(`Queue check complete.\nRecovered stale locks: ${recovered}\nPending: ${pending}\nProcessing: ${processing}`));
   });
 
   bot.command('errorstatus', async ctx => {

@@ -354,6 +354,29 @@ function hasGatedDriveNextAction(html) {
   });
   return gated;
 }
+function collectVerifiedMirrors(items, limit = 5) {
+  const seen = new Set();
+  const mirrors = [];
+  for (const item of items || []) {
+    const entry = item && item.result ? item.result : item;
+    if (!entry || !entry.resolvedUrl || seen.has(entry.resolvedUrl)) continue;
+    seen.add(entry.resolvedUrl);
+    mirrors.push({
+      option: String(entry.option || ''),
+      optionLabel: String(entry.optionLabel || entry.server || 'Verified mirror'),
+      server: String(entry.server || entry.optionLabel || ''),
+      host: String(entry.host || ''),
+      resolvedUrl: String(entry.resolvedUrl),
+      filename: String(entry.filename || ''),
+      contentLength: Number(entry.contentLength) || 0,
+      contentType: String(entry.contentType || ''),
+      speedMbps: Number(entry.speedMbps) || 0,
+    });
+    if (mirrors.length >= limit) break;
+  }
+  return mirrors;
+}
+
 function createDriveNextAdapter({
   requestPage,
   probeDownload,
@@ -682,6 +705,7 @@ function createDriveNextAdapter({
         || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
       );
       const { optionPriority, probeDurationMs, ...winner } = successful[0];
+      winner.mirrors = collectVerifiedMirrors(successful);
       return winner;
     }
 
@@ -727,5 +751,6 @@ module.exports = {
   hasGatedDriveNextAction,
   extractDriveNextAdMarkup,
   summarizeDriveNextAdsScript,
+  collectVerifiedMirrors,
   createDriveNextAdapter,
 };

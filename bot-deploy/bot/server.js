@@ -1,58 +1,21 @@
 'use strict';
 
 const http = require('node:http');
-const crypto = require('node:crypto');
-const { connectDB, closeDB } = require('../database/mongo');
+const { connectDB, closeDB, recoverStaleQueueJobs } = require('../database/mongo');
 const { TELEGRAM_WEBHOOK_SECRET } = require('../config/env');
+const { safeSecretMatch, readJsonBody } = require('./http-helpers');
 const { createConfiguredBot } = require('./app');
 const { createResolverWorker } = require('./workers/resolver-worker');
 const { reportError } = require('./services/error-monitor');
 
 const PORT = Number(process.env.PORT || 10000);
 const WEBHOOK_PATH = '/telegram/webhook';
-const MAX_BODY_BYTES = 1024 * 1024;
 
 let server;
 let bot;
 let db;
 let worker;
 let shuttingDown = false;
-
-function safeSecretMatch(provided, expected) {
-  if (typeof provided !== 'string' || !expected) return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(expected);
-  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
-}
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    req.on('data', chunk => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(Object.assign(new Error('Request body too large'), { statusCode: 413 }));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      try {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        const value = JSON.parse(raw);
-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
-          throw Object.assign(new Error('Invalid Telegram update'), { statusCode: 400 });
-        }
-        resolve(value);
-      } catch (error) {
-        reject(error.statusCode ? error : Object.assign(new Error('Invalid JSON body'), { statusCode: 400 }));
-      }
-    });
-    req.on('error', reject);
-  });
-}
 
 async function handleRequest(req, res) {
   const pathname = new URL(req.url || '/', 'http://localhost').pathname;
@@ -114,6 +77,8 @@ async function main() {
   }
 
   db = await connectDB();
+  const recovered = await recoverStaleQueueJobs(db);
+  if (recovered) console.log(`Recovered ${recovered} stale queue job(s).`);
   bot = await createConfiguredBot(db);
   bot.botInfo = await bot.telegram.getMe();
   worker = createResolverWorker({

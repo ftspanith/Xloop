@@ -1,6 +1,6 @@
 'use strict';
 
-const { connectDB, closeDB } = require('../database/mongo');
+const { connectDB, closeDB, recoverStaleQueueJobs } = require('../database/mongo');
 const { reportError } = require('./services/error-monitor');
 const { createResolverWorker } = require('./workers/resolver-worker');
 const { createConfiguredBot } = require('./app');
@@ -22,6 +22,8 @@ async function shutdown(signal, code = 0) {
 
 async function main() {
   db = await connectDB();
+  const recovered = await recoverStaleQueueJobs(db);
+  if (recovered) console.log(`Recovered ${recovered} stale queue job(s).`);
   bot = await createConfiguredBot(db);
   resolverWorker = createResolverWorker({
     db,

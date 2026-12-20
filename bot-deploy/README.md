@@ -45,9 +45,22 @@ Keep `.env` private; it is excluded from the integration archive. Hosting creden
 
 ## Commands
 
-User: `/start`, `/menu`, `/b URL`, `/q`, `/ls`, `/h`, `/config`, `/ac`, `/id`.
+User: `/start`, `/menu`, `/b URL`, `/verify URL`, `/info URL`, `/q`, `/cancel [jobId]`, `/ls`, `/h`, `/config`, `/ac`, `/id` (plus direct/batch link pastes in private chat).
 
-Admin: existing `/admin`, `/adminconfig`, `/maintenance`, `/setcontact`, `/broadcast`, `/errorstatus`, and `/errorlog` commands remain in the bot source and retain their admin checks.
+Admin: `/admin`, `/adminconfig`, `/maintenance`, `/setcontact`, `/setcommands`, `/addsite`, `/remsite`, `/requeue`, `/broadcast`, `/errorstatus`, and `/errorlog` commands retain their admin checks.
+
+## Root Workspace & Cluster Scripts
+
+From the repository root:
+
+- `npm run bot:sync-resolver` — syncs `utils/download-link-resolver.js` and `utils/download-adapters/drivenext.js` into `bot-deploy/resolver/core/utils/`
+- `npm run bot:setup` (`bot:setup:recover`) — ensures MongoDB indexes, syncs `BOT_ADMIN_IDS`, and optionally recovers stale queue locks
+- `npm run bot:health` — verifies 2nd-cluster MongoDB connectivity, collection counts, and Telegram bot token/webhook status
+- `npm run bot:sync-commands` — updates `@Xloop_BypassBot` slash command menu via Telegram `setMyCommands`
+- `npm run bot:check` / `npm run bot:test` — runs syntax and unit checks
+- `npm run bot:start` / `npm run bot:server` / `npm run bot:worker` — starts polling mode, Render webhook server, or standalone queue worker (safe alongside Vercel webhook)
+
+Set `BOT_MONGODB_URI` (or `MONGODB_URI_2` / `MONGODB_URI`) and `MONGODB_DB=xloop_telegram` in `bot-deploy/.env`, Vercel, or Render environment variables. Both Vercel serverless (`api/telegram.js`, `api/health.js`, `vercel.json`) and Render (`render.yaml`, `bot/server.js`) are supported.
 
 ## Render deployment
 

@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "functions": {
+    "api/telegram.js": {
+      "maxDuration": 60
+    },
+    "api/health.js": {
+      "maxDuration": 15
+    }
+  }
+}

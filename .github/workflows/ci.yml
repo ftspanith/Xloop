@@ -2,9 +2,9 @@ name: CI — Full Test Suite
 
 on:
   push:
-    branches: [main]
+    branches: [main, deploy/xloop-telegrambot]
   pull_request:
-    branches: [main]
+    branches: [main, deploy/xloop-telegrambot]
 
 jobs:
   test:
@@ -70,6 +70,11 @@ jobs:
       # ── Infrastructure contracts ──────────────────────────────────────────
       - name: Telegram sync contract (Termux upload endpoints)
         run: npm run test:telegram-sync
+
+      - name: Telegram bot resolver sync, syntax, and tests
+        run: |
+          npm run bot:sync-resolver:check
+          cd bot-deploy && npm ci && npm run check && npm test
 
       - name: Analytics HTML (Vercel analytics on all pages)
         run: npm run test:analytics-html
