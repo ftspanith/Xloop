@@ -1,0 +1,173 @@
+'use strict';
+
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { connectDB, closeDB } = require('../database/mongo');
+const { TELEGRAM_WEBHOOK_SECRET } = require('../config/env');
+const { createConfiguredBot } = require('./app');
+const { createResolverWorker } = require('./workers/resolver-worker');
+const { reportError } = require('./services/error-monitor');
+
+const PORT = Number(process.env.PORT || 10000);
+const WEBHOOK_PATH = '/telegram/webhook';
+const MAX_BODY_BYTES = 1024 * 1024;
+
+let server;
+let bot;
+let db;
+let worker;
+let shuttingDown = false;
+
+function safeSecretMatch(provided, expected) {
+  if (typeof provided !== 'string' || !expected) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(Object.assign(new Error('Request body too large'), { statusCode: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const value = JSON.parse(raw);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          throw Object.assign(new Error('Invalid Telegram update'), { statusCode: 400 });
+        }
+        resolve(value);
+      } catch (error) {
+        reject(error.statusCode ? error : Object.assign(new Error('Invalid JSON body'), { statusCode: 400 }));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+async function handleRequest(req, res) {
+  const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+
+  if (req.method === 'GET' && pathname === '/health') {
+    try {
+      await db.command({ ping: 1 });
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ status: 'ok', service: 'xloop-telegrambot' }));
+    } catch {
+      res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ status: 'degraded', service: 'xloop-telegrambot' }));
+    }
+    return;
+  }
+
+  if (req.method !== 'POST' || pathname !== WEBHOOK_PATH) {
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Not found' }));
+    return;
+  }
+
+  if (!safeSecretMatch(req.headers['x-telegram-bot-api-secret-token'], TELEGRAM_WEBHOOK_SECRET)) {
+    res.writeHead(401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Unauthorized' }));
+    return;
+  }
+
+  try {
+    const update = await readJsonBody(req);
+    await bot.handleUpdate(update);
+    res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+    res.end('OK');
+  } catch (error) {
+    const status = Number(error.statusCode) || 500;
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ error: status === 500 ? 'Webhook processing failed' : error.message }));
+    if (status === 500) {
+      void reportError({ db, bot, error, context: { stage: 'telegram-webhook' } });
+    }
+  }
+}
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Stopping Xloop Telegram Bot: ${signal}`);
+  try { if (worker) await worker.stop(); } catch (error) { console.error('Worker shutdown error:', error.message); }
+  if (server) {
+    await new Promise(resolve => server.close(resolve));
+  }
+  try { await closeDB(); } catch (error) { console.error('Mongo shutdown error:', error.message); }
+  process.exit(0);
+}
+
+async function main() {
+  if (!TELEGRAM_WEBHOOK_SECRET || TELEGRAM_WEBHOOK_SECRET.length < 32) {
+    throw new Error('TELEGRAM_WEBHOOK_SECRET must be configured with at least 32 characters.');
+  }
+
+  db = await connectDB();
+  bot = await createConfiguredBot(db);
+  bot.botInfo = await bot.telegram.getMe();
+  worker = createResolverWorker({
+    db,
+    bot,
+    reportError,
+    concurrency: Number(process.env.RESOLVER_WORKER_CONCURRENCY || 1),
+    pollIntervalMs: Number(process.env.RESOLVER_WORKER_POLL_MS || 1500),
+  });
+
+  server = http.createServer((req, res) => {
+    void handleRequest(req, res).catch(error => {
+      console.error('HTTP handler error:', error.message);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Internal server error' }));
+      }
+    });
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(PORT, '0.0.0.0', resolve);
+  });
+
+  const externalHost = (process.env.RENDER_EXTERNAL_HOSTNAME || '').trim();
+  const configuredWebhook = (process.env.WEBHOOK_URL || '').trim();
+  const webhookUrl = configuredWebhook || (externalHost ? `https://${externalHost}${WEBHOOK_PATH}` : '');
+  if (!webhookUrl || !webhookUrl.startsWith('https://')) {
+    throw new Error('Render HTTPS webhook URL is unavailable. Set WEBHOOK_URL or RENDER_EXTERNAL_HOSTNAME.');
+  }
+
+  await bot.telegram.setWebhook(webhookUrl, {
+    secret_token: TELEGRAM_WEBHOOK_SECRET,
+    allowed_updates: ['message', 'callback_query'],
+    drop_pending_updates: false,
+  });
+
+  worker.start();
+  console.log(`Xloop Telegram Bot webhook active on ${webhookUrl.replace(WEBHOOK_PATH, WEBHOOK_PATH)}; resolver worker active.`);
+}
+
+process.once('SIGINT', () => void shutdown('SIGINT'));
+process.once('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('unhandledRejection', reason => {
+  const error = reason instanceof Error ? reason : new Error(String(reason));
+  console.error('Unhandled rejection:', error.message);
+  if (db && bot) void reportError({ db, bot, error, context: { stage: 'unhandled-rejection' } });
+});
+
+main().catch(async error => {
+  console.error('Startup failed:', error.message);
+  if (db && bot) await reportError({ db, bot, error, context: { stage: 'startup' } });
+  if (server) await new Promise(resolve => server.close(resolve));
+  await closeDB();
+  process.exit(1);
+});

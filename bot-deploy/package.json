@@ -1,0 +1,22 @@
+{
+  "name": "xloop-telegrambot",
+  "version": "1.0.0",
+  "description": "Xloop Telegram bot with the shared provider-aware download resolver and MongoDB queue worker.",
+  "main": "bot/index.js",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "node bot/index.js",
+    "check": "node --check config/env.js && node --check database/mongo.js && node --check bot/index.js && node --check bot/server.js && node --check bot/app.js && node --check bot/commands/user.js && node --check bot/commands/admin.js && node --check bot/middleware/user-tracker.js && node --check bot/services/jobs.js && node --check bot/services/access.js && node --check bot/workers/resolver-worker.js && node --check resolver/index.js && node --check resolver/core/utils/download-link-resolver.js && node --check resolver/core/utils/download-adapters/drivenext.js && node --check tests/resolver.test.js && node --check tests/resolver-worker.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "mongodb": "^7.10.1",
+    "telegraf": "^4.16.3",
+    "cheerio": "^1.2.0",
+    "@vercel/functions": "^4.0.5"
+  }
+}

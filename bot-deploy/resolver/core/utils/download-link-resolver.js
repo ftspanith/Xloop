@@ -1,0 +1,1827 @@
+'use strict';
+
+const dns = require('node:dns');
+const https = require('node:https');
+const net = require('node:net');
+const crypto = require('node:crypto');
+const cheerio = require('cheerio');
+const {
+  isDriveNextHost,
+  isDownloadWrapperHost,
+  createDriveNextAdapter,
+  extractDriveNextCandidates,
+  extractDriveNextScriptCandidates,
+  extractDriveNextZipDiskCandidates,
+  hasGatedDriveNextAction,
+} = require('./download-adapters/drivenext');
+
+const DEFAULT_BASE_DOMAINS = [
+  'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
+  'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
+  'gdflix.rest', 'gdflix.me', 'gdlink.dev',
+];
+const DEFAULT_INTERMEDIATE_DOMAINS = [
+  'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
+  'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
+  'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
+  'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov', 'drivehub.dev', 'drivehub.to',
+  'drivehub.in', 'drivehub.online', 'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.cloud',
+  'tmbcloud.lol',
+];
+// Final destinations are intentionally not pre-populated with generic file
+// hosts. GDFLIX_REDIRECT_DOMAINS may narrow the hosts used by the three
+// supported GDFlix options (Instant DL, Fast DL and Cloud).
+const DEFAULT_FINAL_DOMAINS = [];
+// These broad legacy providers are intentionally not treated as valid final
+// destinations for the new GDFlix option flow.
+const BLOCKED_FINAL_DOMAINS = [
+  'drive.google.com', 'drive.usercontent.google.com', 'docs.google.com',
+  'gofile.io', 'pixeldrain.com',
+];
+const DEFAULT_OPTION_PREFERENCE = ['instant', 'cloud-r2', 'fsl-v2-r2', 'direct-server-mgt', 'cloud', 'fast', 'index'];
+const MAX_REDIRECTS = 8;
+const MAX_HTML_BYTES = 1_500_000;
+const REQUEST_TIMEOUT_MS = 18_000;
+const RESOLUTION_TIMEOUT_MS = 60_000;
+const DNS_LOOKUP_TIMEOUT_MS = 5_000;
+const DOWNLOAD_PROBE_BYTES = 256 * 1024;
+const MAX_PARALLEL_CANDIDATES = 7;
+const hubCloudProbeQueues = new Map();
+
+function normalizeDomain(value) {
+  const domain = String(value || '').trim().toLowerCase().replace(/\.$/, '');
+  if (!domain || domain.length > 253 || net.isIP(domain)) return '';
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) return '';
+  return domain;
+}
+
+function parseDomainList(value, defaults = []) {
+  const parsed = String(value || '').split(',').map(normalizeDomain).filter(Boolean);
+  return [...new Set([...defaults.map(normalizeDomain).filter(Boolean), ...parsed])];
+}
+
+function parseDomainOptions(value, defaults = []) {
+  const source = Array.isArray(value) ? value.join(',') : value;
+  return parseDomainList(source, defaults);
+}
+
+function isHostWithinDomain(hostname, domain) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  const base = normalizeDomain(domain);
+  return Boolean(base && (host === base || host.endsWith('.' + base)));
+}
+
+function isHostWithinAnyDomain(hostname, domains) {
+  return (domains || []).some(domain => isHostWithinDomain(hostname, domain));
+}
+
+const ITSFRIDAY_WORKER_HOST = 'itsfriday.apexes.workers.dev';
+function isItsFridayHost(hostname) {
+  return String(hostname || '').toLowerCase().replace(/\.$/, '') === ITSFRIDAY_WORKER_HOST;
+}
+function getHubCloudDomains(domains = DEFAULT_INTERMEDIATE_DOMAINS) {
+  return (domains || []).filter(domain => /^(?:hubcloud|drivehub)\./i.test(String(domain || '')));
+}
+function isHubCloudHost(hostname, domains = DEFAULT_INTERMEDIATE_DOMAINS) {
+  return isHostWithinAnyDomain(hostname, getHubCloudDomains(domains));
+}
+function classifyResolverSource(hostname, baseDomains, intermediateDomains) {
+  if (isHostWithinAnyDomain(hostname, baseDomains)) return 'gdflix';
+  if (isHubCloudHost(hostname, intermediateDomains)) return 'hubcloud';
+  if (isItsFridayHost(hostname)) return 'itsfriday';
+  return '';
+}
+
+function isPublicIpAddress(address) {
+  const value = String(address || '').toLowerCase().split('%')[0];
+  const family = net.isIP(value);
+  if (family === 4) {
+    const parts = value.split('.').map(Number);
+    const a = parts[0], b = parts[1], c = parts[2];
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 192 && b === 0 && c === 0) return false;
+    if (a === 192 && b === 0 && c === 2) return false;
+    if (a === 192 && b === 88 && c === 99) return false;
+    if (a === 198 && (b === 18 || b === 19)) return false;
+    if (a === 198 && b === 51 && c === 100) return false;
+    if (a === 203 && b === 0 && c === 113) return false;
+    return true;
+  }
+  if (family === 6) {
+    const first = parseInt(value.split(':')[0] || '0', 16);
+    const specialUse = value.startsWith('2001:db8:')
+      || /^2001:0{1,4}:/i.test(value)
+      || /^2002:/i.test(value)
+      || /^64:ff9b:/i.test(value);
+    return (first & 0xe000) === 0x2000 && !specialUse;
+  }
+  return false;
+}
+
+async function lookupPublicAddresses(hostname) {
+  if (!hostname || net.isIP(hostname)) {
+    const error = new Error('IP literal hosts are not allowed');
+    error.code = 'BLOCKED_HOST';
+    throw error;
+  }
+  let addresses;
+  let lookupTimer;
+  try {
+    addresses = await Promise.race([
+      dns.promises.lookup(hostname, { all: true, verbatim: true }),
+      new Promise((_, reject) => {
+        lookupTimer = setTimeout(() => {
+          const error = new Error('DNS lookup timed out');
+          error.code = 'REQUEST_TIMEOUT';
+          reject(error);
+        }, DNS_LOOKUP_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (cause) {
+    if (cause && cause.code === 'REQUEST_TIMEOUT') throw cause;
+    const error = new Error('Host could not be resolved');
+    error.code = 'DNS_FAILED';
+    throw error;
+  } finally {
+    clearTimeout(lookupTimer);
+  }
+  if (!Array.isArray(addresses) || !addresses.length
+      || !addresses.every(item => isPublicIpAddress(item.address))) {
+    const error = new Error('Host resolves to a non-public address');
+    error.code = 'BLOCKED_HOST';
+    throw error;
+  }
+  return addresses;
+}
+
+function normalizeHttpsUrl(rawValue, baseUrl) {
+  const raw = String(rawValue || '').trim();
+  if (!raw || raw.length > 4096) {
+    const error = new Error('URL is empty or exceeds the length limit');
+    error.code = 'INVALID_URL';
+    throw error;
+  }
+  let parsed;
+  try {
+    parsed = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
+  } catch (_) {
+    const error = new Error('Invalid URL');
+    error.code = 'INVALID_URL';
+    throw error;
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    const error = new Error('Only credential-free HTTP(S) URLs are supported');
+    error.code = 'INVALID_URL';
+    throw error;
+  }
+  if (parsed.port && parsed.port !== '443' && !(parsed.protocol === 'http:' && parsed.port === '80')) {
+    const error = new Error('Non-standard ports are not allowed');
+    error.code = 'INVALID_URL';
+    throw error;
+  }
+  parsed.protocol = 'https:';
+  parsed.port = '';
+  parsed.hash = '';
+  return parsed;
+}
+
+function isFinalHost(hostname, finalDomains) {
+  return isHostWithinAnyDomain(hostname, finalDomains);
+}
+
+function isIntermediateHost(hostname, intermediateDomains) {
+  return isHostWithinAnyDomain(hostname, intermediateDomains);
+}
+
+function isAllowedHost(hostname, baseDomain, intermediateDomains, finalDomains) {
+  return isHostWithinDomain(hostname, baseDomain)
+    || isIntermediateHost(hostname, intermediateDomains)
+    || isFinalHost(hostname, finalDomains);
+}
+
+function classifyDownloadOption(value) {
+  const label = String(value || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!label) return '';
+  if (/\bcloud\s+download\s+r2\b/.test(label)) return 'cloud-r2';
+  if (/\bfsl\s+v2\s+r2\b/.test(label)) return 'fsl-v2-r2';
+  if (/\bdirect\s+server\s+mgt\b/.test(label)) return 'direct-server-mgt';
+  if (/\bindex\b/.test(label)) return 'index';
+  // FAST CLOUD / ZIPDISK is the Cloud generator route, not the Fast DL option.
+  if (/\b(?:quick\s+)?cloud(?:\s*(?:dl|download|server|link))?\b|\bcloud\s+resume\b/.test(label)) return 'cloud';
+  if (/\b(?:fast(?:\s*(?:dl|download|server|link))?|quick\s*download)\b/.test(label)) return 'fast';
+  if (/\b(?:instant|insta)(?:\s*(?:dl|download|server|link))?\b|\b(?:dl|download)\s+(?:instant|insta)\b/.test(label)) return 'instant';
+  return '';
+}
+
+function extractDownloadOptions(html, currentUrl) {
+  const $ = cheerio.load(String(html || ''));
+  const candidates = [];
+  const seen = new Set();
+
+  // Some GDFlix themes use buttons with window.open()/location handlers instead
+  // of anchors. Read their literal URL argument; never execute provider JavaScript.
+  const selector = '[href], [data-href], [data-url], [data-download-url], [data-link], [onclick]';
+  $(selector).each((index, element) => {
+    const node = $(element);
+    const onclick = String(node.attr('onclick') || '');
+    const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
+      || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
+    const rawHref = node.attr('href')
+      || node.attr('data-download-url')
+      || node.attr('data-href')
+      || node.attr('data-url')
+      || node.attr('data-link')
+      || (jsTarget && jsTarget[1])
+      || '';
+    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+
+    const label = [
+      node.text(),
+      node.attr('aria-label'),
+      node.attr('title'),
+      node.attr('class'),
+      node.attr('id'),
+      node.attr('data-type'),
+      node.attr('data-server'),
+      node.attr('data-name'),
+      node.attr('data-download'),
+      node.attr('value'),
+    ].filter(Boolean).join(' ').trim();
+    const optionType = classifyDownloadOption(label);
+    if (!optionType) return;
+
+    let target;
+    try {
+      target = normalizeHttpsUrl(rawHref, currentUrl);
+    } catch (_) {
+      return;
+    }
+    if (target.href === currentUrl || seen.has(optionType + '|' + target.href)) return;
+    seen.add(optionType + '|' + target.href);
+    candidates.push({
+      href: target.href,
+      optionType,
+      label: String(label).replace(/\s+/g, ' ').slice(0, 120),
+    });
+  });
+
+  return candidates;
+}
+
+
+function extractIndexCandidates(html, currentUrl) {
+  const $ = cheerio.load(String(html || ''));
+  const candidates = [];
+  const seen = new Set();
+  const fileExtension = /\.(?:mkv|mp4|m4v|avi|mov|webm|mpg|mpeg|ts|m2ts|mp3|flac|m4a|aac|zip|7z|rar|iso|tar|gz)(?:$|[?#])/i;
+
+  $('[href], [data-href], [data-url], [data-download-url], [data-link], [onclick]').each((index, element) => {
+    const node = $(element);
+    const onclick = String(node.attr('onclick') || '');
+    const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
+      || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
+    const rawHref = node.attr('href')
+      || node.attr('data-download-url')
+      || node.attr('data-href')
+      || node.attr('data-url')
+      || node.attr('data-link')
+      || (jsTarget && jsTarget[1])
+      || '';
+    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+
+    let target;
+    try {
+      target = normalizeHttpsUrl(rawHref, currentUrl);
+    } catch (_) {
+      return;
+    }
+    if (target.href === currentUrl || seen.has(target.href)) return;
+
+    const label = [
+      node.text(),
+      node.attr('aria-label'),
+      node.attr('title'),
+      node.attr('class'),
+      node.attr('id'),
+      node.attr('download'),
+      target.pathname,
+    ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    if (!fileExtension.test(target.href) && !/\b(?:download|direct|mirror|file)\b/i.test(label)) return;
+
+    seen.add(target.href);
+    candidates.push({ href: target.href, label: String(label).slice(0, 160) });
+  });
+
+  return candidates;
+}
+
+
+function getHubCloudServerPriority(label, href = '') {
+  const value = (String(label || '') + ' ' + String(href || '')).toLowerCase();
+  // Preference is only a tie-breaker after all verified mirrors have been speed-tested.
+  if (/\b(?:insta(?:nt)?\s*(?:dl\s*)?10\s*gbps|10\s*gbps\s*insta(?:nt)?)\b/.test(value)) return 0;
+  if (/\b(?:cloudflare|cf[\s_-]*storage|r2|s3|aws)\b/.test(value)) return 1;
+  if (/\b(?:cf[\s_-]*worker|worker|googleusercontent)\b/.test(value)) return 2;
+  if (/\bfsl[\s_-]*v?2\b/.test(value)) return 3;
+  if (/\b(?:fast[\s_-]*(?:dl|cloud)|fastdl)\b/.test(value)) return 4;
+  if (/\bfsl\b/.test(value)) return 5;
+  if (/\bhubcdn\b/.test(value)) return 6;
+  if (/\bbuzz[\s_-]*server\b|fuckingfast\.net/.test(value)) return 7;
+  if (/\bmega\b/.test(value)) return 8;
+  if (/\bdownload\s+file\b/.test(value)) return 9;
+  if (/\bindex\b|\bfile\s+list\b/.test(value)) return 10;
+  return 11;
+}
+function decodeHubCloudBase64(value) {
+  const raw = String(value || '').trim();
+  if (!raw || raw.length > 8192 || !/^[a-z0-9+/=_-]+$/i.test(raw)) return '';
+  try {
+    return Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+function isHubCloudGeneratorUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === 'https:' && url.hostname.toLowerCase() === 'gamerxyt.com'
+      && url.pathname === '/hubcloud.php';
+  } catch (_) { return false; }
+}
+
+function extractHubCloudDownloadPageLink(html, currentUrl) {
+  const $ = cheerio.load(String(html || ''));
+  const scripts = $('script').map((_, node) => $(node).html() || '').get().join('\n');
+  let rawHref = '';
+  const doubleEncoded = scripts.match(/(?:var|let|const)\s+\w+\s*=\s*atob\s*\(\s*atob\s*\(\s*(['"])([^'"]{1,8192})\1\s*\)\s*\)/i);
+  if (doubleEncoded && doubleEncoded[2]) {
+    rawHref = decodeHubCloudBase64(decodeHubCloudBase64(doubleEncoded[2]));
+  }
+  if (!rawHref) {
+    const plainUrl = scripts.match(/(?:var|let|const)\s+url\s*=\s*(['"])([^'"]{1,4096})\1/i);
+    if (plainUrl && plainUrl[2]) {
+      const encodedPart = plainUrl[2].match(/[?&]r=([^&]+)/i);
+      rawHref = encodedPart ? decodeHubCloudBase64(encodedPart[1]) : plainUrl[2];
+    }
+  }
+  if (!rawHref) {
+    const icon = $('.fa-file-download.fa-lg').first();
+    rawHref = icon.closest('a').attr('href') || icon.parent('a').attr('href') || '';
+  }
+  if (!rawHref) {
+    rawHref = $('#download').first().attr('href')
+      || $('a[href*="hubcloud.php"]').first().attr('href') || '';
+  }
+  if (!rawHref || /^(?:#|javascript:|data:)/i.test(rawHref.trim())) return '';
+  try { return normalizeHttpsUrl(rawHref, currentUrl).href; } catch (_) { return ''; }
+}
+function extractHubCloudServerLinks(html, currentUrl) {
+  const $ = cheerio.load(String(html || ''));
+  const candidates = [];
+  const seen = new Set();
+  const fileExt = /\.(?:mkv|mp4|m4v|avi|mov|webm|mpg|mpeg|ts|m2ts|mp3|flac|m4a|aac|zip|7z|rar|iso|tar|gz)(?:$|[?#])/i;
+  const selector = 'div.card-body h2 a.btn, .btn-success.btn-lg.h6, .btn-danger, .btn-secondary, [href], [data-href], [data-url], [data-download-url], [data-link], [onclick]';
+  $(selector).each((index, element) => {
+    const node = $(element);
+    const onclick = String(node.attr('onclick') || '');
+    const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
+      || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
+    const rawHref = [
+      node.attr('href'), node.attr('data-download-url'), node.attr('data-href'),
+      node.attr('data-url'), node.attr('data-link'), jsTarget && jsTarget[1],
+    ].find(value => value && !/^(?:#|javascript:|data:|mailto:|tel:)/i.test(String(value).trim()));
+    if (!rawHref) return;
+    let target;
+    try { target = normalizeHttpsUrl(rawHref, currentUrl); } catch (_) { return; }
+    if (target.href === currentUrl || seen.has(target.href)) return;
+    const card = node.closest('.card, .card-body, .list-group-item, li, tr').first();
+    const rawCardHeading = card.find('h1, h2, h3, .card-title, .server-title').first().text()
+      .replace(/\s+/g, ' ').trim();
+    // Ignore oversized/malformed heading containers (some templates put
+    // scripts and the entire page body inside a heading node).
+    const cardHeading = rawCardHeading.length <= 160 ? rawCardHeading : '';
+    // A provider page may place every mirror in one shared card. The full
+    // card text is useful context for display, but must never classify each
+    // sibling anchor (otherwise one "Buzz Server" label contaminates all links).
+    const linkLabel = [
+      node.text(), node.attr('aria-label'), node.attr('title'), node.attr('id'),
+      node.attr('data-server'), node.attr('data-name'), node.attr('download'),
+      node.attr('class'), target.pathname,
+    ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    const label = [cardHeading, card.text(), linkLabel].filter(Boolean)
+      .join(' ').replace(/\s+/g, ' ').trim();
+    const text = [cardHeading, linkLabel].filter(Boolean).join(' ').toLowerCase();
+    const host = target.hostname.toLowerCase();
+    let optionType = 'other';
+    let serverType = 'direct';
+    if (/\b(?:insta(?:nt)?\s*(?:dl\s*)?10\s*gbps|10\s*gbps\s*insta(?:nt)?)\b/.test(text)) optionType = 'instant-10gbps';
+    else if (/\bbuzz[\s_-]*server\b/.test(text) || /(?:^|\.)fuckingfast\.net$/i.test(host)) { optionType = 'buzz'; serverType = 'buzz'; }
+    else if (/\bfsl[\s_-]*v?2\b/.test(text)) optionType = 'fsl-v2';
+    else if (/\bfsl\s+server\b/.test(text)) optionType = 'fsl';
+    else if (/\bs3\s+server\b|\baws\s+s3\b/.test(text)) optionType = 's3';
+    else if (/\bmega\s+server\b/.test(text)) optionType = 'mega';
+    else if (/\bpixeldrain\b|\bpixel\s*server\b/.test(text) || /pixeldrain\.com$/i.test(host)) optionType = 'pixeldrain';
+    else if (/\b(?:cloudflare\s+storage|cf\s+storage|r2)\b/.test(text) || /cloudflarestorage|r2\.dev$/i.test(host)) optionType = 'cf-storage';
+    else if (/\b(?:fastdl|fast\s*dl)\b/.test(text) || /fastdl/i.test(host)) optionType = 'fastdl';
+    else if (/\b(?:hubcdn|pixel\.hubcdn)\b/.test(text) || /hubcdn/i.test(host)) optionType = 'hubcdn';
+    else if (/\.dev$/i.test(host) && !target.searchParams.has('id')
+      && (/\b(?:download|direct|worker|cloud|fastdl|instant)\b/i.test(text) || /\/(?:dl|download|file)\//i.test(target.pathname))) optionType = 'cf-worker';
+    else if (/\bdownload\s+file\b/.test(text)) optionType = 'download-file';
+    else if (isHubCloudHost(host) && target.searchParams.has('id')) optionType = 'hubcloud-redirect';
+    else if (/\bindex\b|\bfile\s+list\b|\blisting\b/.test(text) || /\/(?:index|wfile|list)\//i.test(target.pathname)) optionType = 'index';
+    const isProviderPage = isHubCloudHost(host) && (
+      node.attr('id') === 'download' || /\/(?:drive|links?|download|hubcloud\.php)\//i.test(target.pathname)
+    );
+    const looksFileLike = fileExt.test(target.href)
+      || /\b(?:download|direct|mirror|server|file|fsl|s3|buzz[\s_-]*server|mega|fastdl|hubcdn|worker|storage|cf\s*worker|pixel\s*server|pixeldrain)\b/i.test(linkLabel)
+      || /\/(?:download|dl|file|f|d)\/[a-z0-9_-]{4,}/i.test(target.pathname);
+    if (optionType === 'other' && !looksFileLike && !isProviderPage) return;
+    if (isProviderPage && optionType === 'other') optionType = 'hubcloud-page';
+    const optionNames = {
+      'instant-10gbps': 'Instant 10Gbps',
+      buzz: 'Buzz Server',
+      'fsl-v2': 'FSL V2',
+      fsl: 'FSL Server',
+      s3: 'S3 Server',
+      mega: 'Mega Server',
+      pixeldrain: 'PixelServer',
+      'cf-storage': 'Cloudflare R2',
+      fastdl: 'FastDL',
+      hubcdn: 'HubCDN',
+      'cf-worker': 'CF Worker',
+      'download-file': 'Download File',
+      'hubcloud-redirect': 'HubCloud Redirect',
+      index: 'Index',
+    };
+    const server = optionNames[optionType]
+      || String(linkLabel || cardHeading || 'Download mirror').replace(/\s+/g, ' ').trim().slice(0, 110);
+    seen.add(target.href);
+    candidates.push({
+      href: target.href, optionType, label: server, server, serverType,
+      serverPriority: getHubCloudServerPriority(server, target.href),
+      pageCandidate: isProviderPage || optionType === 'hubcloud-page',
+    });
+  });
+  return candidates;
+}
+function extractTaskAction(html, currentUrl, optionType) {
+  if (!['cloud', 'instant'].includes(optionType)) return null;
+  const $ = cheerio.load(String(html || ''));
+  const scripts = $('script').map((_, node) => $(node).html() || '').get().join('\n');
+  if (!/\b(?:taskaction|generate)\s*\(/i.test(scripts) || !/\.append\s*\(\s*['"]action_token['"]/i.test(scripts)) return null;
+
+  const keyMatch = scripts.match(/\.append\s*\(\s*['"]key['"]\s*,\s*(['"])([^'"]{1,512})\1\s*\)/i);
+  const tokenCall = scripts.match(/\.append\s*\(\s*['"]action_token['"]\s*,\s*(['"])([^'"]{1,4096})\1\s*\)/i)
+    || scripts.match(/\.append\s*\(\s*['"]action_token['"]\s*,\s*([A-Za-z_$][\w$]*)\s*\)/i);
+  if (!keyMatch || !tokenCall) return null;
+
+  let actionToken = '';
+  if (tokenCall[2]) {
+    actionToken = tokenCall[2];
+  } else {
+    const variableName = tokenCall[1];
+    const assignment = scripts.match(new RegExp("(?:\\b(?:var|let|const)\\s+|\\bwindow\\.)"
+      + variableName + "\\s*=\\s*([\\x22\\x27])([\\s\\S]*?)\\1"));
+    if (assignment) actionToken = assignment[2];
+    if (!actionToken) {
+      const field = $('input[name="' + variableName + '"], textarea[name="' + variableName
+        + '"], meta[name="' + variableName + '"]').first();
+      actionToken = String(field.attr('value') || field.attr('content') || field.val() || '');
+    }
+  }
+  if (!actionToken || actionToken.length > 4096) return null;
+
+  const current = normalizeHttpsUrl(currentUrl);
+  let actionPath = current.pathname;
+  if (optionType === 'instant') {
+    const replace = scripts.match(/currentPath\s*\.replace\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)/i);
+    if (replace) actionPath = actionPath.replace(replace[1], replace[2]);
+    else actionPath = actionPath.replace(/\/file(?=\/|$)/i, '/mfile');
+  }
+
+  return {
+    url: new URL(actionPath + current.search, current.origin).href,
+    action: optionType,
+    key: keyMatch[2],
+    actionToken,
+  };
+}
+
+function buildMultipartForm(fields) {
+  const boundary = '----XloopForm' + crypto.randomBytes(12).toString('hex');
+  const chunks = [];
+  for (const [name, value] of Object.entries(fields)) {
+    chunks.push('--' + boundary + '\r\n'
+      + 'Content-Disposition: form-data; name="' + name + '"\r\n\r\n'
+      + String(value) + '\r\n');
+  }
+  chunks.push('--' + boundary + '--\r\n');
+  return { boundary, body: Buffer.from(chunks.join(''), 'utf8') };
+}
+
+function cookieHeaderFromResponse(headers) {
+  const cookies = headers && headers['set-cookie'];
+  const list = Array.isArray(cookies) ? cookies : (cookies ? [cookies] : []);
+  return list.map(cookie => String(cookie).split(';')[0].trim()).filter(Boolean).join('; ');
+}
+
+function mergeCookieHeaders(previous, headers) {
+  const merged = new Map();
+  for (const raw of [previous, cookieHeaderFromResponse(headers)]) {
+    for (const part of String(raw || '').split(';')) {
+      const item = part.trim();
+      const separator = item.indexOf('=');
+      if (separator <= 0) continue;
+      merged.set(item.slice(0, separator), item.slice(separator + 1));
+    }
+  }
+  return [...merged.entries()].map(([name, value]) => name + '=' + value).join('; ');
+}
+
+// Retained for callers/tests that need the older generic public-anchor parser.
+// GDFlix click resolution below deliberately uses extractDownloadOptions only.
+function extractPageCandidate(html, currentUrl, baseDomain, intermediateDomains, finalDomains) {
+  const $ = cheerio.load(String(html || ''));
+  const refresh = $('meta[http-equiv]').filter((_, element) =>
+    String($(element).attr('http-equiv') || '').toLowerCase() === 'refresh'
+  ).first().attr('content');
+  if (refresh) {
+    const match = String(refresh).match(/(?:^|;)\s*url\s*=\s*['"]?([^'"]+)['"]?/i);
+    if (match && match[1]) return { href: match[1].trim(), kind: 'meta-refresh', score: 100 };
+  }
+
+  const candidates = [];
+  $('a[href]').each((index, element) => {
+    const href = String($(element).attr('href') || '').trim();
+    if (!href || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(href)) return;
+    let target;
+    try {
+      target = normalizeHttpsUrl(href, currentUrl.href || currentUrl);
+    } catch (_) {
+      return;
+    }
+    if (!isAllowedHost(target.hostname, baseDomain, intermediateDomains, finalDomains)) return;
+    if (target.href === currentUrl.href) return;
+    const label = [$(element).text(), $(element).attr('aria-label'), $(element).attr('title'), $(element).attr('class')]
+      .join(' ').toLowerCase();
+    const downloadLabel = /download|drive|mirror|server|file|continue|proceed/.test(label);
+    const pathHint = /download|file|drive|redirect|go\//i.test(target.pathname);
+    const finalHost = isFinalHost(target.hostname, finalDomains);
+    const intermediateHost = isIntermediateHost(target.hostname, intermediateDomains);
+    const score = (finalHost ? 30 : 0) + (intermediateHost ? 16 : 0) + (downloadLabel ? 10 : 0) + (pathHint ? 5 : 0);
+    if (score) candidates.push({ href: target.href, kind: 'anchor', score, finalHost });
+  });
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0] || null;
+}
+
+async function requestHtmlPage(url, options = {}) {
+  const parsed = new URL(url);
+  const timeoutMs = Number(options.timeoutMs) || REQUEST_TIMEOUT_MS;
+  const maxBytes = Number(options.maxBytes) || MAX_HTML_BYTES;
+  const method = String(options.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
+  const requestBody = options.body == null ? null
+    : (Buffer.isBuffer(options.body) ? options.body : Buffer.from(String(options.body), 'utf8'));
+  if (requestBody && requestBody.length > 64 * 1024) {
+    const error = new Error('Provider action payload exceeded the size limit');
+    error.code = 'PAGE_TOO_LARGE';
+    throw error;
+  }
+  const lookupAddressesFn = options.lookupAddresses || lookupPublicAddresses;
+  const signal = options.signal;
+  const deadline = Number(options.deadline) || Date.now() + timeoutMs;
+  const remainingBeforeDns = Math.max(1, deadline - Date.now());
+  let dnsTimer;
+  let abortDns;
+  const dnsPromises = [
+    lookupAddressesFn(parsed.hostname),
+    new Promise((_, reject) => {
+      dnsTimer = setTimeout(() => {
+        const error = new Error('Provider DNS lookup exceeded its time limit');
+        error.code = 'REQUEST_TIMEOUT';
+        reject(error);
+      }, Math.min(DNS_LOOKUP_TIMEOUT_MS, remainingBeforeDns));
+    }),
+  ];
+  if (signal) {
+    dnsPromises.push(new Promise((_, reject) => {
+      abortDns = () => {
+        const error = new Error('Resolution was cancelled');
+        error.code = 'REQUEST_ABORTED';
+        reject(error);
+      };
+      if (signal.aborted) abortDns();
+      else signal.addEventListener('abort', abortDns, { once: true });
+    }));
+  }
+  let addresses;
+  try {
+    addresses = await Promise.race(dnsPromises);
+  } finally {
+    clearTimeout(dnsTimer);
+    if (signal && abortDns) signal.removeEventListener('abort', abortDns);
+  }
+  const remainingAfterDns = deadline - Date.now();
+  if (remainingAfterDns <= 0) {
+    const error = new Error('Provider DNS lookup exhausted the resolution time limit');
+    error.code = 'REQUEST_TIMEOUT';
+    throw error;
+  }
+  if (signal && signal.aborted) {
+    const error = new Error('Resolution was cancelled');
+    error.code = 'REQUEST_ABORTED';
+    throw error;
+  }
+  const requestTimeoutMs = Math.max(1, Math.min(timeoutMs, remainingAfterDns));
+  const safeLookup = (hostname, lookupOptions, callback) => {
+    if (String(hostname).toLowerCase() !== parsed.hostname.toLowerCase()) {
+      const error = new Error('Unexpected hostname in DNS lookup');
+      error.code = 'BLOCKED_HOST';
+      callback(error);
+      return;
+    }
+    if (lookupOptions && lookupOptions.all) callback(null, addresses);
+    else callback(null, addresses[0].address, addresses[0].family);
+  };
+  const agent = new https.Agent({ keepAlive: false, lookup: safeLookup });
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let abortListener;
+    let absoluteTimeout;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(absoluteTimeout);
+      if (signal && abortListener) signal.removeEventListener('abort', abortListener);
+      agent.destroy();
+      if (error) reject(error);
+      else resolve(value);
+    };
+
+    const request = https.request({
+      protocol: 'https:',
+      hostname: parsed.hostname,
+      port: 443,
+      path: parsed.pathname + parsed.search,
+      method,
+      agent,
+      lookup: safeLookup,
+      servername: parsed.hostname,
+      headers: {
+        'user-agent': 'XLOOP-LinkResolver/1.1 (+https://xloop.app)',
+        accept: method === 'POST' ? 'application/json,text/plain,*/*' : 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+        'accept-language': 'en-US,en;q=0.8',
+        'cache-control': 'no-cache',
+        ...(requestBody ? { 'content-length': String(requestBody.length) } : {}),
+        ...(options.headers || {}),
+      },
+    }, response => {
+      const chunks = [];
+      let bytes = 0;
+      response.on('data', chunk => {
+        bytes += chunk.length;
+        if (bytes > maxBytes) {
+          const error = new Error('Page response exceeded the size limit');
+          error.code = 'PAGE_TOO_LARGE';
+          response.destroy(error);
+          finish(error);
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on('end', () => finish(null, {
+        statusCode: response.statusCode || 0,
+        headers: response.headers || {},
+        body: Buffer.concat(chunks).toString('utf8'),
+      }));
+      response.on('error', error => finish(error));
+    });
+
+    request.on('error', error => finish(error));
+    abortListener = () => {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      request.destroy(error);
+      finish(error);
+    };
+    if (signal) {
+      if (signal.aborted) {
+        abortListener();
+        return;
+      }
+      signal.addEventListener('abort', abortListener, { once: true });
+    }
+    absoluteTimeout = setTimeout(() => {
+      const error = new Error('Provider request exceeded its time limit');
+      error.code = 'REQUEST_TIMEOUT';
+      request.destroy(error);
+      finish(error);
+    }, requestTimeoutMs);
+    request.setTimeout(requestTimeoutMs, () => {
+      const error = new Error('Provider request timed out');
+      error.code = 'REQUEST_TIMEOUT';
+      request.destroy(error);
+      finish(error);
+    });
+    if (requestBody) request.write(requestBody);
+    request.end();
+  });
+}
+
+function filenameFromContentDisposition(header) {
+  const value = String(header || '');
+  const extended = value.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;]+)/i);
+  if (extended && extended[1]) {
+    let decoded = extended[1].trim().replace(/^['"]|['"]$/g, '');
+    try { decoded = decodeURIComponent(decoded); } catch (_) {}
+    return decoded.replace(/^.*[\\/]/, '').trim();
+  }
+  const quoted = value.match(/filename\s*=\s*"((?:\\.|[^"])*)"/i);
+  const unquoted = value.match(/filename\s*=\s*([^;]+)/i);
+  const raw = quoted ? quoted[1].replace(/\\(["\\])/g, '$1') : (unquoted ? unquoted[1].trim() : '');
+  return raw.replace(/^.*[\\/]/, '').replace(/^['"]+|['"]+$/g, '').trim();
+}
+
+function sniffContentTypeFromSample(sample, filename = '') {
+  const bytes = Buffer.isBuffer(sample) ? sample : Buffer.from(sample || '');
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45
+      && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    const extension = String(filename || '').toLowerCase().split('.').pop();
+    return extension === 'webm' ? 'video/webm' : 'video/x-matroska';
+  }
+  if (bytes.length >= 8 && bytes.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
+  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF') {
+    if (bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+    if (bytes.toString('ascii', 8, 12) === 'WAVE') return 'audio/wav';
+    if (bytes.toString('ascii', 8, 12) === 'AVI ') return 'video/x-msvideo';
+  }
+  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'OggS') return 'application/ogg';
+  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b
+      && [0x03, 0x05, 0x07].includes(bytes[2]) && [0x04, 0x06, 0x08].includes(bytes[3])) {
+    return 'application/zip';
+  }
+  if (bytes.length >= 7 && bytes.subarray(0, 7).equals(Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00]))) return 'application/vnd.rar';
+  if (bytes.length >= 6 && bytes.subarray(0, 6).equals(Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]))) {
+    return 'application/x-7z-compressed';
+  }
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) return 'application/gzip';
+  if (bytes.length >= 5 && bytes.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf';
+  return '';
+}
+
+function responseLooksLikeDownload(statusCode, headers, body) {
+  if (![200, 206].includes(Number(statusCode))) return false;
+  const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  const disposition = String(headers['content-disposition'] || '').toLowerCase();
+  const contentRange = String(headers['content-range'] || '').toLowerCase();
+  const contentLength = Number(headers['content-length'] || 0);
+  const bodyBytes = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(String(body || ''));
+  const filename = filenameFromContentDisposition(headers['content-disposition']);
+  const fileExtension = String(filename || '').toLowerCase().split('.').pop();
+  const sniffedType = sniffContentTypeFromSample(body, filename);
+  const mediaExtensions = new Set(['mkv', 'mp4', 'm4v', 'avi', 'mov', 'webm', 'mpg', 'mpeg', 'ts', 'm2ts', 'mp3', 'flac', 'm4a', 'aac']);
+  if (mediaExtensions.has(fileExtension) && sniffedType
+      && !sniffedType.startsWith('video/') && !sniffedType.startsWith('audio/')) return false;
+  const prefix = Buffer.from(body || '').subarray(0, 512).toString('utf8').trimStart().toLowerCase();
+  const looksHtml = /^(?:<!doctype\s+html|<html|<head|<body|<script|<\?xml)/i.test(prefix);
+  const looksJson = /^[{[]/.test(prefix) && /(?:error|message|captcha|login|not found)/i.test(prefix);
+  if (looksHtml || looksJson) return false;
+
+  const attachment = /attachment\b/.test(disposition);
+  const rangedFile = /^bytes\s+\d+-\d+\/(?:\d+|\*)$/.test(contentRange);
+  const mediaMime = /^(?:video|audio)\//i.test(contentType);
+  // Inline media responses open a player instead of downloading. Only accept
+  // video/audio when the origin explicitly marks the response as an attachment.
+  if (mediaMime && !attachment) return false;
+
+  const binaryMime = /^(?:application\/octet-stream|application\/x-[^;]+|application\/vnd\.[^;]+|application\/(?:zip|x-7z-compressed|x-rar-compressed|pdf|force-download|download))$/i.test(contentType);
+  if (attachment) return bodyBytes > 0 || contentLength > 0 || rangedFile;
+  // Some file hosts stream chunked binary responses without Content-Length.
+  // A positive binary body is enough; requiring Content-Length rejected valid links.
+  return Boolean(rangedFile || (binaryMime && (bodyBytes > 0 || contentLength > 0)));
+}
+
+async function probeFinalDownloadUrl(rawUrl, options = {}) {
+  const lookupAddressesFn = options.lookupAddresses || lookupPublicAddresses;
+  const allowedDomains = options.allowedDomains || [];
+  const signal = options.signal;
+  const deadline = Number(options.deadline) || Date.now() + 7_000;
+  const maxRedirects = Number(options.maxRedirects) || 5;
+  let current = normalizeHttpsUrl(rawUrl);
+  const visited = new Set();
+
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    if (signal && signal.aborted) {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      throw error;
+    }
+    if (Date.now() >= deadline) {
+      const error = new Error('Download verification timed out');
+      error.code = 'REQUEST_TIMEOUT';
+      throw error;
+    }
+    if (visited.has(current.href)) return { ok: false, reason: 'redirect-loop' };
+    visited.add(current.href);
+    if (isHostWithinAnyDomain(current.hostname, BLOCKED_FINAL_DOMAINS)) {
+      return { ok: false, reason: 'unsupported-final-provider' };
+    }
+
+    // FastDL's public landing page carries the next URL in its "url" query
+    // parameter. Unwrap only this exact host; the destination is still subject
+    // to the normal allowlist, public-DNS, redirect and file-response checks.
+    if (current.hostname === 'fastdl-one.pages.dev') {
+      const landingTarget = current.searchParams.get('url');
+      if (!landingTarget) {
+        return { ok: false, reason: 'missing-landing-target' };
+      }
+      try {
+        const nextTarget = normalizeHttpsUrl(landingTarget);
+        if (nextTarget.hostname === current.hostname) {
+          return { ok: false, reason: 'invalid-landing-target' };
+        }
+        current = nextTarget;
+        hop -= 1; // Landing-page unwrapping is not an HTTP redirect.
+        continue;
+      } catch (_) {
+        return { ok: false, reason: 'invalid-landing-target' };
+      }
+    }
+
+    if (allowedDomains.length && !isHostWithinAnyDomain(current.hostname, allowedDomains)) {
+      return { ok: false, reason: 'destination-not-allowlisted' };
+    }
+
+    const addresses = await lookupAddressesFn(current.hostname);
+    if (!Array.isArray(addresses) || !addresses.length
+        || !addresses.every(item => isPublicIpAddress(item.address))) {
+      const error = new Error('Download destination resolves to a non-public address');
+      error.code = 'BLOCKED_HOST';
+      throw error;
+    }
+    const safeLookup = (hostname, lookupOptions, callback) => {
+      if (String(hostname).toLowerCase() !== current.hostname.toLowerCase()) {
+        const error = new Error('Unexpected hostname in download verification');
+        error.code = 'BLOCKED_HOST';
+        callback(error);
+        return;
+      }
+      if (lookupOptions && lookupOptions.all) callback(null, addresses);
+      else callback(null, addresses[0].address, addresses[0].family);
+    };
+    const agent = new https.Agent({ keepAlive: false, lookup: safeLookup });
+    const timeoutMs = Math.max(1, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
+    const probeStartedAt = Date.now();
+    const result = await new Promise((resolve, reject) => {
+      let settled = false;
+      let abortListener;
+      let timer;
+      let responseRef;
+      const finish = (error, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (signal && abortListener) signal.removeEventListener('abort', abortListener);
+        agent.destroy();
+        if (error) reject(error);
+        else resolve(value);
+      };
+      const request = https.request({
+        protocol: 'https:',
+        hostname: current.hostname,
+        port: 443,
+        path: current.pathname + current.search,
+        method: 'GET',
+        agent,
+        lookup: safeLookup,
+        servername: current.hostname,
+        headers: {
+          'user-agent': 'XLOOP-LinkVerifier/1.0 (+https://xloop.app)',
+          accept: '*/*',
+          range: 'bytes=0-' + String(DOWNLOAD_PROBE_BYTES - 1),
+          'cache-control': 'no-cache',
+        },
+      }, response => {
+        responseRef = response;
+        const statusCode = response.statusCode || 0;
+        const headers = response.headers || {};
+        if ([301, 302, 303, 307, 308].includes(statusCode)) {
+          const location = headers.location || headers.Location;
+          response.resume();
+          finish(null, { redirect: location || '' });
+          return;
+        }
+        if (statusCode < 200 || statusCode >= 300) {
+          const retryAfter = String(headers['retry-after'] || '').trim();
+          let retryAfterMs = 0;
+          if (/^\d+(?:\.\d+)?$/.test(retryAfter)) retryAfterMs = Math.max(0, Math.round(Number(retryAfter) * 1000));
+          else if (retryAfter) { const retryAt = Date.parse(retryAfter); if (Number.isFinite(retryAt)) retryAfterMs = Math.max(0, retryAt - Date.now()); }
+          response.resume();
+          finish(null, { ok: false, statusCode, reason: 'http-status', retryAfterMs });
+          return;
+        }
+
+        const chunks = [];
+        let bytes = 0;
+        const contentRangeValue = String(headers['content-range'] || '');
+        const contentRangeSlash = contentRangeValue.lastIndexOf('/');
+        const contentRangeLength = contentRangeSlash >= 0 ? Number(contentRangeValue.slice(contentRangeSlash + 1)) : 0;
+        const contentLength = contentRangeLength || Number(headers['content-length'] || 0) || 0;
+        const filename = filenameFromContentDisposition(headers['content-disposition']);
+        const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const responseMetadata = { filename, contentLength, contentType };
+        response.on('data', chunk => {
+          if (settled) return;
+          const remaining = DOWNLOAD_PROBE_BYTES - bytes;
+          if (remaining > 0) chunks.push(chunk.subarray(0, remaining));
+          bytes += Math.min(chunk.length, remaining);
+          if (bytes >= DOWNLOAD_PROBE_BYTES) {
+            const body = Buffer.concat(chunks);
+            const ok = responseLooksLikeDownload(statusCode, headers, body);
+            const sampleDurationMs = Math.max(1, Date.now() - probeStartedAt);
+            const speedMbps = Number(((bytes * 8) / sampleDurationMs / 1000).toFixed(2));
+            response.destroy();
+            finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response', sampleBytes: bytes, sampleDurationMs, speedMbps, ...responseMetadata, contentType: sniffContentTypeFromSample(body, filename) || contentType, declaredContentType: contentType });
+          }
+        });
+        response.on('end', () => {
+          const body = Buffer.concat(chunks);
+          const ok = responseLooksLikeDownload(statusCode, headers, body);
+          const sampleDurationMs = Math.max(1, Date.now() - probeStartedAt);
+          const speedMbps = bytes ? Number(((bytes * 8) / sampleDurationMs / 1000).toFixed(2)) : 0;
+          finish(null, { ok, statusCode, reason: ok ? '' : 'not-a-file-response', sampleBytes: bytes, sampleDurationMs, speedMbps, ...responseMetadata, contentType: sniffContentTypeFromSample(body, filename) || contentType, declaredContentType: contentType });
+        });
+        response.on('error', error => {
+          if (!settled) finish(error);
+        });
+      });
+      request.on('error', error => {
+        if (!settled) finish(error);
+      });
+      abortListener = () => {
+        const error = new Error('Resolution was cancelled');
+        error.code = 'REQUEST_ABORTED';
+        request.destroy(error);
+        if (responseRef) responseRef.destroy();
+        finish(error);
+      };
+      if (signal) {
+        if (signal.aborted) {
+          abortListener();
+          return;
+        }
+        signal.addEventListener('abort', abortListener, { once: true });
+      }
+      timer = setTimeout(() => {
+        const error = new Error('Download verification timed out');
+        error.code = 'REQUEST_TIMEOUT';
+        request.destroy(error);
+        finish(error);
+      }, timeoutMs);
+      request.setTimeout(timeoutMs, () => {
+        const error = new Error('Download verification timed out');
+        error.code = 'REQUEST_TIMEOUT';
+        request.destroy(error);
+        finish(error);
+      });
+      request.end();
+    });
+
+    if (result && result.redirect) {
+      if (hop >= maxRedirects) return { ok: false, reason: 'too-many-redirects' };
+      current = normalizeHttpsUrl(result.redirect, current.href);
+      continue;
+    }
+    if (result && result.ok) {
+      return {
+        ok: true,
+        resolvedUrl: current.href,
+        host: current.hostname,
+        statusCode: result.statusCode,
+        redirects: hop,
+        filename: result.filename || '',
+        contentLength: Number(result.contentLength) || 0,
+        contentType: result.contentType || '',
+        sampleBytes: Number(result.sampleBytes) || 0,
+        sampleDurationMs: Number(result.sampleDurationMs) || 0,
+        speedMbps: Number(result.speedMbps) || 0,
+      };
+    }
+    return { ok: false, reason: result && result.reason || 'not-a-file-response', statusCode: result && result.statusCode };
+  }
+  return { ok: false, reason: 'too-many-redirects' };
+}
+
+async function verifyGeneratedDownloadUrl(rawUrl, options = {}) {
+  const target = normalizeHttpsUrl(rawUrl);
+  const probeDownload = options.probeDownload || ((url, probeOptions) =>
+    probeFinalDownloadUrl(url, {
+      ...probeOptions,
+      lookupAddresses: options.lookupAddresses || lookupPublicAddresses,
+    }));
+  const deadline = Number(options.deadline) || Date.now() + REQUEST_TIMEOUT_MS;
+  const probe = await probeDownload(target.href, {
+    signal: options.signal,
+    deadline,
+    timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+    maxRedirects: 5,
+  });
+  if (!probe || !probe.ok || !probe.resolvedUrl) {
+    const error = new Error('The pasted link did not pass direct-file verification. Complete any remaining provider step and paste the next generated URL.');
+    error.code = 'NO_WORKING_DOWNLOAD_LINK';
+    error.probeReason = String(probe && probe.reason || 'not-a-file-response').slice(0, 80);
+    error.statusCode = Number(probe && probe.statusCode) || 0;
+    throw error;
+  }
+  const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+  return {
+    resolvedUrl: resolved.href,
+    host: probe.host || resolved.hostname,
+    option: 'generated-link',
+    optionLabel: 'Verified generated download',
+    via: 'manual-generated-link',
+    redirects: Number(probe.redirects) || 0,
+    verified: true,
+    filename: String(probe.filename || '').trim(),
+    contentLength: Number(probe.contentLength) || 0,
+    contentType: String(probe.contentType || ''),
+    speedMbps: Number(probe.speedMbps) || 0,
+  };
+}
+
+function normalizePreference(value) {
+  const allowed = new Set(['cloud', 'fast', 'instant', 'index', 'cloud-r2', 'fsl-v2-r2', 'direct-server-mgt']);
+  const parsed = String(value || '').split(',').map(item => item.trim().toLowerCase()).filter(item => allowed.has(item));
+  return [...new Set([...parsed, ...DEFAULT_OPTION_PREFERENCE])];
+}
+
+function fastestVerified(results) {
+  return (results || [])
+    .filter(Boolean)
+    .sort((a, b) =>
+      (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+      || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
+    )[0] || null;
+}
+
+function createDownloadLinkResolver(options = {}) {
+  const legacyBase = normalizeDomain(options.baseDomain || process.env.GDFLIX_BASE_DOMAIN || '');
+  const configuredBases = options.baseDomains || process.env.GDFLIX_BASE_DOMAINS || '';
+  const baseDomains = configuredBases
+    ? parseDomainOptions(configuredBases, legacyBase ? [legacyBase] : DEFAULT_BASE_DOMAINS)
+    : parseDomainOptions(legacyBase ? [legacyBase] : '', DEFAULT_BASE_DOMAINS);
+  if (!baseDomains.length) throw new Error('At least one GDFLIX base domain must be configured');
+
+  const intermediateDomains = parseDomainOptions(
+    options.intermediateDomains || process.env.GDFLIX_INTERMEDIATE_DOMAINS || '',
+    DEFAULT_INTERMEDIATE_DOMAINS
+  );
+  const finalDomains = parseDomainOptions(
+    options.finalDomains || process.env.GDFLIX_REDIRECT_DOMAINS || '',
+    DEFAULT_FINAL_DOMAINS
+  );
+  const preference = normalizePreference(options.optionPreference || process.env.GDFLIX_DOWNLOAD_PREFERENCE || '');
+  const lookupAddresses = options.lookupAddresses || lookupPublicAddresses;
+  const requestPage = options.requestPage || ((url, requestOptions) =>
+    requestHtmlPage(url, { ...requestOptions, lookupAddresses }));
+  const probeDownload = options.probeDownload || ((url, probeOptions) =>
+    probeFinalDownloadUrl(url, { ...probeOptions, lookupAddresses, allowedDomains: finalDomains }));
+  // GDFLIX_REDIRECT_DOMAINS is a GDFlix-specific restriction. DriveNext's
+  // published ZipDisk worker is verified with the same SSRF checks but not
+  // accidentally rejected by that unrelated environment setting.
+  const probeDriveNextDownload = options.probeDriveNextDownload || options.probeDownload || ((url, probeOptions) =>
+    probeFinalDownloadUrl(url, { ...probeOptions, lookupAddresses }));
+
+  // DriveNext has its own page contract and is kept outside the GDFlix/HubCloud parsers.
+  const resolveDriveNext = createDriveNextAdapter({
+    requestPage,
+    probeDownload: probeDriveNextDownload,
+  });
+  const resolveItsFridayPages = createDriveNextAdapter({
+    requestPage,
+    probeDownload: probeDriveNextDownload,
+    isSourceHost: isItsFridayHost,
+    sourceName: 'ItsFriday',
+    viaPrefix: 'itsfriday-to-drivenext',
+  });
+  // Exact observed BusyCDN/FastDL/InstaVids hosts are routed through this bounded
+  // redirect/page scraper; arbitrary pages.dev hosts remain unsupported.
+  const resolveDownloadWrappers = createDriveNextAdapter({
+    requestPage,
+    probeDownload: probeDriveNextDownload,
+    isSourceHost: isDownloadWrapperHost,
+    sourceName: 'Download wrapper',
+    viaPrefix: 'download-wrapper',
+  });
+
+  async function fetchHubCloudGeneratorPage(rawPageUrl, deadline, signal, referer = '') {
+    const target = normalizeHttpsUrl(rawPageUrl);
+    if (!isHubCloudGeneratorUrl(target.href)) {
+      const error = new Error('Unsupported HubCloud generator URL'); error.code = 'UNSUPPORTED_GENERATOR_HOST'; throw error;
+    }
+    if (signal && signal.aborted) {
+      const error = new Error('Resolution was cancelled'); error.code = 'REQUEST_ABORTED'; throw error;
+    }
+    const page = await requestPage(target.href, {
+      timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+      deadline, maxBytes: MAX_HTML_BYTES, headers: referer ? { referer } : {}, signal,
+    });
+    const status = Number(page.statusCode) || 0;
+    if (status < 200 || status >= 300) {
+      const error = new Error('HubCloud generator returned HTTP ' + status); error.code = 'UPSTREAM_STATUS'; error.statusCode = status; throw error;
+    }
+    return { url: target.href, response: page, cookieHeader: '' };
+  }
+
+async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', initialCookies = '') {
+    let target = normalizeHttpsUrl(rawPageUrl);
+    let cookieHeader = String(initialCookies || '');
+    if (referer) {
+      try { if (new URL(referer).hostname !== target.hostname) cookieHeader = ''; } catch (_) { cookieHeader = ''; }
+    }
+    for (let hop = 0; hop <= 4; hop += 1) {
+      if (signal && signal.aborted) {
+        const error = new Error('Resolution was cancelled'); error.code = 'REQUEST_ABORTED'; throw error;
+      }
+      if (!isHubCloudHost(target.hostname, intermediateDomains)) {
+        const error = new Error('HubCloud page redirected outside supported provider hosts');
+        error.code = 'UNSUPPORTED_REDIRECT_HOST'; throw error;
+      }
+      const headers = {};
+      if (cookieHeader) headers.cookie = cookieHeader;
+      if (referer) headers.referer = referer;
+      const page = await requestPage(target.href, {
+        timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+        deadline, maxBytes: MAX_HTML_BYTES, headers, signal,
+      });
+      cookieHeader = mergeCookieHeaders(cookieHeader, page.headers);
+      const status = Number(page.statusCode) || 0;
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        const location = page.headers && (page.headers.location || page.headers.Location);
+        if (!location) { const error = new Error('HubCloud redirect had no target'); error.code = 'INVALID_REDIRECT'; throw error; }
+        const next = normalizeHttpsUrl(location, target.href);
+        if (!isHubCloudHost(next.hostname, intermediateDomains)) {
+          const error = new Error('HubCloud redirected outside supported provider hosts');
+          error.code = 'UNSUPPORTED_REDIRECT_HOST'; throw error;
+        }
+        if (next.hostname !== target.hostname) cookieHeader = '';
+        target = next; continue;
+      }
+      if (status < 200 || status >= 300) {
+        const error = new Error('HubCloud returned HTTP ' + status); error.code = 'UPSTREAM_STATUS'; error.statusCode = status; throw error;
+      }
+      return { url: target.href, response: page, cookieHeader };
+    }
+    const error = new Error('HubCloud redirect chain exceeded the safety limit'); error.code = 'TOO_MANY_REDIRECTS'; throw error;
+  }
+
+function waitForHubCloudRetry(delayMs, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      reject(error);
+      return;
+    }
+    let timer;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      reject(error);
+    };
+    timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, delayMs);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function withHubCloudProbeLock(rawUrl, task) {
+  let hostname = '';
+  try { hostname = new URL(rawUrl).hostname.toLowerCase(); } catch (_) {}
+  if (!hostname) return task();
+
+  const previous = hubCloudProbeQueues.get(hostname) || Promise.resolve();
+  let release;
+  const slot = new Promise(resolve => { release = resolve; });
+  const queued = previous.then(() => slot, () => slot);
+  hubCloudProbeQueues.set(hostname, queued);
+  await previous.catch(() => {});
+
+  try {
+    return await task();
+  } finally {
+    release();
+    if (hubCloudProbeQueues.get(hostname) === queued) hubCloudProbeQueues.delete(hostname);
+  }
+}
+
+  async function resolveHubCloud(initial, resolveOptions = {}) {
+    const signal = resolveOptions.signal;
+    const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
+    const ensureActive = () => {
+      if (signal && signal.aborted) { const error = new Error('Resolution was cancelled'); error.code = 'REQUEST_ABORTED'; throw error; }
+      if (Date.now() >= deadline) { const error = new Error('The overall resolution time limit was reached'); error.code = 'REQUEST_TIMEOUT'; throw error; }
+    };
+    const initialPage = await fetchHubCloudPage(initial.href, deadline, signal);
+    let linksPage = initialPage;
+    const externalPublishedLinks = [];
+    const downloadPageUrl = extractHubCloudDownloadPageLink(initialPage.response.body, initialPage.url);
+    if (downloadPageUrl && downloadPageUrl !== initialPage.url) {
+      const next = normalizeHttpsUrl(downloadPageUrl, initialPage.url);
+      if (isHubCloudHost(next.hostname, intermediateDomains)) {
+        linksPage = await fetchHubCloudPage(next.href, deadline, signal, initialPage.url, initialPage.cookieHeader);
+      } else if (isHubCloudGeneratorUrl(next.href)) {
+        linksPage = await fetchHubCloudGeneratorPage(next.href, deadline, signal, initialPage.url);
+      } else {
+        externalPublishedLinks.push({
+          href: next.href,
+          optionType: /\.dev$/i.test(next.hostname) ? 'cf-worker' : 'direct-worker',
+          label: 'HubCloud published direct link',
+          server: 'HubCloud published direct link',
+          serverPriority: getHubCloudServerPriority('CF Worker', next.href),
+          pageCandidate: false,
+        });
+      }
+    }
+
+    const candidates = [
+      ...externalPublishedLinks,
+      ...extractHubCloudServerLinks(linksPage.response.body, linksPage.url),
+    ];
+    const expanded = [];
+    const visited = new Set([initialPage.url, linksPage.url]);
+    for (const candidate of candidates) {
+      ensureActive();
+      const target = normalizeHttpsUrl(candidate.href, linksPage.url);
+      const nestedIndex = candidate.optionType === 'index'
+        && isHubCloudHost(target.hostname, intermediateDomains);
+      const nestedProvider = candidate.pageCandidate
+        && isHubCloudHost(target.hostname, intermediateDomains) && !visited.has(target.href);
+      if ((nestedIndex || nestedProvider) && visited.size < 4) {
+        visited.add(target.href);
+        try {
+          const nested = await fetchHubCloudPage(target.href, deadline, signal, linksPage.url, linksPage.cookieHeader);
+          const nestedHtml = String(nested.response.body || '');
+          expanded.push(...extractHubCloudServerLinks(nestedHtml, nested.url).filter(item => !item.pageCandidate));
+          expanded.push(...extractIndexCandidates(nestedHtml, nested.url).map(item => ({
+            ...item,
+            optionType: 'index-file',
+            label: item.label || 'HubCloud index file',
+            server: item.label || 'HubCloud index file',
+            serverPriority: getHubCloudServerPriority(item.label || 'index', item.href),
+            pageCandidate: false,
+          })));
+        } catch (error) {
+          if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+        }
+      } else if (!candidate.pageCandidate) {
+        expanded.push(candidate);
+      }
+    }
+
+    const unique = [...new Map(expanded.map(item => [item.href, item])).values()]
+      .filter(item => item.optionType !== 'index' && item.optionType !== 'hubcloud-page')
+      .slice(0, 14);
+    // Probe sequentially and serialize requests to each destination host.
+    // Several HubCloud buttons can target the same short-lived R2 bucket.
+    const successful = [];
+    const failedProbes = [];
+    for (let index = 0; index < unique.length; index += 1) {
+      ensureActive();
+      const candidate = unique[index];
+      const candidateUrl = candidate.href;
+      let probe;
+      try {
+        probe = await withHubCloudProbeLock(candidateUrl, async () => {
+          const first = await probeDownload(candidateUrl, { signal, deadline, maxRedirects: 5 });
+          if (!first || Number(first.statusCode) !== 429) return first;
+          const advertisedDelay = Number(first.retryAfterMs) || 0;
+          const retryDelay = advertisedDelay > 0 ? advertisedDelay : 1000;
+          if (retryDelay > 3000 || Date.now() + retryDelay >= deadline) return first;
+          await waitForHubCloudRetry(retryDelay, signal);
+          ensureActive();
+          return probeDownload(candidateUrl, { signal, deadline, maxRedirects: 5 });
+        });
+      } catch (error) {
+        if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+        let host = '';
+        try { host = new URL(candidateUrl).hostname; } catch (_) {}
+        failedProbes.push({
+          option: String(candidate.optionType || 'other').slice(0, 40),
+          host,
+          reason: String(error && (error.code || error.message) || 'probe-failed').slice(0, 80),
+        });
+        continue;
+      }
+      ensureActive();
+      if (!probe || !probe.ok || !probe.resolvedUrl) {
+        let host = '';
+        try { host = new URL(candidateUrl).hostname; } catch (_) {}
+        failedProbes.push({
+          option: String(candidate.optionType || 'other').slice(0, 40),
+          host,
+          statusCode: Number(probe && probe.statusCode) || 0,
+          reason: String(probe && probe.reason || 'not-a-file-response').slice(0, 80),
+        });
+        continue;
+      }
+      const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+      successful.push({
+        result: {
+          resolvedUrl: resolved.href, host: probe.host || resolved.hostname,
+          option: 'hubcloud', optionLabel: candidate.label || candidate.server || 'HubCloud download mirror',
+          via: 'hubcloud-' + candidate.optionType, server: candidate.server || candidate.label || '',
+          serverPriority: candidate.serverPriority == null ? getHubCloudServerPriority(candidate.label, candidate.href) : Number(candidate.serverPriority),
+          redirects: Number(probe.redirects) || 0, verified: true,
+          filename: String(probe.filename || '').trim(), contentLength: Number(probe.contentLength) || 0,
+          contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
+        },
+        index,
+      });
+    }
+    ensureActive();
+    successful.sort((a, b) =>
+      (Number(b.result.speedMbps) || 0) - (Number(a.result.speedMbps) || 0)
+      || (a.result.serverPriority == null ? 11 : Number(a.result.serverPriority))
+        - (b.result.serverPriority == null ? 11 : Number(b.result.serverPriority))
+      || a.index - b.index
+    );
+    if (successful.length) {
+      const { serverPriority, ...winner } = successful[0].result;
+      return winner;
+    }
+    const error = new Error(candidates.length
+      ? 'HubCloud servers were checked, but none returned a verified direct download'
+      : 'No HubCloud Download page or server links were found');
+    error.code = 'NO_WORKING_DOWNLOAD_LINK';
+    error.probeDiagnostics = failedProbes.slice(0, 12);
+    throw error;
+  }
+
+  async function resolveItsFriday(initial, resolveOptions = {}) {
+    const signal = resolveOptions.signal;
+    const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    if (signal && signal.aborted) {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      throw error;
+    }
+
+    // Keep the direct-file fast path, but hand HTML/DriveNext redirects to
+    // the provider-aware multi-hop scraper instead of treating them as files.
+    const probe = await probeDriveNextDownload(initial.href, {
+      signal,
+      deadline,
+      maxRedirects: 5,
+    });
+    if (probe && probe.ok && probe.resolvedUrl) {
+      const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+      const isHtml = /text\/html|application\/xhtml\+xml/i.test(String(probe.contentType || ''));
+      if (!isHtml && !isDriveNextHost(resolved.hostname) && !isItsFridayHost(resolved.hostname)) {
+        return {
+          resolvedUrl: resolved.href,
+          host: probe.host || resolved.hostname,
+          option: 'itsfriday',
+          optionLabel: 'ItsFriday direct download',
+          via: 'itsfriday-worker',
+          redirects: Number(probe.redirects) || 0,
+          verified: true,
+          filename: String(probe.filename || '').trim(),
+          contentLength: Number(probe.contentLength) || 0,
+          contentType: String(probe.contentType || ''),
+          speedMbps: Number(probe.speedMbps) || 0,
+          sourceProvider: 'itsfriday',
+          providerChain: ['itsfriday'],
+          pagesVisited: 0,
+          candidatesChecked: 1,
+        };
+      }
+    }
+
+    return resolveItsFridayPages(initial, { ...resolveOptions, deadline });
+  }
+
+  async function resolve(rawUrl, resolveOptions = {}) {
+    const signal = resolveOptions.signal;
+    const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
+    const ensureActive = () => {
+      if (signal && signal.aborted) {
+        const error = new Error('Resolution was cancelled');
+        error.code = 'REQUEST_ABORTED';
+        throw error;
+      }
+      if (Date.now() >= deadline) {
+        const error = new Error('The overall resolution time limit was reached');
+        error.code = 'REQUEST_TIMEOUT';
+        throw error;
+      }
+    };
+    const initial = normalizeHttpsUrl(rawUrl);
+    const sourceProvider = isDriveNextHost(initial.hostname)
+      ? 'drivenext'
+      : isDownloadWrapperHost(initial.hostname)
+        ? 'download-wrapper'
+        : classifyResolverSource(initial.hostname, baseDomains, intermediateDomains);
+    if (!sourceProvider) {
+      const error = new Error('This URL is not on a configured download provider domain');
+      error.code = 'UNSUPPORTED_SOURCE_HOST'; throw error;
+    }
+    if (sourceProvider === 'drivenext') return resolveDriveNext(initial, { ...resolveOptions, deadline });
+    if (sourceProvider === 'download-wrapper') return resolveDownloadWrappers(initial, { ...resolveOptions, deadline });
+    if (sourceProvider === 'hubcloud') return resolveHubCloud(initial, resolveOptions);
+    if (sourceProvider === 'itsfriday') return resolveItsFriday(initial, resolveOptions);
+
+    let current = initial;
+    const visited = new Set();
+    let pageRedirects = 0;
+    let candidateCount = 0;
+
+    for (let step = 0; step <= MAX_REDIRECTS; step += 1) {
+      ensureActive();
+      if (visited.has(current.href)) {
+        const error = new Error('A provider redirect loop was detected');
+        error.code = 'REDIRECT_LOOP';
+        throw error;
+      }
+      visited.add(current.href);
+
+      const remaining = Math.max(1, deadline - Date.now());
+      const response = await requestPage(current.href, {
+        timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remaining),
+        deadline,
+        maxBytes: MAX_HTML_BYTES,
+        signal,
+      });
+      ensureActive();
+      const status = Number(response.statusCode) || 0;
+      const headers = response.headers || {};
+
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        const location = headers.location || headers.Location;
+        if (!location) {
+          const error = new Error('Provider returned a redirect without a destination');
+          error.code = 'INVALID_REDIRECT';
+          throw error;
+        }
+        const next = normalizeHttpsUrl(location, current.href);
+        if (!isHostWithinAnyDomain(next.hostname, baseDomains)
+            && !isIntermediateHost(next.hostname, intermediateDomains)) {
+          const error = new Error('GDFlix page redirected outside the configured provider domains');
+          error.code = 'UNSUPPORTED_REDIRECT_HOST';
+          throw error;
+        }
+        pageRedirects += 1;
+        current = next;
+        continue;
+      }
+
+      if (status < 200 || status >= 300) {
+        const error = new Error('Provider returned HTTP ' + status);
+        error.code = 'UPSTREAM_STATUS';
+        error.statusCode = status;
+        throw error;
+      }
+
+      const contentType = String(headers['content-type'] || headers['Content-Type'] || '').toLowerCase();
+      if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+        const error = new Error('GDFlix source did not return an HTML page with download options');
+        error.code = 'UNSUPPORTED_CONTENT_TYPE';
+        throw error;
+      }
+
+      const candidates = extractDownloadOptions(response.body, current.href);
+      candidateCount += candidates.length;
+      const byType = new Map();
+      for (const candidate of candidates) {
+        if (!byType.has(candidate.optionType)) byType.set(candidate.optionType, []);
+        byType.get(candidate.optionType).push(candidate);
+      }
+
+      async function fetchProviderPage(rawPageUrl) {
+        let target = normalizeHttpsUrl(rawPageUrl, current.href);
+        const sourceHost = new URL(current.href).hostname;
+        let cookieHeader = target.hostname === sourceHost
+          ? cookieHeaderFromResponse(response.headers)
+          : '';
+        for (let hop = 0; hop <= 4; hop += 1) {
+          ensureActive();
+          if (!isHostWithinAnyDomain(target.hostname, baseDomains)
+              && !isIntermediateHost(target.hostname, intermediateDomains)) {
+            const error = new Error('Provider page redirected outside configured source domains');
+            error.code = 'UNSUPPORTED_REDIRECT_HOST';
+            throw error;
+          }
+          const remainingPageTime = Math.max(1, deadline - Date.now());
+          const pageHeaders = cookieHeader ? { cookie: cookieHeader } : {};
+          const page = await requestPage(target.href, {
+            timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remainingPageTime),
+            deadline,
+            maxBytes: MAX_HTML_BYTES,
+            headers: pageHeaders,
+            signal,
+          });
+          ensureActive();
+          cookieHeader = mergeCookieHeaders(cookieHeader, page.headers);
+          const pageStatus = Number(page.statusCode) || 0;
+          if ([301, 302, 303, 307, 308].includes(pageStatus)) {
+            const location = page.headers && (page.headers.location || page.headers.Location);
+            if (!location) {
+              const error = new Error('Provider page returned a redirect without a destination');
+              error.code = 'INVALID_REDIRECT';
+              throw error;
+            }
+            const next = normalizeHttpsUrl(location, target.href);
+            if (next.hostname !== target.hostname) cookieHeader = '';
+            target = next;
+            continue;
+          }
+          if (pageStatus < 200 || pageStatus >= 300) {
+            const error = new Error('Provider page returned HTTP ' + pageStatus);
+            error.code = 'UPSTREAM_STATUS';
+            error.statusCode = pageStatus;
+            throw error;
+          }
+          return { url: target.href, response: page, cookieHeader };
+        }
+        const error = new Error('Provider page redirect chain exceeded the safety limit');
+        error.code = 'TOO_MANY_REDIRECTS';
+        throw error;
+      }
+
+      async function submitProviderAction(page, optionType) {
+        const action = extractTaskAction(page.response.body, page.url, optionType);
+        if (!action) return '';
+        const form = buildMultipartForm({
+          action: action.action,
+          key: action.key,
+          action_token: action.actionToken,
+        });
+        const pageOrigin = new URL(page.url).origin;
+        const headers = {
+          'content-type': 'multipart/form-data; boundary=' + form.boundary,
+          'x-token': new URL(page.url).hostname,
+          origin: pageOrigin,
+          referer: page.url,
+        };
+        const cookie = page.cookieHeader || cookieHeaderFromResponse(page.response.headers);
+        if (cookie) headers.cookie = cookie;
+        const remainingActionTime = Math.max(1, deadline - Date.now());
+        const actionResponse = await requestPage(action.url, {
+          method: 'POST',
+          headers,
+          body: form.body,
+          timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remainingActionTime),
+          deadline,
+          maxBytes: 128 * 1024,
+          signal,
+        });
+        ensureActive();
+        if (Number(actionResponse.statusCode) < 200 || Number(actionResponse.statusCode) >= 300) return '';
+        let payload;
+        try {
+          payload = JSON.parse(String(actionResponse.body || ''));
+        } catch (_) {
+          return '';
+        }
+        if (!payload || typeof payload !== 'object') return '';
+        const generated = payload.visit_url || payload.url || payload.Quick_url || payload.download_url || payload.link || '';
+        if (!generated || typeof generated !== 'string') return '';
+        try {
+          return normalizeHttpsUrl(generated, action.url).href;
+        } catch (_) {
+          return '';
+        }
+      }
+
+      async function probeCandidate(rawCandidateUrl, optionType, optionLabel) {
+        ensureActive();
+        const candidateUrl = normalizeHttpsUrl(rawCandidateUrl, current.href);
+        if (finalDomains.length
+            && !isHostWithinAnyDomain(candidateUrl.hostname, finalDomains)
+            && !isHostWithinAnyDomain(candidateUrl.hostname, baseDomains)
+            && !isIntermediateHost(candidateUrl.hostname, intermediateDomains)) {
+          return null;
+        }
+        const probeStartedAt = Date.now();
+        const probe = await probeDownload(candidateUrl.href, {
+          signal,
+          deadline,
+          maxRedirects: 5,
+        });
+        const probeDurationMs = Math.max(0, Date.now() - probeStartedAt);
+        ensureActive();
+        if (!probe || !probe.ok || !probe.resolvedUrl) return null;
+        const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+        return {
+          resolvedUrl: resolved.href,
+          host: probe.host || resolved.hostname,
+          option: optionType,
+          optionLabel,
+          via: 'gdflix-' + optionType,
+          redirects: pageRedirects + (Number(probe.redirects) || 0),
+          verified: true,
+          filename: String(probe.filename || '').trim(),
+          contentLength: Number(probe.contentLength) || 0,
+          contentType: String(probe.contentType || ''),
+          speedMbps: Number(probe.speedMbps) || 0,
+          optionPriority: Math.max(0, preference.indexOf(optionType)) || (preference.includes(optionType) ? 0 : preference.length),
+          probeDurationMs,
+        };
+      }
+
+      // Freshly follow the provider's own Cloud action when the Cloud anchor is
+      // an internal /cloud/ page. Its key/action token are parsed from this page
+      // response and used only for this click; no token or generated URL is saved.
+      async function tryCloudCandidate(candidate) {
+        const parsed = new URL(candidate.href);
+        if (isHostWithinAnyDomain(parsed.hostname, baseDomains) && /\/cloud\//i.test(parsed.pathname)) {
+          try {
+            const cloudPage = await fetchProviderPage(candidate.href);
+
+            // Some live Cloud pages publish a ready-to-probe Cloud Resume Download
+            // worker anchor instead of relying on the interactive generate() action.
+            // Inspect labelled provider links only; never execute page scripts.
+            const publishedLinks = extractDownloadOptions(cloudPage.response.body, cloudPage.url)
+              .filter(item => item.optionType === 'cloud' && item.href !== candidate.href);
+            const publishedResults = await Promise.all(publishedLinks.slice(0, MAX_PARALLEL_CANDIDATES).map(async item => {
+              try {
+                return await probeCandidate(item.href, 'cloud', item.label || candidate.label);
+              } catch (error) {
+                if (error && error.code === 'REQUEST_ABORTED') throw error;
+                return null;
+              }
+            }));
+            const fastestPublished = fastestVerified(publishedResults);
+            if (fastestPublished) return fastestPublished;
+
+            // Fall back to the provider POST only when a fresh non-empty action
+            // token is present. Interactive Turnstile tokens are never synthesized.
+            const generated = await submitProviderAction(cloudPage, 'cloud');
+            if (generated) {
+              const result = await probeCandidate(generated, 'cloud', candidate.label);
+              if (result) return result;
+            }
+          } catch (error) {
+            if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+          }
+        }
+        return probeCandidate(candidate.href, 'cloud', candidate.label);
+      }
+
+      // Index links are listing pages, not files. Read the listing once and
+      // verify only file-like/download anchors found on that page.
+      async function tryIndexCandidate(candidate) {
+        const parsed = new URL(candidate.href);
+        if (isHostWithinAnyDomain(parsed.hostname, baseDomains)
+            && /\/(?:wfile|index)\//i.test(parsed.pathname)) {
+          try {
+            const indexPage = await fetchProviderPage(candidate.href);
+            const indexCandidates = extractIndexCandidates(indexPage.response.body, indexPage.url);
+            const indexResults = await Promise.all(indexCandidates.slice(0, MAX_PARALLEL_CANDIDATES).map(async item => {
+              try {
+                return await probeCandidate(item.href, 'index', item.label || candidate.label);
+              } catch (error) {
+                if (error && error.code === 'REQUEST_ABORTED') throw error;
+                return null;
+              }
+            }));
+            const fastestIndex = fastestVerified(indexResults);
+            if (fastestIndex) return fastestIndex;
+          } catch (error) {
+            if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+          }
+        }
+        return probeCandidate(candidate.href, 'index', candidate.label);
+      }
+
+      // Check all discovered direct options concurrently. Each check requests only
+      // a bounded 64 KiB range. If an Index option exists, a verified Instant DL
+      // result is preferred; otherwise the fastest successful file response wins.
+      const optionJobs = [];
+      for (const optionType of preference) {
+        for (const candidate of (byType.get(optionType) || [])) {
+          if (optionJobs.length >= MAX_PARALLEL_CANDIDATES) break;
+          optionJobs.push(async () => {
+            ensureActive();
+            if (optionType === 'cloud') return tryCloudCandidate(candidate);
+            if (optionType === 'index') return tryIndexCandidate(candidate);
+            return probeCandidate(candidate.href, optionType, candidate.label);
+          });
+        }
+      }
+
+      // Use a fresh provider-generated Instant link only when a slot remains.
+      if (optionJobs.length < MAX_PARALLEL_CANDIDATES) {
+        optionJobs.push(async () => {
+          const generated = await submitProviderAction({
+            url: current.href,
+            response,
+          }, 'instant');
+          if (!generated) return null;
+          return probeCandidate(generated, 'instant', 'Instant DL (fresh action)');
+        });
+      }
+
+      const attempts = await Promise.allSettled(optionJobs.map(async run => {
+        const optionStartedAt = Date.now();
+        try {
+          const result = await run();
+          return result ? {
+            ...result,
+            optionDurationMs: Math.max(0, Date.now() - optionStartedAt),
+          } : null;
+        } catch (error) {
+          if (error && error.code === 'REQUEST_ABORTED') throw error;
+          return null;
+        }
+      }));
+      ensureActive();
+
+      const successful = attempts
+        .map((attempt, index) => attempt.status === 'fulfilled' && attempt.value
+          ? { result: attempt.value, index }
+          : null)
+        .filter(Boolean)
+        .sort((a, b) =>
+          // Compare measured download throughput first. The configured order
+          // (Instant DL, Cloud R2, FSL V2, ...) is a tie-breaker only.
+          (Number(b.result.speedMbps) || 0) - (Number(a.result.speedMbps) || 0)
+          || (Number(a.result.optionPriority) || 0) - (Number(b.result.optionPriority) || 0)
+          || (Number(a.result.optionDurationMs) || 0) - (Number(b.result.optionDurationMs) || 0)
+          || a.index - b.index
+        );
+
+      if (successful.length) {
+        const { probeDurationMs, optionDurationMs, optionPriority, ...winner } = successful[0].result;
+        return winner;
+      }
+
+      const error = new Error(candidateCount
+        ? 'GDFlix Cloud, Fast DL, Instant DL and Index destinations were checked, but none passed download verification'
+        : 'No Cloud, Fast DL, Instant DL or Index option was found on the GDFlix page');
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    }
+
+    const error = new Error('The GDFlix page redirect chain exceeded the safety limit');
+    error.code = 'TOO_MANY_REDIRECTS';
+    throw error;
+  }
+
+  return {
+    resolve,
+    baseDomain: baseDomains[0],
+    baseDomains,
+    intermediateDomains,
+    finalDomains,
+    preference,
+  };
+}
+
+const defaultResolver = createDownloadLinkResolver();
+
+module.exports = {
+  createDownloadLinkResolver,
+  isAllowedHost,
+  isFinalHost,
+  isIntermediateHost,
+  resolveDownloadLink: (url, options) => defaultResolver.resolve(url, options),
+  isPublicIpAddress,
+  isHostWithinDomain,
+  isHostWithinAnyDomain,
+  normalizeHttpsUrl,
+  extractPageCandidate,
+  extractDownloadOptions,
+  extractIndexCandidates,
+  classifyDownloadOption,
+  extractHubCloudDownloadPageLink,
+  extractHubCloudServerLinks,
+  getHubCloudServerPriority,
+  isHubCloudHost,
+  isItsFridayHost,
+  isDriveNextHost,
+  isDownloadWrapperHost,
+  extractDriveNextCandidates,
+  extractDriveNextScriptCandidates,
+  extractDriveNextZipDiskCandidates,
+  hasGatedDriveNextAction,
+  classifyResolverSource,
+  responseLooksLikeDownload,
+  sniffContentTypeFromSample,
+  verifyGeneratedDownloadUrl,
+  probeFinalDownloadUrl,
+  lookupPublicAddresses,
+};
