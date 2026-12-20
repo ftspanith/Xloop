@@ -10,6 +10,8 @@ const {
   extractDownloadOptions,
   extractIndexCandidates,
   classifyDownloadOption,
+  extractFilenameFromUrl,
+  extractPageMediaMeta,
   responseLooksLikeDownload,
   sniffContentTypeFromSample,
   verifyGeneratedDownloadUrl,
@@ -1361,5 +1363,114 @@ test('manual generated-link verification only returns a URL after a positive fil
       probeDownload: async () => ({ ok: false, reason: 'not-a-file-response', statusCode: 200 }),
     }),
     error => error.code === 'NO_WORKING_DOWNLOAD_LINK'
+  );
+});
+
+test('GDFlix button pointing to HubCloud resolves nested mirrors and preserves page metadata', async () => {
+  const pageUrl = 'https://new12.gdflix.io/file/nested-hubcloud';
+  const hubDrive = 'https://hubcloud.mov/drive/sample-nested';
+  const hubGen = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=nested';
+  const r2 = 'https://bucket.r2.cloudflarestorage.com/Sample.Movie.2026.1080p.WEB-DL.mkv';
+  const fsl = 'https://fsl.example/Sample.Movie.2026.1080p.WEB-DL.mkv';
+
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.io',
+    intermediateDomains: ['hubcloud.mov'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) {
+        return htmlPage(
+          '<div class="file-name">Sample.Movie.2026.1080p.WEB-DL.mkv</div>' +
+          '<p>Size: 2.45 GB</p>' +
+          '<div class="card"><h3>Cloud Download R2</h3><a href="' + hubDrive + '">Download</a></div>'
+        );
+      }
+      if (url === hubDrive) return htmlPage('<a id="download" href="' + hubGen + '">Download</a>');
+      if (url === hubGen) {
+        return htmlPage([
+          '<div class="card"><div class="card-body"><h2>Cloudflare Storage</h2><a href="' + r2 + '">Download File</a></div></div>',
+          '<div class="card"><div class="card-body"><h2>FSL V2</h2><a href="' + fsl + '">Download File</a></div></div>',
+        ].join(''));
+      }
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === r2 || url === fsl) {
+        return {
+          ok: true,
+          resolvedUrl: url,
+          host: new URL(url).hostname,
+          redirects: 0,
+          contentLength: 2_630_667_468,
+          contentType: 'video/x-matroska',
+          speedMbps: url === r2 ? 95.5 : 42.1,
+        };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, r2);
+  assert.equal(result.filename, 'Sample.Movie.2026.1080p.WEB-DL.mkv');
+  assert.equal(result.pageSize, '2.45GB');
+  assert.ok(Array.isArray(result.mirrors) && result.mirrors.length === 2);
+  assert.equal(result.mirrors[0].resolvedUrl, r2);
+  assert.equal(result.mirrors[1].resolvedUrl, fsl);
+});
+
+test('GDFlix propagates PROVIDER_INTERACTION_REQUIRED when nested DriveNext hits AdsGate', async () => {
+  const pageUrl = 'https://gdflix.dev/file/nested-drivenext-gate';
+  const driveNextUrl = 'https://dl1.drivenext.cfd/dl/gated-item';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.dev',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) return htmlPage('<a href="' + driveNextUrl + '">Direct DL</a>');
+      if (url === driveNextUrl) return htmlPage('<button onclick="AdsGate.gateClick(this)">Generate Link</button>');
+      throw new Error('Unexpected request: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, reason: 'not-a-file-response' }),
+  });
+
+  await assert.rejects(
+    resolver.resolve(pageUrl),
+    error => error && error.code === 'PROVIDER_INTERACTION_REQUIRED'
+  );
+});
+
+test('GDFlix /zfile/ index pages expand and HubCloud single-atob links decode safely', async () => {
+  const pageUrl = 'https://gdflix.dev/file/zfile-index';
+  const zfileUrl = 'https://gdflix.dev/zfile/zfile-index';
+  const finalFile = 'https://cdn.example/files/Episode.01.720p.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.dev',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) return htmlPage('<a href="' + zfileUrl + '">GD Index Links</a>');
+      if (url === zfileUrl) return htmlPage('<a href="' + finalFile + '">Server 1</a>');
+      throw new Error('Unexpected request: ' + url);
+    },
+    probeDownload: async url => url === finalFile
+      ? { ok: true, resolvedUrl: url, host: 'cdn.example', redirects: 0, speedMbps: 30 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.option, 'index');
+  assert.equal(result.resolvedUrl, finalFile);
+  assert.equal(result.filename, 'Episode.01.720p.mkv');
+
+  const singleTarget = 'https://hubcloud.ist/vcloud/single123';
+  const singleEncoded = Buffer.from(singleTarget, 'utf8').toString('base64');
+  assert.equal(
+    extractHubCloudDownloadPageLink('<script>const next = atob("' + singleEncoded + '");</script>', 'https://hubcloud.ist/drive/single123'),
+    singleTarget
+  );
+  assert.equal(extractFilenameFromUrl('https://cdn.example/path/Movie%202026.mkv?sig=1'), 'Movie 2026.mkv');
+  assert.deepEqual(
+    extractPageMediaMeta('<div id="file-name">Test.Film.mkv</div><span>Size: 1.8 GB</span>'),
+    { title: 'Test.Film.mkv', pageSize: '1.8GB' }
   );
 });
