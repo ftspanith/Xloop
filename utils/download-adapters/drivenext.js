@@ -3,11 +3,27 @@
 const cheerio = require('cheerio');
 
 const DRIVENEXT_ROOT_DOMAINS = Object.freeze(['drivenext.cfd', 'drivenext.store']);
+const DRIVE_NEXT_LANDING_HOSTS = Object.freeze(['fastdl-one.pages.dev', 'instavids.pages.dev']);
+const DOWNLOAD_WRAPPER_SOURCE_HOSTS = Object.freeze([
+  'busycdn.instadl.rest',
+  ...DRIVE_NEXT_LANDING_HOSTS,
+]);
 const MAX_CANDIDATES = 7;
+const MAX_FIRST_PARTY_SCRIPTS = 5;
 
 function isDriveNextHost(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
   return DRIVENEXT_ROOT_DOMAINS.some(domain => host === domain || host.endsWith('.' + domain));
+}
+
+function isDriveNextLandingHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return DRIVE_NEXT_LANDING_HOSTS.includes(host);
+}
+
+function isDownloadWrapperHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return DOWNLOAD_WRAPPER_SOURCE_HOSTS.includes(host);
 }
 
 function normalizePublishedUrl(rawValue, baseUrl) {
@@ -34,6 +50,7 @@ function extractDriveNextCandidates(html, currentUrl) {
   const selector = [
     'a[href]', 'button[href]', 'button[onclick]', '[role="button"][onclick]',
     '[data-href]', '[data-url]', '[data-download-url]', '[data-link]',
+    'form[action]', 'input[type="hidden"][value]',
     'iframe[src]', 'meta[http-equiv="refresh"]',
   ].join(', ');
 
@@ -43,7 +60,8 @@ function extractDriveNextCandidates(html, currentUrl) {
     const onclick = String(node.attr('onclick') || '');
 
     // Never execute or replay AdsGate/provider click handlers on the server.
-    if (/AdsGate\s*\.\s*gateClick\s*\(/i.test(onclick)) return;
+    // Still inspect ordinary href/data attributes published on the same control.
+    const isAdsGateHandler = /AdsGate\s*\.\s*gateClick\s*\(/i.test(onclick);
 
     const card = node.closest('.card, .card-body, .list-group-item, li, tr, section').first();
     const rawHeading = card.find('h1, h2, h3, h4, .card-title, .server-title').first()
@@ -58,15 +76,21 @@ function extractDriveNextCandidates(html, currentUrl) {
 
     if (/\b(?:watch\s*online|play\s*online|stream\s*online|tutorial|telegram|join\s*group|subscribe|vpn|privacy|dmca|contact|support|facebook|youtube|instagram|twitter|whatsapp|report\s*abuse|login|sign\s*up|tg\s*cloud)\b/i.test(label)) return;
 
-    const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
-      || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
+    const jsTarget = isAdsGateHandler ? null
+      : (onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
+        || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i));
+    const method = String(node.attr('method') || 'get').toLowerCase();
+    const formAction = tagName === 'form' && method === 'get' ? node.attr('action') : null;
+    const hiddenValue = tagName === 'input'
+      && /(?:url|link|download|file|target|destination)/i.test(String(node.attr('name') || ''))
+      ? node.attr('value') : null;
     const refresh = tagName === 'meta'
       ? String(node.attr('content') || '').match(/url\s*=\s*['"]?([^'";]+)['"]?/i)
       : null;
     const rawTarget = [
       node.attr('href'), node.attr('src'), node.attr('data-download-url'),
       node.attr('data-href'), node.attr('data-url'), node.attr('data-link'),
-      jsTarget && jsTarget[1], refresh && refresh[1],
+      formAction, hiddenValue, jsTarget && jsTarget[1], refresh && refresh[1],
     ].find(value => value && !/^(?:#|javascript:|data:|mailto:|tel:)/i.test(String(value).trim()));
 
     const href = normalizePublishedUrl(rawTarget, currentUrl);
@@ -76,7 +100,7 @@ function extractDriveNextCandidates(html, currentUrl) {
 
     const pathLooksDownloadable = /\/(?:dl|download|file|files|drive|u|d)(?:\/|$)/i.test(target.pathname)
       || /(?:download|file|storage|instant|resume)/i.test(target.hostname);
-    const labelLooksDownloadable = /\b(?:download|instant\s*dl|instantdl|zip\s*disk|server|mirror|direct|fast|cloud|resume|storage|file\s*host|get\s*link|continue\s*to\s*download)\b/i.test(label);
+    const labelLooksDownloadable = /\b(?:download|generate\s*link|instant\s*dl|instantdl|zip\s*disk|server|mirror|direct|fast|cloud|resume|storage|file\s*host|get\s*link|continue\s*to\s*download)\b/i.test(label);
     if (!pathLooksDownloadable && !labelLooksDownloadable) return;
 
     seen.add(href);
@@ -91,8 +115,119 @@ function extractDriveNextCandidates(html, currentUrl) {
     candidates.push({ href, label: cleanLabel, option, host: target.hostname, priority });
   });
 
+  // Exact observed landing pages publish their next hop in a "url" query parameter.
+  // Read it as data; never execute the landing-page JavaScript.
+  try {
+    const current = new URL(currentUrl);
+    if (isDriveNextLandingHost(current.hostname)) {
+      const href = normalizePublishedUrl(current.searchParams.get('url'), current.href);
+      if (href && !seen.has(href)) {
+        seen.add(href);
+        candidates.push({
+          href,
+          label: 'Landing-page download destination',
+          option: 'discovered-server',
+          host: new URL(href).hostname,
+          priority: 0,
+        });
+      }
+    }
+  } catch (_) { /* Ignore malformed landing-page URLs. */ }
+
   return candidates.sort((a, b) => a.priority - b.priority).slice(0, 14);
 }
+
+function extractDriveNextInlineScriptCandidates(html, pageUrl) {
+  const $ = cheerio.load(String(html || '').slice(0, 1_500_000));
+  const candidates = [];
+  $('script:not([src])').each((_, element) => {
+    candidates.push(...extractDriveNextScriptCandidates($(element).html() || '', pageUrl));
+  });
+  return dedupeDriveNextCandidates(candidates);
+}
+
+function extractDriveNextPageScriptUrls(html, pageUrl) {
+  const $ = cheerio.load(String(html || '').slice(0, 1_500_000));
+  let page;
+  try { page = new URL(pageUrl); } catch (_) { return []; }
+  const urls = [];
+  const seen = new Set();
+  $('script[src]').each((_, element) => {
+    const href = normalizePublishedUrl($(element).attr('src'), pageUrl);
+    if (!href || seen.has(href)) return;
+    try {
+      const target = new URL(href);
+      // Fetch provider-owned scripts only; never request off-origin ad/analytics assets.
+      if (target.origin !== page.origin
+        || target.pathname === '/resource/ads.js'
+        || /(?:^|[\/_-])(?:ads?|advert|analytics|gtag|tagmanager|pixel|tracker)(?:[\/_-]|\.|$)/i.test(target.pathname)) return;
+      seen.add(href);
+      urls.push(href);
+    } catch (_) { /* Ignore malformed script URLs. */ }
+  });
+  return urls.slice(0, MAX_FIRST_PARTY_SCRIPTS);
+}
+
+function extractDriveNextScriptCandidates(script, pageUrl) {
+  const source = String(script || '').slice(0, 250_000);
+  const candidates = [];
+  const seen = new Set();
+  const adLike = /(?:doubleclick|googlesyndication|googleadservices|adservice|popunder|popads|adsterra|exoclick|trafficjunky|clickadu|propellerads)/i;
+
+  const add = (raw, label) => {
+    if (!raw || String(raw).length > 4096
+      || /^(?:ad|ads|advert|banner|popunder|tracking|analytics)/i.test(label)
+      || /\b(?:banner|popunder|campaign|tracker|analytics|advertiser|adframe|adclick|pixel)\b/i.test(label)) return;
+    const href = normalizePublishedUrl(raw, pageUrl);
+    if (!href || seen.has(href)) return;
+    try {
+      const target = new URL(href);
+      if (adLike.test(target.hostname + target.pathname)) return;
+      const pathLooksDownloadable = /\/(?:dl|download|file|files|drive|u|d)(?:\/|$)/i.test(target.pathname)
+        || /(?:download|file|storage|instant|resume)/i.test(target.hostname);
+      const labelLooksDownloadable = /(?:download|direct|file|generated|final|target|zipdisk)/i.test(label);
+      if (!pathLooksDownloadable && !labelLooksDownloadable) return;
+      seen.add(href);
+      candidates.push({
+        href,
+        label: ('Script-published ' + label).slice(0, 120),
+        option: 'discovered-server',
+        host: target.hostname,
+        priority: /download|direct|file/i.test(label) ? 2 : 4,
+      });
+    } catch (_) { /* Ignore malformed script targets. */ }
+  };
+
+  const patterns = [
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*(?:download|direct|file|generated|final|target|zipdisk|instant)[\w$]*)\s*=\s*(['"])([^'"]{1,4096})\2/gi,
+    /\b(downloadUrl|download_url|directUrl|direct_url|fileUrl|file_url|generatedUrl|generated_url|finalUrl|final_url|targetUrl|target_url)\s*[:=]\s*(['"])([^'"]{1,4096})\2/gi,
+  ];
+  for (const pattern of patterns) {
+    let match;
+    while ((match = pattern.exec(source))) add(match[3], match[1]);
+  }
+
+  const navigationPatterns = [
+    { pattern: /\b(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*(['"])([^'"]{1,4096})\1/gi, label: 'navigation' },
+    { pattern: /\b(?:window\.)?open\s*\(\s*(['"])([^'"]{1,4096})\1/gi, label: 'window.open navigation' },
+  ];
+  for (const item of navigationPatterns) {
+    let match;
+    while ((match = item.pattern.exec(source))) add(match[2], item.label);
+  }
+  return candidates;
+}
+
+function dedupeDriveNextCandidates(items) {
+  const byHref = new Map();
+  for (const item of items || []) {
+    if (!item || !item.href) continue;
+    const previous = byHref.get(item.href);
+    if (!previous || Number(item.priority) < Number(previous.priority)) byHref.set(item.href, item);
+  }
+  return [...byHref.values()].sort((a, b) => a.priority - b.priority).slice(0, 14);
+}
+
 function extractDriveNextZipDiskCandidates(html, currentUrl) {
   return extractDriveNextCandidates(html, currentUrl)
     .filter(candidate => candidate.option === 'zipdisk');
@@ -219,6 +354,29 @@ function hasGatedDriveNextAction(html) {
   });
   return gated;
 }
+function collectVerifiedMirrors(items, limit = 5) {
+  const seen = new Set();
+  const mirrors = [];
+  for (const item of items || []) {
+    const entry = item && item.result ? item.result : item;
+    if (!entry || !entry.resolvedUrl || seen.has(entry.resolvedUrl)) continue;
+    seen.add(entry.resolvedUrl);
+    mirrors.push({
+      option: String(entry.option || ''),
+      optionLabel: String(entry.optionLabel || entry.server || 'Verified mirror'),
+      server: String(entry.server || entry.optionLabel || ''),
+      host: String(entry.host || ''),
+      resolvedUrl: String(entry.resolvedUrl),
+      filename: String(entry.filename || ''),
+      contentLength: Number(entry.contentLength) || 0,
+      contentType: String(entry.contentType || ''),
+      speedMbps: Number(entry.speedMbps) || 0,
+    });
+    if (mirrors.length >= limit) break;
+  }
+  return mirrors;
+}
+
 function createDriveNextAdapter({
   requestPage,
   probeDownload,
@@ -292,7 +450,11 @@ function createDriveNextAdapter({
         optionPriority: Number(candidate && candidate.priority) || 0,
         probeDurationMs: Number(probe.probeDurationMs) || 0,
         sourceProvider: sourceName.toLowerCase(),
-        providerChain: sourceName === 'ItsFriday' ? ['itsfriday', 'drivenext'] : ['drivenext'],
+        providerChain: sourceName === 'ItsFriday'
+          ? ['itsfriday', 'drivenext']
+          : sourceName === 'Download wrapper'
+            ? ['download-wrapper', 'intermediate']
+            : ['drivenext'],
         pagesVisited: visited.size,
         candidatesChecked: candidateCount,
         resolutionTrace: trace.slice(0, 60),
@@ -458,17 +620,58 @@ function createDriveNextAdapter({
         });
       }
 
+      const scriptCandidates = extractDriveNextInlineScriptCandidates(body, current.href);
+      const scriptUrls = extractDriveNextPageScriptUrls(body, current.href);
+      for (const scriptUrl of scriptUrls) {
+        ensureActive();
+        try {
+          const remainingScriptTime = Math.max(1, deadline - Date.now());
+          const scriptPage = await requestPage(scriptUrl, {
+            timeoutMs: Math.min(7_000, remainingScriptTime),
+            deadline,
+            maxBytes: 250_000,
+            signal,
+            headers: { referer: current.href },
+          });
+          const scriptStatus = Number(scriptPage && scriptPage.statusCode) || 0;
+          const scriptHeaders = scriptPage && scriptPage.headers || {};
+          const scriptType = String(scriptHeaders['content-type'] || scriptHeaders['Content-Type'] || '').toLowerCase();
+          if (scriptStatus >= 200 && scriptStatus < 300
+            && (!scriptType || /javascript|ecmascript|text\/plain/i.test(scriptType))) {
+            scriptCandidates.push(...extractDriveNextScriptCandidates(scriptPage.body, current.href));
+            addTrace({
+              type: 'first-party-script-scraped',
+              url: safeUrl(scriptUrl),
+              candidates: scriptCandidates.length,
+            });
+          }
+        } catch (error) {
+          if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+          addTrace({
+            type: 'first-party-script-error',
+            url: safeUrl(scriptUrl),
+            reason: String(error && (error.code || error.message) || 'script-fetch-failed').slice(0, 100),
+          });
+        }
+      }
+
+      // A gate is diagnostic metadata, not a reason to ignore independent public
+      // links already published in markup or first-party scripts. Never execute
+      // AdsGate handlers, synthesize clicks, submit provider actions, or visit ads.
       if (hasGatedDriveNextAction(body)) {
         interactionRequired = true;
         addTrace({
           type: 'provider-interaction-required',
           url: safeUrl(current.href),
           provider: sourceName === 'ItsFriday' ? 'DriveNext' : sourceName,
+          publishedCandidatesInspected: true,
         });
-        continue;
       }
 
-      const candidates = extractDriveNextCandidates(body, current.href);
+      const candidates = dedupeDriveNextCandidates([
+        ...extractDriveNextCandidates(body, current.href),
+        ...scriptCandidates,
+      ]);
       addTrace({
         type: 'links-extracted',
         url: safeUrl(current.href),
@@ -502,13 +705,16 @@ function createDriveNextAdapter({
         || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
       );
       const { optionPriority, probeDurationMs, ...winner } = successful[0];
+      winner.mirrors = collectVerifiedMirrors(successful);
       return winner;
     }
 
     if (interactionRequired) {
       const message = sourceName === 'ItsFriday'
-        ? 'ItsFriday redirects to a DriveNext page that requires its normal Generate Link / AdsGate interaction. Complete that provider step in the browser, then retry the generated link.'
-        : 'DriveNext requires its normal Generate Link / AdsGate interaction. Complete that provider step in the browser, then retry the generated link.';
+        ? 'ItsFriday redirects to a DriveNext page. XLOOP scraped the available HTML, first-party scripts and published links, but no independently accessible final download URL was found without the provider gate.'
+        : sourceName === 'Download wrapper'
+          ? 'The wrapped download page did not expose a verified file URL after its redirect and public-page stages were scraped.'
+          : 'DriveNext exposed a Generate Link / AdsGate control but no independently published final download URL could be verified.';
       const error = new Error(message);
       error.code = 'PROVIDER_INTERACTION_REQUIRED';
       error.resolutionTrace = trace.slice(0, 60);
@@ -531,12 +737,20 @@ function createDriveNextAdapter({
 }
 module.exports = {
   DRIVENEXT_ROOT_DOMAINS,
+  DRIVE_NEXT_LANDING_HOSTS,
+  DOWNLOAD_WRAPPER_SOURCE_HOSTS,
   isDriveNextHost,
+  isDriveNextLandingHost,
+  isDownloadWrapperHost,
   normalizePublishedUrl,
   extractDriveNextCandidates,
+  extractDriveNextInlineScriptCandidates,
+  extractDriveNextPageScriptUrls,
+  extractDriveNextScriptCandidates,
   extractDriveNextZipDiskCandidates,
   hasGatedDriveNextAction,
   extractDriveNextAdMarkup,
   summarizeDriveNextAdsScript,
+  collectVerifiedMirrors,
   createDriveNextAdapter,
 };
