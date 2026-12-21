@@ -2,12 +2,29 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { extractTelegramLinks } = require('../utils/telegram-ingestion');
 const {
   isGdflixPackUrl,
   extractEpisodeNumbers,
   collectPackAnchors,
   buildEpisodeEntries,
 } = require('../utils/gdflix-pack-import');
+
+test('accepts the supplied season-pack heading and URL into the Mongo ingestion queue', () => {
+  const result = extractTelegramLinks([{
+    channel_id: 'xloop-pack-test',
+    id: 901,
+    text: [
+      'UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]',
+      'https://gdflix.dev/pack/YkDRvPTGJT',
+    ].join('\n'),
+  }], '1');
+
+  assert.equal(result.links.length, 1);
+  assert.equal(result.links[0].url, 'https://gdflix.dev/pack/YkDRvPTGJT');
+  assert.equal(result.links[0].title, 'UNSTOPPABLE');
+  assert.equal(result.links[0].isSeries, true);
+});
 
 test('recognizes only approved GDFlix pack routes', () => {
   assert.equal(isGdflixPackUrl('https://gdflix.dev/pack/YkDRvPTGJT'), true);
@@ -57,4 +74,20 @@ test('builds episode-specific Mongo import rows using the parent season and titl
   assert.ok(entries.every(row => row.isSeasonPack === true));
   assert.ok(entries.every(row => row.links === undefined));
   assert.equal(entries[0].size, '1.4GB');
+});
+
+test('inherits the parent season when pack rows only show Episode N labels', () => {
+  const entries = buildEpisodeEntries([
+    { url: 'https://gdflix.dev/file/episode-11', descriptor: 'Episode 11 - 1.4 GB 1080p WEB-DL' },
+  ], {
+    url: 'https://gdflix.dev/pack/parent',
+    title: 'UNSTOPPABLE',
+    rawTitle: 'UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]',
+    type: 'series',
+    contentType: 'series',
+    isSeries: true,
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].season, 4);
+  assert.equal(entries[0].episode, 11);
 });

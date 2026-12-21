@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - 'utils/parser.js'
+      - 'utils/gdflix-pack-import.js'
+      - 'tests/gdflix-pack-import.test.js'
       - 'tests/tmdb-search-shared.test.js'
       - 'tests/series-year-grouping.test.js'
       - 'utils/seriesGrouping.js'
@@ -65,6 +67,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - run: node --test tests/gdflix-pack-import.test.js
       - run: npm run test:pipeline-safety
       - run: npm run test:extracted-link-merge
       - run: npm run test:scraper-intelligence
