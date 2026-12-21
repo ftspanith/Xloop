@@ -41,7 +41,7 @@ const VANISH_STAGES = Object.freeze([
 function buildVanishFrames({ headline = '', label = '' } = {}) {
   const displayHeadline = sanitizeSingleLine(headline || label);
   return VANISH_STAGES.map((stage, index) => {
-    const bar = renderAnimatedProgressBar(stage.pct, frameIndex);
+    const bar = renderProgressBar(stage.pct);
     if (index === VANISH_STAGES.length - 1) {
       return [
         `<code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}</b>`,
