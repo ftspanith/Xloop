@@ -10,11 +10,7 @@ function compatibleType(candidateType, incomingType) {
 }
 
 function normalizeIdentityTitle(value) {
-  return String(value || '')
-    .normalize('NFKD')
-    .replace(/[\\u0300-\\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
 // Only a user-reviewed Cloud Link metadata match may replace a populated
