@@ -104,7 +104,7 @@ async function showJobs(ctx, db) {
     const detail = parts.length ? ` (${parts.join(' • ')})` : '';
     const fileLine = job.result?.filename ? `\nFile: ${job.result.filename}` : '';
     const modeTag = job.mode === 'verify' ? ' [VERIFY]' : '';
-    return `${index + 1}. ${String(job.status || 'queued').toUpperCase()}${modeTag}${detail}${fileLine}\nJob ID: ${job.jobId}\n${job.sourceUrl}\n${date}`;
+    return `${index + 1}. ${String(job.status || 'queued').toUpperCase()}${modeTag}${detail}${fileLine}\n${job.sourceUrl}\n${date}`;
   });
   const text = branded(`Your recent jobs\n\n${lines.join('\n\n')}`);
   for (let offset = 0; offset < text.length; offset += 3800) {
@@ -227,7 +227,7 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
     '/verify URL - Verify a generated direct download link after a provider step\n' +
     '/info URL - Preview file metadata & detected server options\n' +
     '/q - View your recent jobs\n' +
-    '/cancel [jobId] - Cancel a queued job\n' +
+    '/cancel - Cancel your latest queued request\n' +
     '/config - Notification settings\n' +
     '/ls - Supported sites & mirrors\n' +
     '/ac - Admin contact\n' +
@@ -325,9 +325,9 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
     const prefix = (ctx.message.text || '').replace(/^\/cancel(?:@\w+)?\s*/i, '').trim();
     const cancelledId = await cancelPendingJob(db, ctx.from.id, prefix);
     if (!cancelledId) {
-      return ctx.reply(branded('No matching pending job was found to cancel.'));
+      return ctx.reply(branded('No matching pending request was found to cancel.'));
     }
-    return ctx.reply(branded(`Cancelled queued job: ${cancelledId}`));
+    return ctx.reply(branded('Cancelled your queued request.'));
   });
 
   bot.action(/^job:cancel:(.+)$/, async ctx => {
@@ -340,7 +340,7 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
     await ctx.answerCbQuery('Cancelled');
     return safeEditMessage(
       ctx,
-      branded(`Cancelled queued job #${String(cancelledId).slice(0, 8)}`),
+      branded('Request cancelled.'),
       []
     );
   });

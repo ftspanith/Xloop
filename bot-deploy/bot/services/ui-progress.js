@@ -54,9 +54,7 @@ function buildProgressText({
   const bar = renderProgressBar(stage.pct);
   const title = mode === 'verify' ? 'Xloop Link Verifier' : 'Xloop Link Resolver';
   const quote = pickQuote(quoteIndex);
-  const jobLine = jobCount > 1
-    ? `Jobs: ${jobCount} queued`
-    : (jobIds[0] ? `Job: #${String(jobIds[0]).slice(0, 8)}` : '');
+  const queueNote = jobCount > 1 ? `Queue: ${jobCount} links` : '';
 
   const lines = [
     title,
@@ -65,7 +63,7 @@ function buildProgressText({
     `${stage.status}`,
     '',
     `“${quote}”`,
-    ...(jobLine ? ['', jobLine] : []),
+    ...(queueNote ? ['', queueNote] : []),
   ];
   return branded(lines.join('\n'));
 }

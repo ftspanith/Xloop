@@ -263,6 +263,8 @@ test('ui-progress renders single-line headline, blue copy button, green download
   assert.ok(progress.includes('55%'));
   assert.ok(progress.includes('Scanning'));
   assert.ok(progress.includes('Powered by @Janigaduu'));
+  assert.equal(progress.includes('Job:'), false);
+  assert.equal(progress.includes('12345678'), false);
 
   const headline = formatHeadlineLine(
     { filename: 'Awesome\nMovie.2026.1080p.mkv', resolvedUrl: 'https://cdn.example/file.mkv' },
