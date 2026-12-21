@@ -354,11 +354,11 @@ test('/ls shows compact base-domain families and distinguishes wildcard subdomai
   const output = ctx.replies[0].text;
   assert.ok(output.includes('GDFlix — Download source'));
   assert.ok(output.includes('gdflix.* (20)'));
-  assert.ok(output.includes('*.gdflix.*'));
+  assert.ok(output.includes('Subdomains: Supported for listed bases'));
   assert.ok(output.includes('gdlink.dev'));
   assert.ok(output.includes('hubcloud.* (23)'));
   assert.ok(output.includes('drivehub.* (6)'));
-  assert.ok(output.includes('*.drivenext.*'));
+  assert.ok(output.includes('Base: drivenext.* (2)'));
   assert.ok(output.includes('itsfriday.apexes.workers.dev'));
   assert.ok(output.includes('busycdn.instadl.rest'));
   assert.ok(output.includes('fastdl-one.pages.dev'));
