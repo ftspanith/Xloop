@@ -58,6 +58,7 @@ app.use('/api/', (req, res, next) => {
     req.path.startsWith('/orchestrator') ||
     req.path.startsWith('/scrape') ||
     req.path.startsWith('/import') ||
+    req.path.startsWith('/downloads') ||
     req.path.includes('/stream')
   ) {
     return next();
