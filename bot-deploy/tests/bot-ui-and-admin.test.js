@@ -364,7 +364,8 @@ test('/ls shows compact base-domain families and distinguishes wildcard subdomai
   assert.ok(output.includes('fastdl-one.pages.dev'));
   assert.ok(output.includes('Exact host only'));
   assert.ok(output.includes('Cloudflare/R2/S3'));
-  assert.ok(output.includes('Custom site entries: 1'));
+  assert.ok(output.includes('Custom sites (1):'));
+  assert.ok(output.includes('• Custom mirror — custom.example'));
   assert.ok(output.includes('Powered by @Janigaduu'));
   assert.equal(output.includes('Hosts: gdflix.vip, gdflix.io'), false);
   assert.equal(output.includes('tmbcloud.'), false);
