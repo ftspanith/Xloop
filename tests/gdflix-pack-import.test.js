@@ -17,7 +17,7 @@ test('accepts the supplied season-pack heading and URL into the Mongo ingestion 
     text: [
       'UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]',
       'https://gdflix.dev/pack/YkDRvPTGJT',
-    ].join('\\n'),
+    ].join('\n'),
   }], '1');
 
   assert.equal(result.links.length, 1);
