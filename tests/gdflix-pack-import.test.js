@@ -8,7 +8,9 @@ const {
   extractEpisodeNumbers,
   collectPackAnchors,
   buildEpisodeEntries,
+  expandGdflixPackLink,
 } = require('../utils/gdflix-pack-import');
+const { buildImportTitleCandidates } = require('../utils/import-title-metadata');
 
 test('accepts the supplied season-pack heading and URL into the Mongo ingestion queue', () => {
   const result = extractTelegramLinks([{
@@ -90,4 +92,48 @@ test('inherits the parent season when pack rows only show Episode N labels', () 
   assert.equal(entries.length, 1);
   assert.equal(entries[0].season, 4);
   assert.equal(entries[0].episode, 11);
+});
+
+test('expands the supplied Unstoppable S04 pack into all eleven episode-specific import rows', async () => {
+  const rows = Array.from({ length: 11 }, (_, index) => {
+    const episode = String(index + 1).padStart(2, '0');
+    const size = (1.1 + index * 0.01).toFixed(2);
+    return '<tr><td>Unstoppable.2023.S04E' + episode +
+      '.Tirigochina.Vijayam.1080p.AHA.WEB-DL.H.264.' + size + 'GB.mkv</td>' +
+      '<td><a href="/file/episode-' + episode + '">Download</a></td></tr>';
+  }).join('');
+  const html = '<html><head><title>UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]</title></head>' +
+    '<body><h1>UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]</h1><table>' + rows + '</table></body></html>';
+
+  const expanded = await expandGdflixPackLink({
+    url: 'https://gdflix.dev/pack/YkDRvPTGJT',
+    title: 'UNSTOPPABLE',
+    rawTitle: 'UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]',
+    type: 'series',
+    contentType: 'series',
+    isSeries: true,
+    isSeasonPack: true,
+  }, {
+    requestPage: async () => ({ status: 200, data: html, headers: { 'content-type': 'text/html' } }),
+  });
+
+  assert.equal(expanded.error, '');
+  assert.equal(expanded.title, 'Unstoppable');
+  assert.equal(expanded.season, 4);
+  assert.equal(expanded.links.length, 11);
+  assert.deepEqual(expanded.links.map(item => item.episode), [1,2,3,4,5,6,7,8,9,10,11]);
+  assert.ok(expanded.links.every(item => item.season === 4));
+  assert.ok(expanded.links.every(item => item.title === 'Unstoppable'));
+  assert.ok(expanded.links.every(item => /^https:\/\/gdflix\.dev\/file\//.test(item.url)));
+  assert.ok(expanded.links.every(item => !/\/pack\//.test(item.url)));
+
+  const candidates = buildImportTitleCandidates({
+    title: 'Unstoppable',
+    rawTitle: 'UNSTOPPABLE S04 [E01 - 11] - Jani',
+    packTitle: 'Unstoppable',
+    isSeries: true,
+    messageYear: 2023,
+    downloads: [expanded.links[0]],
+  });
+  assert.deepEqual(candidates, ['Unstoppable']);
 });
