@@ -434,6 +434,8 @@ router.post('/bulk', auth, async (req, res) => {
 
       for (const packLink of packLinks) {
         packStats.packs++;
+        const packContentType = String(parsedBlock.contentType || parsedBlock.type || '').toLowerCase() === 'anime'
+          ? 'anime' : 'series';
         const expanded = await expandGdflixPackLink({
           url: packLink.url,
           title: parsedBlock.title || '',
@@ -443,8 +445,8 @@ router.post('/bulk', auth, async (req, res) => {
           season: parsedBlock.season || null,
           quality: parsedBlock.quality || 'HD',
           language: parsedBlock.language || '',
-          type: 'series',
-          contentType: 'series',
+          type: packContentType,
+          contentType: packContentType,
           isSeries: true,
           isSeasonPack: true,
         });
@@ -467,6 +469,7 @@ router.post('/bulk', auth, async (req, res) => {
               title: entry.title || expanded.title || parsedBlock.title,
               rawTitle: parsedBlock.rawTitle || expanded.rawTitle || expanded.title,
               packTitle: entry.title || expanded.title || parsedBlock.title,
+              contentType: entry.contentType || entry.type || expanded.contentType || packContentType,
               year: entry.year || expanded.year || parsedBlock.year || null,
               messageYear: entry.messageYear || expanded.year || parsedBlock.messageYear || null,
               season: entry.season ?? expanded.season ?? parsedBlock.season ?? null,
@@ -511,8 +514,9 @@ router.post('/bulk', auth, async (req, res) => {
       parsed.year = packEntry.year || parsed.year || null;
       parsed.messageYear = packEntry.messageYear || parsed.messageYear || parsed.year || null;
       parsed.isSeries = true;
-      parsed.contentType = 'series';
-      parsed.type = 'series';
+      parsed.contentType = packEntry.contentType || 'series';
+      parsed.type = parsed.contentType;
+      parsed.isAnime = parsed.contentType === 'anime';
       parsed.isSeasonPack = true;
       parsed.season = packEntry.season ?? null;
       parsed.seasonStart = packEntry.seasonStart ?? parsed.season;
