@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createResolverWorker } = require('../bot/workers/resolver-worker');
+const { stripHtmlTags } = require('../bot/services/ui-progress');
 
 function makeFakeDb(queueItem, jobItem) {
   const queue = { ...queueItem };
@@ -80,9 +81,10 @@ test('worker sends verified URL to the submitting user but persists metadata onl
   assert.equal(JSON.stringify(db.job).includes('temporary'), false);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].id, 123);
-  assert.ok(sent[0].text.includes('video.mkv [1000 B]'));
+  assert.equal(sent[0].extra?.parse_mode, 'HTML');
+  assert.ok(sent[0].text.includes('<code>video.mkv [1000 B]</code>'));
   assert.ok(sent[0].text.includes('Powered by @Janigaduu'));
-  assert.equal(sent[0].text.includes('token=temporary'), false);
+  assert.equal(stripHtmlTags(sent[0].text).includes('token=temporary'), false);
   const buttons = sent[0].extra?.reply_markup?.inline_keyboard || [];
   assert.equal(buttons[0][0].style, 'primary');
   assert.equal(buttons[0][0].copy_text?.text, 'https://cdn.example/video.mkv?token=temporary');
@@ -176,10 +178,11 @@ test('worker supports verify mode and sends alternate mirrors without persisting
   assert.equal(JSON.stringify(db.job).includes('MIRROR_SECRET'), false);
   assert.equal(JSON.stringify(db.job).includes('resolvedUrl'), false);
   assert.equal(sent.length, 1);
-  assert.ok(sent[0].text.includes('Movie.2026.1080p.HEVC.mkv [1 GB]'));
+  assert.equal(sent[0].extra?.parse_mode, 'HTML');
+  assert.ok(sent[0].text.includes('<code>Movie.2026.1080p.HEVC.mkv [1 GB]</code>'));
   assert.ok(sent[0].text.includes('Powered by @Janigaduu'));
-  assert.equal(sent[0].text.includes('PRIMARY_SECRET'), false);
-  assert.equal(sent[0].text.includes('MIRROR_SECRET'), false);
+  assert.equal(stripHtmlTags(sent[0].text).includes('PRIMARY_SECRET'), false);
+  assert.equal(stripHtmlTags(sent[0].text).includes('MIRROR_SECRET'), false);
   const rows = sent[0].extra?.reply_markup?.inline_keyboard || [];
   assert.equal(rows.length, 2);
   assert.equal(rows[0][0].style, 'primary');

@@ -7,6 +7,7 @@ const {
   buildResultCardText,
   buildResultButtons,
   createProgressAnimator,
+  stripHtmlTags,
 } = require('../services/ui-progress');
 
 function persistableMetadata(result) {
@@ -138,42 +139,62 @@ function createResolverWorker({
     );
   }
 
-  async function deliverCard(job, text, replyMarkupVariants) {
+  async function deliverCard(job, text, replyMarkupVariants, { parseMode } = {}) {
     const targetChatId = job.chatId || job.telegramId;
     const messageId = job.statusMessageId;
     const variants = Array.isArray(replyMarkupVariants) && replyMarkupVariants.length
       ? replyMarkupVariants
       : [undefined];
 
-    if (targetChatId && messageId && typeof bot.telegram.editMessageText === 'function') {
+    const attempts = parseMode
+      ? [{ body: text, mode: parseMode }, { body: stripHtmlTags(text), mode: undefined }]
+      : [{ body: text, mode: undefined }];
+
+    for (const { body, mode } of attempts) {
+      if (targetChatId && messageId && typeof bot.telegram.editMessageText === 'function') {
+        let shouldRetryPlainEdit = false;
+        for (const reply_markup of variants) {
+          try {
+            await bot.telegram.editMessageText(targetChatId, messageId, undefined, body, {
+              disable_web_page_preview: true,
+              ...(mode ? { parse_mode: mode } : {}),
+              ...(reply_markup ? { reply_markup } : {}),
+            });
+            return 'sent';
+          } catch (error) {
+            const msg = String(error?.response?.description || error?.message || '');
+            if (/message is not modified/i.test(msg)) return 'sent';
+            if (mode && /can't parse entities|unsupported/i.test(msg)) {
+              shouldRetryPlainEdit = true;
+              break;
+            }
+            if (/400|style|copy_text|reply_markup|inline_keyboard/i.test(msg)) continue;
+            break;
+          }
+        }
+        if (shouldRetryPlainEdit) continue;
+      }
+
+      let shouldRetryPlainSend = false;
       for (const reply_markup of variants) {
         try {
-          await bot.telegram.editMessageText(targetChatId, messageId, undefined, text, {
+          await bot.telegram.sendMessage(targetChatId, body, {
             disable_web_page_preview: true,
+            ...(mode ? { parse_mode: mode } : {}),
             ...(reply_markup ? { reply_markup } : {}),
           });
           return 'sent';
         } catch (error) {
-          const msg = String(error?.message || '');
-          if (/message is not modified/i.test(msg)) return 'sent';
+          const msg = String(error?.response?.description || error?.message || '');
+          if (mode && /can't parse entities|unsupported/i.test(msg)) {
+            shouldRetryPlainSend = true;
+            break;
+          }
           if (/400|style|copy_text|reply_markup|inline_keyboard/i.test(msg)) continue;
-          break;
+          return `failed: ${String(error?.code || error?.message || 'telegram_error').slice(0, 120)}`;
         }
       }
-    }
-
-    for (const reply_markup of variants) {
-      try {
-        await bot.telegram.sendMessage(targetChatId, text, {
-          disable_web_page_preview: true,
-          ...(reply_markup ? { reply_markup } : {}),
-        });
-        return 'sent';
-      } catch (error) {
-        const msg = String(error?.message || '');
-        if (/400|style|copy_text|reply_markup|inline_keyboard/i.test(msg)) continue;
-        return `failed: ${String(error?.code || error?.message || 'telegram_error').slice(0, 120)}`;
-      }
+      if (!shouldRetryPlainSend) break;
     }
 
     return 'failed: telegram_button_fallback_exhausted';
@@ -219,7 +240,7 @@ function createResolverWorker({
           buildResultButtons(result, { includeStyles: false, includeCopyText: false }),
         ];
 
-        const deliveryStatus = await deliverCard(job, text, replyMarkupVariants);
+        const deliveryStatus = await deliverCard(job, text, replyMarkupVariants, { parseMode: 'HTML' });
 
         await updateJob(jobId, {
           status: deliveryStatus.startsWith('sent') ? 'resolved' : 'resolved_delivery_failed',

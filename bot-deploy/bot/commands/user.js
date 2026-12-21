@@ -152,7 +152,10 @@ async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null)
         jobCount: 1,
         quoteIndex: index,
       });
-      const sent = await ctx.reply(initialText, { disable_web_page_preview: true });
+      const sent = await ctx.reply(initialText, {
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+      });
       let jobId;
       try {
         jobId = await enqueueJob(db, ctx, url, {
@@ -185,12 +188,14 @@ async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null)
         const markup = buildProgressReplyMarkup([jobId]);
         try {
           await ctx.telegram.editMessageText(sent.chat.id, sent.message_id, undefined, queuedText, {
+            parse_mode: 'HTML',
             disable_web_page_preview: true,
             ...(markup ? { reply_markup: markup } : {}),
           });
         } catch (editError) {
           if (/style|button|reply_markup|inline_keyboard/i.test(String(editError?.response?.description || editError?.message || ''))) {
             await ctx.telegram.editMessageText(sent.chat.id, sent.message_id, undefined, queuedText, {
+              parse_mode: 'HTML',
               disable_web_page_preview: true,
               reply_markup: buildProgressReplyMarkup([jobId], { includeStyles: false }),
             }).catch(() => {});

@@ -13,6 +13,7 @@ const {
   formatHeadlineLine,
   buildResultCardText,
   buildResultButtons,
+  stripHtmlTags,
 } = require('../bot/services/ui-progress');
 const { createResolverWorker } = require('../bot/workers/resolver-worker');
 const registerAdminCommands = require('../bot/commands/admin');
@@ -279,9 +280,11 @@ test('ui-progress renders single-line headline, blue copy button, green download
     filename: 'Awesome.Movie.2026.1080p.mkv',
     sizeLabel: '2.45 GB',
   }, { provider: 'hubcloud', optionLabel: 'Cloudflare R2', speedMbps: 95.4 });
-  assert.ok(cardText.startsWith('Awesome.Movie.2026.1080p.mkv [2.45 GB]\n'));
-  assert.ok(cardText.endsWith('Powered by @Janigaduu'));
-  assert.equal(cardText.includes(shortUrl), false);
+  assert.ok(cardText.includes('<b>┌ Filename :</b> <code>Awesome.Movie.2026.1080p.mkv [2.45 GB]</code>'));
+  assert.ok(cardText.includes('<blockquote>“'));
+  assert.ok(cardText.includes('Powered by @Janigaduu</blockquote>'));
+  assert.ok(cardText.includes(`<a href="${shortUrl}">Link</a>`));
+  assert.equal(stripHtmlTags(cardText).includes(shortUrl), false);
 
   const buttons = buildResultButtons({ resolvedUrl: shortUrl, optionLabel: 'Cloudflare R2' });
   assert.equal(buttons.inline_keyboard[0][0].style, 'primary');
@@ -291,12 +294,13 @@ test('ui-progress renders single-line headline, blue copy button, green download
 
   const longUrl = `https://cdn.example/download?token=${'x'.repeat(MAX_COPY_TEXT_LENGTH)}`;
   assert.ok(longUrl.length > MAX_COPY_TEXT_LENGTH);
-  const longButtons = buildResultButtons({ resolvedUrl: longUrl, optionLabel: 'Long CDN' });
+  const longButtons = buildResultButtons({ resolvedUrl: longUrl, optionLabel: 'Cloud Resume Download' });
   assert.equal(longButtons.inline_keyboard[0].length, 1);
   assert.equal(longButtons.inline_keyboard[0][0].style, 'success');
   assert.equal(longButtons.inline_keyboard[0][0].url, longUrl);
   const longCardText = buildResultCardText({ resolvedUrl: longUrl, filename: 'Big.mkv', sizeLabel: '4 GB' });
-  assert.ok(longCardText.includes(longUrl));
+  assert.ok(longCardText.includes(`<a href="${longUrl}">Link</a>`));
+  assert.equal(stripHtmlTags(longCardText).includes(longUrl), false);
 });
 
 test('worker updates statusMessageId in-place with animated completion card', async () => {

@@ -1,6 +1,6 @@
 'use strict';
 
-const { branded } = require('./branding');
+const { FOOTER, branded } = require('./branding');
 
 const MAX_COPY_TEXT_LENGTH = 256;
 const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -40,12 +40,31 @@ function pickQuote(seed = 0) {
   return QUOTES[index];
 }
 
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeHtmlAttr(value) {
+  return escapeHtml(value).replace(/"/g, '&quot;');
+}
+
+function stripHtmlTags(html) {
+  return String(html || '')
+    .replace(/<\/?[^>]+>/g, '')
+    .replace(/&quot;/g, '"')
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&amp;/g, '&');
+}
+
 function buildProgressText({
   mode = 'resolve',
   stageIndex = 0,
   frameIndex = 0,
   jobCount = 1,
-  jobIds = [],
   quoteIndex = 0,
 } = {}) {
   const stages = mode === 'verify' ? VERIFY_STAGES : RESOLVE_STAGES;
@@ -57,15 +76,15 @@ function buildProgressText({
   const queueNote = jobCount > 1 ? `Queue: ${jobCount} links` : '';
 
   const lines = [
-    title,
+    `<b>${escapeHtml(title)}</b>`,
     '',
-    `${spinner} ${bar} • ${stage.label}`,
-    `${stage.status}`,
+    `${spinner} <code>${escapeHtml(bar)}</code> • ${escapeHtml(stage.label)}`,
+    `${escapeHtml(stage.status)}`,
+    ...(queueNote ? ['', escapeHtml(queueNote)] : []),
     '',
-    `“${quote}”`,
-    ...(queueNote ? ['', queueNote] : []),
+    `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(FOOTER)}</blockquote>`,
   ];
-  return branded(lines.join('\n'));
+  return lines.join('\n');
 }
 
 function buildProgressReplyMarkup(jobIds = [], { includeStyles = true } = {}) {
@@ -195,6 +214,17 @@ function formatHeadlineLine(result, metadata = {}) {
   return size ? `${filename} [${size}]` : filename;
 }
 
+function compactServerLabel(rawLabel, maxLen = 18) {
+  let label = sanitizeSingleLine(rawLabel)
+    .replace(/\bdownload\b/gi, '')
+    .replace(/[\[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!label) label = sanitizeSingleLine(rawLabel) || 'Mirror';
+  if (label.length <= maxLen) return label;
+  return `${label.slice(0, Math.max(1, maxLen - 1)).trim()}…`;
+}
+
 function buildResultCardText(result, metadata = {}) {
   const headline = formatHeadlineLine(result, metadata);
   const meta = metadata.releaseMeta || result?.releaseMeta || {};
@@ -206,33 +236,49 @@ function buildResultCardText(result, metadata = {}) {
     Array.isArray(meta.languages) && meta.languages.length ? meta.languages.join(', ') : '',
   ].filter(Boolean);
 
-  const infoParts = [];
-  if (metadata.provider) infoParts.push(`Provider: ${metadata.provider}`);
-  const optionName = metadata.optionLabel || metadata.option;
-  if (optionName) infoParts.push(`Server: ${optionName}`);
-  if (Number(metadata.speedMbps) > 0) infoParts.push(`Speed: ${Number(metadata.speedMbps).toFixed(2)} Mbps`);
+  const providerName = String(metadata.provider || '').trim();
+  const showProvider = providerName && !/^unknown$/i.test(providerName);
 
-  const lines = [headline];
-  if (formatParts.length) lines.push(`Format: ${formatParts.join(' • ')}`);
-  if (infoParts.length) lines.push(infoParts.join(' | '));
+  const allMirrors = getDeliverableMirrors(result);
+  const quoteSeed = [...String(headline || result?.resolvedUrl || '')]
+    .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const quote = pickQuote(Number.isInteger(metadata.quoteIndex) ? metadata.quoteIndex : quoteSeed);
 
-  const mirrors = getDeliverableMirrors(result);
-  if (mirrors.length > 1) {
-    lines.push(`${mirrors.length} verified mirrors ready below`);
-  }
-
-  const hasLongUrl = mirrors.some(item => item.resolvedUrl.length > MAX_COPY_TEXT_LENGTH);
-  if (hasLongUrl) {
-    lines.push('');
-    lines.push('Long signed link(s) (tap to copy):');
-    for (const item of mirrors) {
-      if (item.resolvedUrl.length > MAX_COPY_TEXT_LENGTH) {
-        lines.push(`${item.label}: ${item.resolvedUrl}`);
-      }
+  const formatTree = mirrorSlice => {
+    const headerLines = [
+      `<b>┌ Filename :</b> <code>${escapeHtml(headline)}</code>`,
+    ];
+    if (formatParts.length) {
+      headerLines.push(`<b>│ Format :</b> ${escapeHtml(formatParts.join(' • '))}`);
     }
+    if (showProvider) {
+      headerLines.push(`<b>│ Provider :</b> ${escapeHtml(providerName)}`);
+    }
+    headerLines.push(mirrorSlice.length > 1 ? '<b>└ Download Links :</b>' : '<b>└ Download Link :</b>');
+
+    const branchLines = mirrorSlice.map((item, idx) => {
+      const branch = idx === mirrorSlice.length - 1 ? '└─' : '├─';
+      const speedText = item.speedMbps > 0 ? ` (${item.speedMbps.toFixed(1)} Mbps)` : '';
+      return `<b>${branch} ${escapeHtml(item.displayLabel)}</b>${escapeHtml(speedText)} : <a href="${escapeHtmlAttr(item.resolvedUrl)}">Link</a>`;
+    });
+
+    const quoteFooter = `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(FOOTER)}</blockquote>`;
+    return [...headerLines, '', ...branchLines, '', quoteFooter].join('\n');
+  };
+
+  for (let count = allMirrors.length; count >= 1; count -= 1) {
+    const candidate = formatTree(allMirrors.slice(0, count));
+    if (candidate.length <= 4000) return candidate;
   }
 
-  return branded(lines.join('\n')).slice(0, 4000);
+  // Extremely rare ultra-long URLs: omit inline hrefs so HTML tags never get sliced mid-tag.
+  const minimal = [
+    `<b>┌ Filename :</b> <code>${escapeHtml(headline)}</code>`,
+    '<b>└ Download Link :</b> Use button below',
+    '',
+    `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(FOOTER)}</blockquote>`,
+  ].join('\n');
+  return minimal.slice(0, 4000);
 }
 
 function getDeliverableMirrors(result) {
@@ -244,10 +290,12 @@ function getDeliverableMirrors(result) {
     seen.add(url);
     const speed = Number(entry?.speedMbps) > 0 ? `${Number(entry.speedMbps).toFixed(1)} Mbps` : '';
     const baseLabel = String(entry?.server || entry?.optionLabel || fallbackLabel || 'Mirror').trim();
+    const compact = compactServerLabel(baseLabel, 14);
     list.push({
       resolvedUrl: url,
+      displayLabel: compactServerLabel(baseLabel, 24),
       label: speed ? `${baseLabel} (${speed})` : baseLabel,
-      shortLabel: baseLabel.slice(0, 24),
+      shortLabel: compact,
       speedMbps: Number(entry?.speedMbps) || 0,
     });
   };
@@ -270,21 +318,22 @@ function buildResultButtons(result, { includeStyles = true, includeCopyText = tr
     const mirror = mirrors[index];
     const row = [];
     const copyAllowed = includeCopyText && mirror.resolvedUrl.length <= MAX_COPY_TEXT_LENGTH;
-    const copyText = index === 0 ? 'Copy Link' : `Copy ${index + 1}`;
+    const copyText = index === 0 ? 'Copy Link' : `Copy ${mirror.shortLabel}`;
+    const speedTag = mirror.speedMbps > 0 ? ` (${mirror.speedMbps.toFixed(0)}M)` : '';
     const downloadText = index === 0
-      ? 'Download'
-      : `Download ${mirror.shortLabel}${mirror.speedMbps > 0 ? ` (${mirror.speedMbps.toFixed(0)}M)` : ''}`;
+      ? `Download${speedTag}`
+      : `${mirror.shortLabel}${speedTag}`;
 
     if (copyAllowed) {
       row.push({
-        text: copyText,
+        text: copyText.slice(0, 24),
         ...(includeStyles ? { style: 'primary' } : {}),
         copy_text: { text: mirror.resolvedUrl },
       });
     }
 
     row.push({
-      text: downloadText.slice(0, 48),
+      text: downloadText.slice(0, 28),
       ...(includeStyles ? { style: 'success' } : {}),
       url: mirror.resolvedUrl,
     });
@@ -331,6 +380,7 @@ function createProgressAnimator({
     const reply_markup = buildProgressReplyMarkup([jobId], { includeStyles });
     try {
       await bot.telegram.editMessageText(chatId, messageId, undefined, text, {
+        parse_mode: 'HTML',
         disable_web_page_preview: true,
         ...(reply_markup ? { reply_markup } : {}),
       });
@@ -340,6 +390,7 @@ function createProgressAnimator({
         const fallbackMarkup = buildProgressReplyMarkup([jobId], { includeStyles: false });
         try {
           await bot.telegram.editMessageText(chatId, messageId, undefined, text, {
+            parse_mode: 'HTML',
             disable_web_page_preview: true,
             ...(fallbackMarkup ? { reply_markup: fallbackMarkup } : {}),
           });
@@ -386,6 +437,9 @@ module.exports = {
   buildResultCardText,
   getDeliverableMirrors,
   buildResultButtons,
+  compactServerLabel,
+  escapeHtml,
+  stripHtmlTags,
   stripMarkupStyles,
   safeReply,
   safeEditMessage,
