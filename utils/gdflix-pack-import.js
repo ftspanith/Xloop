@@ -304,6 +304,8 @@ async function expandGdflixPackLink(packEntry, options = {}) {
     ).trim();
     const rawTitle = String(packEntry.rawTitle || titleSource || (title && season ? title + ' S' + String(season).padStart(2, '0') : title)).trim();
     const inferredYear = Number(packEntry.messageYear || packEntry.year || extractYear([rawTitle, pageTitle, firstDescriptor])) || null;
+    const parentType = String(packEntry.contentType || packEntry.type || '').toLowerCase();
+    const packContentType = parentType === 'anime' ? 'anime' : 'series';
     const normalizedPackEntry = {
       ...packEntry,
       title,
@@ -311,8 +313,8 @@ async function expandGdflixPackLink(packEntry, options = {}) {
       year: inferredYear,
       messageYear: Number(packEntry.messageYear) || inferredYear,
       season,
-      type: 'series',
-      contentType: 'series',
+      type: packContentType,
+      contentType: packContentType,
       isSeries: true,
       isSeasonPack: true,
     };
@@ -323,6 +325,8 @@ async function expandGdflixPackLink(packEntry, options = {}) {
       rawTitle,
       year: inferredYear,
       season,
+      type: packContentType,
+      contentType: packContentType,
       found: records.length,
       skipped: Math.max(0, records.length - links.length),
       finalUrl,
