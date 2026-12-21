@@ -1473,4 +1473,15 @@ test('GDFlix /zfile/ index pages expand and HubCloud single-atob links decode sa
     extractPageMediaMeta('<div id="file-name">Test.Film.mkv</div><span>Size: 1.8 GB</span>'),
     { title: 'Test.Film.mkv', pageSize: '1.8GB' }
   );
+  assert.deepEqual(
+    extractPageMediaMeta('<h3>File Information</h3><title>Movie.2026.mkv - GDFlix</title>'),
+    { title: 'Movie.2026.mkv', pageSize: '' }
+  );
+  const cleanOptions = extractDownloadOptions(
+    '<a href="https://r2.example/dl" class="btn btn-outline-success">CLOUD DOWNLOAD [R2]</a>',
+    'https://gdflix.xyz/file/abc'
+  );
+  assert.equal(cleanOptions[0].label, 'CLOUD DOWNLOAD [R2]');
+  assert.equal(cleanOptions[0].optionType, 'cloud');
+  assert.equal(classifyResolverSource('gdflix.xyz', createDownloadLinkResolver().baseDomains, []), 'gdflix');
 });
