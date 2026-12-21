@@ -531,6 +531,8 @@ async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
   // not an untrusted scrape backfill. Only apply it when title, year and media type
   // still agree with the existing card; this lets stale IDs/posters be corrected
   // without allowing a same-name movie to overwrite a series (or vice versa).
+  const incomingType = String(metaPatch.type || doc.type || 'movie').toLowerCase();
+  const incomingYear = parseInt(metaPatch.year, 10) || null;
   const refreshReviewedMetadata = isSafeMetadataRefresh(doc, metaPatch);
 
   if (refreshReviewedMetadata) {
