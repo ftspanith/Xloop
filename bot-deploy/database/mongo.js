@@ -7,19 +7,53 @@ let client;
 let database;
 let connectPromise;
 
+function sameIndexKeys(actual, expected) {
+  const left = Object.entries(actual || {});
+  const right = Object.entries(expected || {});
+  return left.length === right.length
+    && right.every(([key, value], index) =>
+      left[index][0] === key && left[index][1] === value
+    );
+}
+
+async function ensureCollectionIndexes(db, collectionName, definitions) {
+  const collection = db.collection(collectionName);
+  const existing = await collection.listIndexes().toArray();
+
+  for (const keys of definitions) {
+    // Reuse any existing index with the same ordered key pattern. Atlas may
+    // already have a unique index or a legacy custom name for this key; calling
+    // createIndex again with default options can fail with IndexOptionsConflict.
+    if (existing.some(index => sameIndexKeys(index.key, keys))) continue;
+
+    const name = await collection.createIndex(keys);
+    existing.push({ name, key: keys });
+  }
+}
+
 async function ensureBotIndexes(db) {
-  await Promise.all([
-    db.collection('queue').createIndex({ status: 1, priority: -1, createdAt: 1 }),
-    db.collection('queue').createIndex({ status: 1, lockUntil: 1 }),
-    db.collection('queue').createIndex({ jobId: 1 }),
-    db.collection('jobs').createIndex({ jobId: 1 }),
-    db.collection('jobs').createIndex({ telegramId: 1, createdAt: -1 }),
-    db.collection('users').createIndex({ telegramId: 1 }),
-    db.collection('admins').createIndex({ telegramId: 1 }),
-    db.collection('bot_config').createIndex({ key: 1 }),
-    db.collection('sites').createIndex({ enabled: 1, name: 1 }),
-    db.collection('error_events').createIndex({ fingerprint: 1, createdAt: -1 }),
-  ]);
+  const definitions = {
+    queue: [
+      { status: 1, priority: -1, createdAt: 1 },
+      { status: 1, lockUntil: 1 },
+      { jobId: 1 },
+    ],
+    jobs: [
+      { jobId: 1 },
+      { telegramId: 1, createdAt: -1 },
+    ],
+    users: [{ telegramId: 1 }],
+    admins: [{ telegramId: 1 }],
+    bot_config: [{ key: 1 }],
+    sites: [{ enabled: 1, name: 1 }],
+    error_events: [{ fingerprint: 1, createdAt: -1 }],
+  };
+
+  await Promise.all(
+    Object.entries(definitions).map(([collectionName, indexes]) =>
+      ensureCollectionIndexes(db, collectionName, indexes)
+    )
+  );
 }
 
 async function recoverStaleQueueJobs(db, now = new Date()) {
