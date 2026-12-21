@@ -4,6 +4,7 @@ require('./setup-env');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { Telegram } = require('telegraf');
 const { FOOTER } = require('../bot/services/branding');
 const {
   MAX_COPY_TEXT_LENGTH,
@@ -16,6 +17,7 @@ const {
 const { createResolverWorker } = require('../bot/workers/resolver-worker');
 const registerAdminCommands = require('../bot/commands/admin');
 const registerUserCommands = require('../bot/commands/user');
+const { createConfiguredBot } = require('../bot/app');
 
 function matchFilter(doc, filter = {}) {
   for (const [key, expected] of Object.entries(filter)) {
@@ -467,4 +469,63 @@ test('admin post mode previews draft, broadcasts to all active users, deactivate
     message: { text: 'https://gdflix.vip/file/normaljob', message_id: 23 },
   });
   assert.equal(db.stores.get('jobs').length, 1);
+});
+
+test('real Telegraf createConfiguredBot processes /start, /post, and link submissions in correct middleware order', async () => {
+  const db = createInMemoryDb({
+    admins: [{ telegramId: 9103776756, active: true }],
+    users: [{ telegramId: 9103776756, isActive: true }],
+  });
+  let woken = 0;
+  const bot = await createConfiguredBot(db, {
+    syncCommands: false,
+    onEnqueue: () => { woken += 1; },
+  });
+  bot.botInfo = { id: 9003035864, is_bot: true, first_name: 'Xloop Bypass Bot', username: 'Xloop_BypassBot' };
+
+  const apiCalls = [];
+  let seq = 500;
+  const origCallApi = Telegram.prototype.callApi;
+  Telegram.prototype.callApi = async function mockedCallApi(method, payload) {
+    apiCalls.push({ method, payload });
+    if (method === 'sendMessage') {
+      return { message_id: seq++, chat: { id: payload.chat_id, type: 'private' }, text: payload.text };
+    }
+    return true;
+  };
+
+  let updateId = 1;
+  const sendTextUpdate = (fromId, text) => bot.handleUpdate({
+    update_id: updateId++,
+    message: {
+      message_id: updateId,
+      date: Math.floor(Date.now() / 1000),
+      chat: { id: fromId, type: 'private' },
+      from: { id: fromId, is_bot: false, first_name: 'Admin', username: 'Janigaduu' },
+      text,
+      ...(text.startsWith('/') ? { entities: [{ offset: 0, length: text.split(/\s+/)[0].length, type: 'bot_command' }] } : {}),
+    },
+  });
+
+  try {
+    await sendTextUpdate(9103776756, '/start');
+    const startCall = apiCalls.find(c => c.method === 'sendMessage');
+    assert.ok(startCall);
+    assert.ok(startCall.payload.text.includes('Welcome to Xloop'));
+
+    // Enable /post mode, verify next URL message is captured as draft (not queued).
+    await sendTextUpdate(9103776756, '/post');
+    await sendTextUpdate(9103776756, 'https://gdflix.vip/file/draftlink');
+    assert.equal(db.stores.get('jobs').length, 0);
+    assert.equal(woken, 0);
+
+    // Exit post mode and verify normal URL submission queues job + sends progress card.
+    await sendTextUpdate(9103776756, '/cancelpost');
+    await sendTextUpdate(9103776756, 'https://gdflix.vip/file/realjob');
+    assert.equal(db.stores.get('jobs').length, 1);
+    assert.equal(woken, 1);
+    assert.ok(apiCalls.some(c => c.method === 'editMessageText' && c.payload.text.includes('Xloop Link Resolver')));
+  } finally {
+    Telegram.prototype.callApi = origCallApi;
+  }
 });
