@@ -90,12 +90,16 @@ router.get('/latest', async (req, res) => {
   try {
     const { type, limit = 16 } = req.query;
     let items = await listGrouped({ poster: { $ne: '' } }, {
-      sort: { createdAt: -1 },
+      // A re-import updates an existing series without creating a new document.
+      // Rank those refreshed catalogue entries as recent as well as new records.
+      sort: { updatedAt: -1, createdAt: -1 },
       scanLimit: 2000,
     });
     if (type === 'anime') items = items.filter(item => item.type === 'anime');
     else if (type === 'series') items = items.filter(item => item.type === 'series');
-    items.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    items.sort((a, b) =>
+      new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0)
+    );
     res.json(items.slice(0, safeLimit(limit, 100)));
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
