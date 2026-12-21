@@ -245,12 +245,15 @@ body.watch-body #downloadSection {
 /* Tighten the phone hero: let the title and data determine its height instead
    of reserving almost a full screen before the season list starts. */
 @media (max-width: 680px) {
+  /* Keep the original cinematic hero height; the compact override hid the
+     title, backdrop and metadata panel on phones. */
   body.watch-body .wp-hero {
-    min-height: 0;
-    padding-top: calc(var(--nav-h, 64px) + 8px);
+    min-height: 82svh;
+    min-height: 82vh;
+    padding-top: var(--nav-h);
   }
   body.watch-body .wp-hero-content {
-    padding: 0 15px 24px !important;
+    padding: 0 18px 30px !important;
   }
   body.watch-body .wp-cinema {
     gap: 13px;
@@ -341,4 +344,27 @@ body.watch-body #downloadSection {
   body.watch-body .wp-side-panel {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* Keep the old season-first interaction: no episode or pack buttons until
+   a visitor taps one of the season cards. */
+body.watch-body #episodeSection:not(.season-selected) .wp-episodes-header,
+body.watch-body #episodeSection:not(.season-selected) #episodeGrid {
+  display: none !important;
+}
+body.watch-body #episodeSection.season-selected .wp-episodes-header {
+  display: flex;
+}
+body.watch-body #episodeSection.season-selected #episodeGrid {
+  display: grid;
+}
+body.watch-body .wp-seasons-header {
+  margin-bottom: 2px;
+}
+body.watch-body .season-tabs-wrap {
+  align-items: stretch;
+}
+body.watch-body .season-btn {
+  min-height: 54px;
 }
