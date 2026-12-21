@@ -3,7 +3,8 @@
 
 const { Telegraf } = require('telegraf');
 const { BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET } = require('../config/env');
-const { PUBLIC_COMMANDS } = require('../bot/commands/public-commands');
+const { connectDB, closeDB } = require('../database/mongo');
+const { PUBLIC_COMMANDS, ADMIN_MENU_COMMANDS, syncCommandMenus } = require('../bot/commands/public-commands');
 
 const SET_WEBHOOK = process.argv.includes('--set-webhook');
 
@@ -12,8 +13,16 @@ async function main() {
   const me = await bot.telegram.getMe();
   console.log(`Connected to @${me.username} (id=${me.id})`);
 
-  await bot.telegram.setMyCommands([...PUBLIC_COMMANDS]);
+  let db = null;
+  try {
+    db = await connectDB();
+  } catch (error) {
+    console.warn('MongoDB unavailable during command sync, using env BOT_ADMIN_IDS:', error.message);
+  }
+
+  const { adminIds } = await syncCommandMenus(bot, db);
   console.log(`✓ Synced ${PUBLIC_COMMANDS.length} public commands: ${PUBLIC_COMMANDS.map(c => '/' + c.command).join(', ')}`);
+  console.log(`✓ Synced ${ADMIN_MENU_COMMANDS.length} admin-scoped commands for admin ID(s): ${adminIds.join(', ') || '(none)'}`);
 
   if (SET_WEBHOOK) {
     const webhookUrl = (process.env.WEBHOOK_URL || '').trim();
@@ -33,9 +42,11 @@ async function main() {
 
   const info = await bot.telegram.getWebhookInfo();
   console.log(`Webhook info -> url=${info.url || '(polling/unset)'}, pending=${info.pending_update_count || 0}`);
+  if (db) await closeDB();
 }
 
-main().catch(error => {
+main().catch(async error => {
   console.error('Telegram sync failed:', error.message);
+  await closeDB().catch(() => {});
   process.exit(1);
 });

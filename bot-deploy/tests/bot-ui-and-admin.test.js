@@ -18,6 +18,7 @@ const { createResolverWorker } = require('../bot/workers/resolver-worker');
 const registerAdminCommands = require('../bot/commands/admin');
 const registerUserCommands = require('../bot/commands/user');
 const { createConfiguredBot } = require('../bot/app');
+const { PUBLIC_COMMANDS, ADMIN_ONLY_COMMANDS, ADMIN_MENU_COMMANDS, syncCommandMenus } = require('../bot/commands/public-commands');
 
 function matchFilter(doc, filter = {}) {
   for (const [key, expected] of Object.entries(filter)) {
@@ -528,4 +529,55 @@ test('real Telegraf createConfiguredBot processes /start, /post, and link submis
   } finally {
     Telegram.prototype.callApi = origCallApi;
   }
+});
+
+test('public commands exclude admin commands while syncCommandMenus scopes admin commands strictly to admin IDs', async () => {
+  const publicNames = new Set(PUBLIC_COMMANDS.map(c => c.command));
+  for (const adminCmd of ADMIN_ONLY_COMMANDS) {
+    assert.equal(publicNames.has(adminCmd.command), false);
+  }
+
+  const db = createInMemoryDb({
+    admins: [
+      { telegramId: 9103776756, active: true },
+      { telegramId: 999999, active: false },
+    ],
+  });
+  const calls = [];
+  const fakeBot = {
+    telegram: {
+      async setMyCommands(commands, extra = {}) {
+        calls.push({ commands, extra });
+      },
+    },
+  };
+
+  const result = await syncCommandMenus(fakeBot, db);
+  assert.equal(result.publicCount, PUBLIC_COMMANDS.length);
+  assert.ok(result.adminIds.includes(9103776756));
+  assert.equal(result.adminIds.includes(999999), false);
+
+  assert.equal(calls[0].commands.length, PUBLIC_COMMANDS.length);
+  assert.deepEqual(calls[0].extra, {});
+
+  const adminCall = calls.find(c => c.extra?.scope?.type === 'chat' && c.extra?.scope?.chat_id === 9103776756);
+  assert.ok(adminCall);
+  assert.equal(adminCall.commands.length, ADMIN_MENU_COMMANDS.length);
+  assert.ok(adminCall.commands.some(c => c.command === 'admin'));
+  assert.ok(adminCall.commands.some(c => c.command === 'post'));
+  assert.ok(adminCall.commands.some(c => c.command === 'maintenance'));
+
+  // Non-admin vs admin /h output separation
+  const harnessBot = createFakeBot();
+  registerAdminCommands(harnessBot, db);
+  registerUserCommands(harnessBot, db);
+
+  const regularHelp = await harnessBot.dispatchCommand('h', { from: { id: 2001 }, message: { text: '/h', message_id: 30 } });
+  assert.equal(regularHelp.replies[0].text.includes('/admin'), false);
+  assert.equal(regularHelp.replies[0].text.includes('/post'), false);
+
+  const adminHelp = await harnessBot.dispatchCommand('h', { from: { id: 9103776756 }, message: { text: '/h', message_id: 31 } });
+  assert.ok(adminHelp.replies[0].text.includes('/admin'));
+  assert.ok(adminHelp.replies[0].text.includes('/post'));
+  assert.ok(adminHelp.replies[0].text.includes('/maintenance'));
 });

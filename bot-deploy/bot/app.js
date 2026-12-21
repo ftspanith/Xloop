@@ -6,7 +6,7 @@ const { trackUser } = require('./middleware/user-tracker');
 const { reportError } = require('./services/error-monitor');
 const registerUserCommands = require('./commands/user');
 const registerAdminCommands = require('./commands/admin');
-const { PUBLIC_COMMANDS } = require('./commands/public-commands');
+const { PUBLIC_COMMANDS, syncCommandMenus } = require('./commands/public-commands');
 
 async function createConfiguredBot(db, options = {}) {
   const bot = new Telegraf(BOT_TOKEN);
@@ -33,7 +33,7 @@ async function createConfiguredBot(db, options = {}) {
 
   if (options.syncCommands !== false) {
     try {
-      await bot.telegram.setMyCommands([...PUBLIC_COMMANDS]);
+      await syncCommandMenus(bot, db);
     } catch (error) {
       console.warn('Could not sync Telegram commands:', error.message);
     }

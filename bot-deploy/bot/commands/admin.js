@@ -3,7 +3,7 @@ const { isAdmin } = require('../services/access');
 const { branded } = require('../services/branding');
 const { safeReply, safeEditMessage } = require('../services/ui-progress');
 const { recoverStaleQueueJobs } = require('../../database/mongo');
-const { PUBLIC_COMMANDS } = require('./public-commands');
+const { syncCommandMenus } = require('./public-commands');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const valueAfterCommand = ctx => (ctx.message?.text || ctx.message?.caption || '').replace(/^\/\w+(?:@\w+)?\s*/i, '').trim();
@@ -237,8 +237,10 @@ module.exports = function registerAdminCommands(bot, db) {
 
   bot.command('setcommands', async ctx => {
     if (!await checkAdmin(ctx)) return;
-    await bot.telegram.setMyCommands([...PUBLIC_COMMANDS]);
-    return ctx.reply(branded('Public command menu refreshed.'));
+    const { publicCount, adminIds } = await syncCommandMenus(bot, db, { adminIds: [ctx.from.id] });
+    return ctx.reply(branded(
+      `Command menus refreshed.\nPublic commands: ${publicCount}\nAdmin menu synced for ${adminIds.length} admin ID(s).`
+    ));
   });
 
   bot.command('maintenance', async ctx => {
