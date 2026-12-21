@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { ADMIN_IDS } = require('../../config/env');
+const { FOOTER } = require('./branding');
 
 const WINDOW_MS = 10 * 60 * 1000;
 const ALERT_COOLDOWN_MS = 30 * 60 * 1000;
@@ -96,7 +97,7 @@ async function reportError({ db, bot, error, context = {} }) {
       `Error: ${clean(error?.name || 'Error', 120)}\n` +
       `Details: ${clean(error?.message || error, 1100)}\n` +
       `Fingerprint: ${fp}\n\n` +
-      'Admin, please check this.\n\nPowered by Janigadu';
+      'Admin, please check this.\n\n' + FOOTER;
 
     let sent = 0;
     for (const id of ids) {

@@ -6,10 +6,14 @@ async function enqueueJob(db, ctx, sourceUrl, options = {}) {
   const jobId = randomUUID();
   const mode = options.mode === 'verify' ? 'verify' : 'resolve';
   const now = new Date();
+  const chatId = options.chatId ?? ctx.chat?.id ?? ctx.from.id;
+  const statusMessageId = options.statusMessageId ?? null;
 
   const job = {
     jobId,
     telegramId: ctx.from.id,
+    chatId,
+    statusMessageId,
     username: ctx.from.username || null,
     sourceUrl,
     mode,
@@ -24,6 +28,8 @@ async function enqueueJob(db, ctx, sourceUrl, options = {}) {
     await db.collection('queue').insertOne({
       jobId,
       telegramId: ctx.from.id,
+      chatId,
+      statusMessageId,
       sourceUrl,
       mode,
       status: 'pending',
@@ -40,6 +46,15 @@ async function enqueueJob(db, ctx, sourceUrl, options = {}) {
   }
 
   return jobId;
+}
+
+async function attachStatusMessage(db, jobId, chatId, statusMessageId) {
+  if (!jobId || !chatId || !statusMessageId) return;
+  const now = new Date();
+  await Promise.all([
+    db.collection('jobs').updateOne({ jobId }, { $set: { chatId, statusMessageId, updatedAt: now } }),
+    db.collection('queue').updateOne({ jobId }, { $set: { chatId, statusMessageId, updatedAt: now } }),
+  ]);
 }
 
 async function getRecentJobs(db, telegramId, limit = 10) {
@@ -62,16 +77,21 @@ async function cancelPendingJob(db, telegramId, jobIdPrefix = '') {
 
   const now = new Date();
   const queueUpdate = await db.collection('queue').updateOne(
-    { jobId: job.jobId, status: 'pending' },
+    { jobId: job.jobId, telegramId, status: 'pending' },
     { $set: { status: 'cancelled', updatedAt: now, completedAt: now } }
   );
   if (!queueUpdate.modifiedCount) return null;
 
   await db.collection('jobs').updateOne(
-    { jobId: job.jobId },
+    { jobId: job.jobId, telegramId },
     { $set: { status: 'cancelled', updatedAt: now, completedAt: now } }
   );
   return job.jobId;
 }
 
-module.exports = { enqueueJob, getRecentJobs, cancelPendingJob };
+module.exports = {
+  enqueueJob,
+  attachStatusMessage,
+  getRecentJobs,
+  cancelPendingJob,
+};

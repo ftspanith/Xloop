@@ -1,10 +1,18 @@
+const { ObjectId } = require('mongodb');
 const { isAdmin } = require('../services/access');
 const { branded } = require('../services/branding');
+const { safeReply, safeEditMessage } = require('../services/ui-progress');
 const { recoverStaleQueueJobs } = require('../../database/mongo');
 const { PUBLIC_COMMANDS } = require('./public-commands');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const valueAfterCommand = ctx => (ctx.message.text || '').replace(/^\/\w+(?:@\w+)?\s*/i, '').trim();
+const valueAfterCommand = ctx => (ctx.message?.text || ctx.message?.caption || '').replace(/^\/\w+(?:@\w+)?\s*/i, '').trim();
+
+function isPermanentDeliveryError(error) {
+  const code = error?.response?.error_code || error?.code;
+  const desc = String(error?.response?.description || error?.description || error?.message || '');
+  return code === 403 || /bot was blocked|user is deactivated|chat not found/i.test(desc);
+}
 
 module.exports = function registerAdminCommands(bot, db) {
   async function checkAdmin(ctx) {
@@ -21,26 +29,133 @@ module.exports = function registerAdminCommands(bot, db) {
     );
   }
 
-  bot.command('admin', async ctx => {
-    if (!await checkAdmin(ctx)) return;
-    const [users, jobs, pending, processing, errors] = await Promise.all([
+  async function setPostMode(userId, active) {
+    await db.collection('bot_config').updateOne(
+      { key: `admin_post_mode_${userId}` },
+      { $set: { value: { active, updatedAt: new Date() }, updatedAt: new Date(), updatedBy: userId } },
+      { upsert: true }
+    );
+  }
+
+  async function renderAdminDashboard() {
+    const [users, jobs, pending, processing, errors, maintenance] = await Promise.all([
       db.collection('users').countDocuments({ isActive: { $ne: false } }),
       db.collection('jobs').countDocuments({}),
       db.collection('queue').countDocuments({ status: 'pending' }),
       db.collection('queue').countDocuments({ status: 'processing' }),
-      db.collection('error_events').countDocuments({ createdAt: { $gte: new Date(Date.now() - 86400000) } })
+      db.collection('error_events').countDocuments({ createdAt: { $gte: new Date(Date.now() - 86400000) } }),
+      db.collection('bot_config').findOne({ key: 'maintenance' })
     ]);
-    return ctx.reply(
-      branded(
-        'Xloop Admin Dashboard\n\n' +
-        `Active users: ${users}\nTotal jobs: ${jobs}\nPending queue: ${pending}\nProcessing now: ${processing}\nErrors in 24 hours: ${errors}\n\n` +
-        'Use /adminconfig to manage settings.'
-      ),
-      require('telegraf').Markup.inlineKeyboard([
-        [require('telegraf').Markup.button.callback('Configuration', 'admin:config')],
-        [require('telegraf').Markup.button.callback('Error status', 'admin:errors')]
-      ])
+    const maintEnabled = Boolean(maintenance?.value?.enabled);
+    const maintMsg = maintenance?.value?.message ? `\nMaintenance notice: ${maintenance.value.message}` : '';
+
+    const text = branded(
+      '🛡️ Xloop Admin Dashboard\n\n' +
+      `👥 Active users: ${users}\n` +
+      `📦 Total jobs: ${jobs}\n` +
+      `⏳ Pending queue: ${pending}\n` +
+      `⚙️ Processing now: ${processing}\n` +
+      `⚠️ Errors (24h): ${errors}\n` +
+      `🛠️ Maintenance mode: ${maintEnabled ? 'ON' : 'OFF'}${maintMsg}\n\n` +
+      'Commands: /post, /maintenance, /broadcast, /adminconfig'
     );
+
+    const inlineKeyboard = [
+      [{ text: '📢 Post Announcement', callback_data: 'admin:post_mode', style: 'primary' }],
+      [{
+        text: maintEnabled ? '🛠️ Maintenance: ON (Turn OFF)' : '🛠️ Maintenance: OFF (Turn ON)',
+        callback_data: 'admin:toggle_maintenance',
+        style: maintEnabled ? 'danger' : 'success'
+      }],
+      [
+        { text: '⚙️ Configuration', callback_data: 'admin:config' },
+        { text: '🔄 Requeue Stale', callback_data: 'admin:requeue' }
+      ],
+      [{ text: '⚠️ Error Status', callback_data: 'admin:errors' }]
+    ];
+
+    return { text, inlineKeyboard };
+  }
+
+  async function broadcastToAllUsers({ sourceChatId, sourceMessageId, textMessage }) {
+    let delivered = 0;
+    let failed = 0;
+    let blocked = 0;
+    const users = db.collection('users').find(
+      { isActive: { $ne: false } },
+      { projection: { telegramId: 1 } }
+    );
+
+    const sendOne = async (id) => {
+      if (sourceChatId && sourceMessageId) {
+        return bot.telegram.copyMessage(id, sourceChatId, sourceMessageId);
+      }
+      return bot.telegram.sendMessage(id, branded(textMessage));
+    };
+
+    for await (const user of users) {
+      const id = Number(user.telegramId);
+      if (!Number.isSafeInteger(id)) continue;
+      try {
+        await sendOne(id);
+        delivered++;
+      } catch (error) {
+        const retryAfter = error?.response?.parameters?.retry_after || error?.parameters?.retry_after;
+        if (retryAfter) {
+          await sleep((Number(retryAfter) + 1) * 1000);
+          try {
+            await sendOne(id);
+            delivered++;
+          } catch (retryError) {
+            if (isPermanentDeliveryError(retryError)) {
+              blocked++;
+              await db.collection('users').updateOne(
+                { telegramId: id },
+                { $set: { isActive: false, blockedAt: new Date() } }
+              );
+            } else {
+              failed++;
+            }
+          }
+        } else if (isPermanentDeliveryError(error)) {
+          blocked++;
+          await db.collection('users').updateOne(
+            { telegramId: id },
+            { $set: { isActive: false, blockedAt: new Date() } }
+          );
+        } else {
+          failed++;
+        }
+      }
+      await sleep(50);
+    }
+
+    return { delivered, failed, blocked };
+  }
+
+  bot.command('admin', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const { text, inlineKeyboard } = await renderAdminDashboard();
+    return safeReply(ctx, text, inlineKeyboard);
+  });
+
+  bot.action('admin:toggle_maintenance', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const current = await db.collection('bot_config').findOne({ key: 'maintenance' });
+    const nextEnabled = !Boolean(current?.value?.enabled);
+    const existingMessage = current?.value?.message || '';
+    await saveConfig('maintenance', { enabled: nextEnabled, message: existingMessage }, ctx);
+    await ctx.answerCbQuery(`Maintenance mode: ${nextEnabled ? 'ON' : 'OFF'}`);
+    const { text, inlineKeyboard } = await renderAdminDashboard();
+    return safeEditMessage(ctx, text, inlineKeyboard);
+  });
+
+  bot.action('admin:requeue', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const recovered = await recoverStaleQueueJobs(db);
+    await ctx.answerCbQuery(`Recovered ${recovered} stale job(s)`);
+    const { text, inlineKeyboard } = await renderAdminDashboard();
+    return safeEditMessage(ctx, text, inlineKeyboard);
   });
 
   bot.action('admin:config', async ctx => {
@@ -51,10 +166,12 @@ module.exports = function registerAdminCommands(bot, db) {
       db.collection('bot_config').findOne({ key: 'admin_contact' })
     ]);
     return ctx.reply(branded(
-      `Maintenance: ${maintenance?.value?.enabled ? 'ON' : 'OFF'}\n` +
+      `Maintenance: ${maintenance?.value?.enabled ? 'ON' : 'OFF'}` +
+      `${maintenance?.value?.message ? `\nMaintenance notice: ${maintenance.value.message}` : ''}\n` +
       `Admin contact: ${contact?.value || 'Not set'}\n\n` +
       'Profile commands: /setname, /setdescription, /setabout, /setcommands\n' +
-      'Other commands: /maintenance, /setcontact, /addsite, /remsite, /requeue, /broadcast, /errorstatus, /errorlog'
+      'Broadcast & maintenance: /post, /cancelpost, /broadcast, /maintenance\n' +
+      'Other commands: /setcontact, /addsite, /remsite, /requeue, /errorstatus, /errorlog'
     ));
   });
 
@@ -81,12 +198,13 @@ module.exports = function registerAdminCommands(bot, db) {
     ]);
     return ctx.reply(branded(
       'Admin configuration\n\n' +
-      `Maintenance: ${maintenance?.value?.enabled ? 'ON' : 'OFF'}\n` +
+      `Maintenance: ${maintenance?.value?.enabled ? 'ON' : 'OFF'}` +
+      `${maintenance?.value?.message ? ` (${maintenance.value.message})` : ''}\n` +
       `Admin contact: ${contact?.value || 'Not set'}\n` +
       `Bot name: ${name?.value || 'Telegram default'}\n` +
       `Description: ${description?.value || 'Telegram default'}\n` +
       `About: ${about?.value || 'Telegram default'}\n\n` +
-      '/maintenance on|off\n/setname New bot name\n/setdescription Description\n/setabout Short bio\n/setcontact @username\n/setcommands\n/addsite Name | domain.com\n/remsite NameOrDomain\n/requeue\n/broadcast Message\n/errorstatus\n/errorlog'
+      '/maintenance on [custom message]\n/maintenance off\n/post (Admin Post Mode)\n/cancelpost\n/broadcast Message\n/setname New bot name\n/setdescription Description\n/setabout Short bio\n/setcontact @username\n/setcommands\n/addsite Name | domain.com\n/remsite NameOrDomain\n/requeue\n/errorstatus\n/errorlog'
     ));
   });
 
@@ -125,11 +243,38 @@ module.exports = function registerAdminCommands(bot, db) {
 
   bot.command('maintenance', async ctx => {
     if (!await checkAdmin(ctx)) return;
-    const value = valueAfterCommand(ctx).toLowerCase();
-    if (!['on', 'off'].includes(value)) return ctx.reply(branded('Usage: /maintenance on OR /maintenance off'));
-    const enabled = value === 'on';
-    await saveConfig('maintenance', { enabled }, ctx);
-    return ctx.reply(branded(`Maintenance mode: ${enabled ? 'ON' : 'OFF'}`));
+    const raw = valueAfterCommand(ctx);
+    const current = await db.collection('bot_config').findOne({ key: 'maintenance' });
+    if (!raw) {
+      const enabled = Boolean(current?.value?.enabled);
+      return safeReply(
+        ctx,
+        branded(
+          `🛠️ Maintenance mode is currently ${enabled ? 'ON' : 'OFF'}.` +
+          `${current?.value?.message ? `\nCurrent message: ${current.value.message}` : ''}\n\n` +
+          'Usage:\n/maintenance on [optional custom message]\n/maintenance off'
+        ),
+        [[{
+          text: enabled ? '🟢 Turn Maintenance OFF' : '🔴 Turn Maintenance ON',
+          callback_data: 'admin:toggle_maintenance',
+          style: enabled ? 'success' : 'danger'
+        }]]
+      );
+    }
+
+    const match = raw.match(/^(on|off)(?:\s+([\s\S]+))?$/i);
+    if (!match) {
+      return ctx.reply(branded('Usage: /maintenance on [optional message] OR /maintenance off'));
+    }
+
+    const enabled = match[1].toLowerCase() === 'on';
+    const customMsg = (match[2] || '').trim();
+    const message = customMsg || current?.value?.message || '';
+    await saveConfig('maintenance', { enabled, message }, ctx);
+    return ctx.reply(branded(
+      `🛠️ Maintenance mode: ${enabled ? 'ON' : 'OFF'}` +
+      `${enabled && message ? `\nNotice shown to users: ${message}` : ''}`
+    ));
   });
 
   bot.command('setcontact', async ctx => {
@@ -195,41 +340,164 @@ module.exports = function registerAdminCommands(bot, db) {
     return ctx.reply(branded(lines.join('\n\n') || 'No recorded errors.'));
   });
 
+  async function enterPostMode(ctx) {
+    await setPostMode(ctx.from.id, true);
+    const text = branded(
+      '📢 Admin Post Mode is ON\n\n' +
+      'Send your next message here (text, photo, video, document, or forwarded post).\n' +
+      'You will get a preview with confirmation buttons before sending it to every active user.'
+    );
+    return safeReply(ctx, text, [
+      [{ text: '✖ Exit Post Mode', callback_data: 'admin:post_cancel', style: 'danger' }]
+    ]);
+  }
+
+  bot.command(['post', 'announce'], async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    return enterPostMode(ctx);
+  });
+
+  bot.action('admin:post_mode', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    await ctx.answerCbQuery('Admin Post Mode enabled');
+    return enterPostMode(ctx);
+  });
+
+  bot.command('cancelpost', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    await setPostMode(ctx.from.id, false);
+    return ctx.reply(branded('Admin Post Mode exited.'));
+  });
+
+  bot.action('admin:post_cancel', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    await setPostMode(ctx.from.id, false);
+    await ctx.answerCbQuery('Exited Post Mode');
+    return safeEditMessage(ctx, branded('Admin Post Mode exited.'), []);
+  });
+
   bot.command('broadcast', async ctx => {
     if (!await checkAdmin(ctx)) return;
     const message = valueAfterCommand(ctx);
-    if (!message) return ctx.reply(branded('Usage: /broadcast Your announcement message'));
+    if (!message) return enterPostMode(ctx);
     if (message.length > 4000) return ctx.reply(branded('Message is too long. Keep it under 4000 characters.'));
     const saved = await db.collection('announcements').insertOne({
-      message, createdBy: ctx.from.id, createdAt: new Date(),
-      status: 'sending', delivered: 0, failed: 0
+      message,
+      createdBy: ctx.from.id,
+      createdAt: new Date(),
+      status: 'sending',
+      delivered: 0,
+      failed: 0,
+      blocked: 0
     });
-    let delivered = 0;
-    let failed = 0;
-    const users = db.collection('users').find(
-      { isActive: { $ne: false }, 'preferences.notifications': { $ne: false } },
-      { projection: { telegramId: 1 } }
-    );
-    for await (const user of users) {
-      const id = Number(user.telegramId);
-      if (!Number.isSafeInteger(id)) continue;
-      try {
-        await bot.telegram.sendMessage(id, branded(message));
-        delivered++;
-      } catch (error) {
-        const retryAfter = error?.response?.parameters?.retry_after || error?.parameters?.retry_after;
-        if (retryAfter) {
-          await sleep((Number(retryAfter) + 1) * 1000);
-          try { await bot.telegram.sendMessage(id, branded(message)); delivered++; }
-          catch { failed++; }
-        } else failed++;
-      }
-      await sleep(60);
-    }
+    const { delivered, failed, blocked } = await broadcastToAllUsers({ textMessage: message });
     await db.collection('announcements').updateOne(
       { _id: saved.insertedId },
-      { $set: { delivered, failed, status: 'completed', completedAt: new Date() } }
+      { $set: { delivered, failed, blocked, status: 'completed', completedAt: new Date() } }
     );
-    return ctx.reply(branded(`Broadcast completed.\nDelivered: ${delivered}\nFailed: ${failed}`));
+    return ctx.reply(branded(
+      '✅ Broadcast completed.\n\n' +
+      `Delivered: ${delivered}\nFailed: ${failed}\nDeactivated (blocked): ${blocked}`
+    ));
+  });
+
+  bot.action(/^admin:broadcast_confirm:(.+)$/, async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const rawId = ctx.match[1];
+    const queryId = ObjectId.isValid(rawId) ? new ObjectId(rawId) : rawId;
+    const draft = await db.collection('announcements').findOne({ _id: queryId });
+    if (!draft) {
+      await ctx.answerCbQuery('Draft not found');
+      return safeEditMessage(ctx, branded('Announcement draft could not be found.'), []);
+    }
+    if (draft.status !== 'draft') {
+      await ctx.answerCbQuery(`Already ${draft.status}`);
+      return;
+    }
+
+    const claim = await db.collection('announcements').updateOne(
+      { _id: queryId, status: 'draft' },
+      { $set: { status: 'sending', startedAt: new Date() } }
+    );
+    if (!claim.modifiedCount) {
+      await ctx.answerCbQuery('Already being sent');
+      return;
+    }
+
+    await setPostMode(ctx.from.id, false);
+    await ctx.answerCbQuery('Broadcasting to all users...');
+    await safeEditMessage(ctx, branded('⏳ Sending announcement to all active users...'), []);
+
+    const { delivered, failed, blocked } = await broadcastToAllUsers({
+      sourceChatId: draft.chatId,
+      sourceMessageId: draft.messageId
+    });
+
+    await db.collection('announcements').updateOne(
+      { _id: queryId },
+      { $set: { delivered, failed, blocked, status: 'completed', completedAt: new Date() } }
+    );
+
+    return safeEditMessage(
+      ctx,
+      branded(
+        '✅ Announcement broadcast completed!\n\n' +
+        `Delivered: ${delivered}\nFailed: ${failed}\nDeactivated (blocked): ${blocked}`
+      ),
+      []
+    );
+  });
+
+  bot.action(/^admin:broadcast_cancel:(.+)$/, async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const rawId = ctx.match[1];
+    const queryId = ObjectId.isValid(rawId) ? new ObjectId(rawId) : rawId;
+    await db.collection('announcements').updateOne(
+      { _id: queryId, status: 'draft' },
+      { $set: { status: 'cancelled', cancelledAt: new Date() } }
+    );
+    await setPostMode(ctx.from.id, false);
+    await ctx.answerCbQuery('Cancelled');
+    return safeEditMessage(ctx, branded('✖ Draft cancelled and Admin Post Mode exited.'), []);
+  });
+
+  bot.on('message', async (ctx, next) => {
+    if (!ctx.from || !ctx.chat) return next();
+    const text = ctx.message?.text || '';
+    if (text.startsWith('/')) return next();
+
+    const admin = await isAdmin(ctx, db);
+    if (!admin) return next();
+
+    const mode = await db.collection('bot_config').findOne({ key: `admin_post_mode_${ctx.from.id}` });
+    if (!mode?.value?.active) return next();
+
+    const saved = await db.collection('announcements').insertOne({
+      kind: 'post_draft',
+      chatId: ctx.chat.id,
+      messageId: ctx.message.message_id,
+      previewText: (text || ctx.message?.caption || '[Media / Attachment]').slice(0, 300),
+      createdBy: ctx.from.id,
+      createdAt: new Date(),
+      status: 'draft',
+      delivered: 0,
+      failed: 0,
+      blocked: 0
+    });
+
+    const draftId = String(saved.insertedId);
+    const activeCount = await db.collection('users').countDocuments({ isActive: { $ne: false } });
+    return safeReply(
+      ctx,
+      branded(
+        `📢 Ready to broadcast this post to ${activeCount} active user(s).\n\n` +
+        'Confirm below or cancel to exit Post Mode.'
+      ),
+      [
+        [{ text: '✅ Send to Everyone', callback_data: `admin:broadcast_confirm:${draftId}`, style: 'success' }],
+        [{ text: '✖ Cancel Draft', callback_data: `admin:broadcast_cancel:${draftId}`, style: 'danger' }]
+      ],
+      { reply_to_message_id: ctx.message.message_id }
+    );
   });
 };

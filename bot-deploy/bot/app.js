@@ -21,8 +21,10 @@ async function createConfiguredBot(db, options = {}) {
     return next();
   });
 
-  registerUserCommands(bot, db, { onEnqueue: options.onEnqueue });
+  // Register admin handlers before user message fallback so Admin Post Mode can
+  // intercept drafts (including URLs) without queueing them as download jobs.
   registerAdminCommands(bot, db);
+  registerUserCommands(bot, db, { onEnqueue: options.onEnqueue });
 
   bot.catch(async (error, ctx) => {
     console.error('Telegram update error:', error.message);

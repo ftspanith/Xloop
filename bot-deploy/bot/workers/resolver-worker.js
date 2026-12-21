@@ -2,50 +2,12 @@
 
 const { randomUUID } = require('node:crypto');
 const { resolveUrl: defaultResolveUrl, verifyUrl: defaultVerifyUrl } = require('../../resolver');
-
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function formatMirrorTag(mirror) {
-  const parts = [];
-  if (Number(mirror.speedMbps) > 0) parts.push(`${Number(mirror.speedMbps).toFixed(2)} Mbps`);
-  if (mirror.sizeLabel) parts.push(mirror.sizeLabel);
-  return parts.length ? ` (${parts.join(' | ')})` : '';
-}
-
-function formatDeliveryDetails(result, metadata) {
-  const lines = ['✅ Xloop verified a download link.'];
-  if (metadata.filename) lines.push(`File: ${metadata.filename}`);
-  else if (result.pageTitle) lines.push(`Title: ${String(result.pageTitle).slice(0, 180)}`);
-  if (metadata.sizeLabel) lines.push(`Size: ${metadata.sizeLabel}`);
-
-  const meta = metadata.releaseMeta || {};
-  const formatParts = [
-    meta.quality,
-    meta.codec,
-    meta.hdr,
-    meta.audio,
-    Array.isArray(meta.languages) && meta.languages.length ? meta.languages.join(', ') : '',
-  ].filter(Boolean);
-  if (formatParts.length) lines.push(`Format: ${formatParts.join(' • ')}`);
-
-  lines.push(`Provider: ${metadata.provider || 'Unknown'}`);
-  lines.push(`Option: ${metadata.optionLabel || metadata.option || 'Verified mirror'}`);
-  lines.push(`Speed sample: ${metadata.speedMbps ? `${metadata.speedMbps.toFixed(2)} Mbps` : 'Not available'}`);
-
-  const altMirrors = (Array.isArray(result.mirrors) ? result.mirrors : [])
-    .filter(item => item && typeof item.resolvedUrl === 'string' && /^https:\/\//i.test(item.resolvedUrl) && item.resolvedUrl !== result.resolvedUrl)
-    .slice(0, 4);
-  if (altMirrors.length) {
-    lines.push('');
-    lines.push('Other verified mirrors:');
-    for (const mirror of altMirrors) {
-      const label = mirror.server || mirror.optionLabel || mirror.host || 'Verified mirror';
-      lines.push(`• ${label}${formatMirrorTag(mirror)}\n${mirror.resolvedUrl}`);
-    }
-  }
-
-  return lines.join('\n');
-}
+const { branded } = require('../services/branding');
+const {
+  buildResultCardText,
+  buildResultButtons,
+  createProgressAnimator,
+} = require('../services/ui-progress');
 
 function persistableMetadata(result) {
   // Do not persist resolvedUrl, signed query strings, cookies, or provider tokens.
@@ -96,6 +58,10 @@ function userFacingFailure(result) {
   return result.message || 'No verified direct download link was found for this source.';
 }
 
+function formatDeliveryDetails(result, metadata) {
+  return buildResultCardText(result, metadata);
+}
+
 function createResolverWorker({
   db,
   bot,
@@ -116,11 +82,11 @@ function createResolverWorker({
   let loops = [];
 
   function waitNextPoll(ms) {
-    return new Promise(resolve => {
+    return new Promise(resolveWait => {
       const done = () => {
         clearTimeout(timer);
         waiters.delete(done);
-        resolve();
+        resolveWait();
       };
       const timer = setTimeout(done, ms);
       waiters.add(done);
@@ -172,24 +138,53 @@ function createResolverWorker({
     );
   }
 
-  async function notifyFailure(job, result) {
-    try {
-      await bot.telegram.sendMessage(job.telegramId, `Xloop could not resolve this link.\n\n${userFacingFailure(result)}`, {
-        disable_web_page_preview: true,
-      });
-      return 'sent';
-    } catch (error) {
-      return `failed: ${String(error?.code || error?.message || 'telegram_error').slice(0, 120)}`;
+  async function deliverCard(job, text, replyMarkupVariants) {
+    const targetChatId = job.chatId || job.telegramId;
+    const messageId = job.statusMessageId;
+    const variants = Array.isArray(replyMarkupVariants) && replyMarkupVariants.length
+      ? replyMarkupVariants
+      : [undefined];
+
+    if (targetChatId && messageId && typeof bot.telegram.editMessageText === 'function') {
+      for (const reply_markup of variants) {
+        try {
+          await bot.telegram.editMessageText(targetChatId, messageId, undefined, text, {
+            disable_web_page_preview: true,
+            ...(reply_markup ? { reply_markup } : {}),
+          });
+          return 'sent';
+        } catch (error) {
+          const msg = String(error?.message || '');
+          if (/message is not modified/i.test(msg)) return 'sent';
+          if (/400|style|copy_text|reply_markup|inline_keyboard/i.test(msg)) continue;
+          break;
+        }
+      }
     }
+
+    for (const reply_markup of variants) {
+      try {
+        await bot.telegram.sendMessage(targetChatId, text, {
+          disable_web_page_preview: true,
+          ...(reply_markup ? { reply_markup } : {}),
+        });
+        return 'sent';
+      } catch (error) {
+        const msg = String(error?.message || '');
+        if (/400|style|copy_text|reply_markup|inline_keyboard/i.test(msg)) continue;
+        return `failed: ${String(error?.code || error?.message || 'telegram_error').slice(0, 120)}`;
+      }
+    }
+
+    return 'failed: telegram_button_fallback_exhausted';
   }
 
-  async function sendInChunks(telegramId, text) {
-    const payload = String(text || '');
-    for (let offset = 0; offset < payload.length; offset += 3800) {
-      await bot.telegram.sendMessage(telegramId, payload.slice(offset, offset + 3800), {
-        disable_web_page_preview: true,
-      });
-    }
+  async function notifyFailure(job, result) {
+    const text = branded(`⚠️ Could not resolve this link.\n\n${userFacingFailure(result)}`);
+    const providerButton = /^https:\/\//i.test(String(job.sourceUrl || ''))
+      ? [{ inline_keyboard: [[{ text: '🔗 Open Original Link', style: 'primary', url: job.sourceUrl }]] }, { inline_keyboard: [[{ text: '🔗 Open Original Link', url: job.sourceUrl }]] }]
+      : [undefined];
+    return deliverCard(job, text, providerButton);
   }
 
   async function processJob(job) {
@@ -197,27 +192,34 @@ function createResolverWorker({
     controllers.add(controller);
     const startedAt = Date.now();
     const jobId = job.jobId;
+    const animator = createProgressAnimator({
+      bot,
+      chatId: job.chatId || job.telegramId,
+      messageId: job.statusMessageId,
+      jobId,
+      mode: job.mode === 'verify' ? 'verify' : 'resolve',
+    });
 
     try {
       await updateJob(jobId, { status: 'resolving', startedAt: new Date() });
+      animator.start();
+
       const runner = job.mode === 'verify' ? verify : resolve;
       const result = await runner(job.sourceUrl, { signal: controller.signal });
       const durationMs = Date.now() - startedAt;
 
+      await animator.stop();
+
       if (result.status === 'SUCCESS' && result.verified === true && typeof result.resolvedUrl === 'string' && /^https:\/\//i.test(result.resolvedUrl)) {
         const metadata = persistableMetadata(result);
-        let deliveryStatus = 'sent';
-        try {
-          // Deliver the one-time destination first; never write it to MongoDB.
-          await bot.telegram.sendMessage(job.telegramId, result.resolvedUrl, { disable_web_page_preview: true });
-          try {
-            await sendInChunks(job.telegramId, formatDeliveryDetails(result, metadata));
-          } catch {
-            deliveryStatus = 'sent_link_only';
-          }
-        } catch (error) {
-          deliveryStatus = `failed: ${String(error?.code || error?.message || 'telegram_error').slice(0, 120)}`;
-        }
+        const text = buildResultCardText(result, metadata);
+        const replyMarkupVariants = [
+          buildResultButtons(result, { includeStyles: true, includeCopyText: true }),
+          buildResultButtons(result, { includeStyles: false, includeCopyText: true }),
+          buildResultButtons(result, { includeStyles: false, includeCopyText: false }),
+        ];
+
+        const deliveryStatus = await deliverCard(job, text, replyMarkupVariants);
 
         await updateJob(jobId, {
           status: deliveryStatus.startsWith('sent') ? 'resolved' : 'resolved_delivery_failed',
@@ -235,6 +237,7 @@ function createResolverWorker({
         await updateQueue(jobId, { status: 'cancelled', completedAt: new Date() });
         return;
       }
+
       const isInteraction = result.status === 'INTERACTION_REQUIRED';
       const deliveryStatus = await notifyFailure(job, result);
       await updateJob(jobId, {
@@ -247,6 +250,7 @@ function createResolverWorker({
       });
       await updateQueue(jobId, { status: isInteraction ? 'interaction_required' : 'failed', deliveryStatus, completedAt: new Date() });
     } catch (error) {
+      await animator.stop();
       const safeCode = String(error?.code || 'WORKER_ERROR').slice(0, 100);
       const safeMessage = userFacingFailure({ code: safeCode, message: 'The resolver worker encountered an internal error.' });
       try {
@@ -268,9 +272,10 @@ function createResolverWorker({
         }
       }
       try {
-        await bot.telegram.sendMessage(job.telegramId, `Xloop could not process this request (${safeCode}). Please try again later.`);
+        await deliverCard(job, branded(`⚠️ Could not process this request (${safeCode}). Please try again later.`), [undefined]);
       } catch { /* A blocked bot chat must not stop the queue worker. */ }
     } finally {
+      await animator.stop().catch(() => {});
       controllers.delete(controller);
     }
   }

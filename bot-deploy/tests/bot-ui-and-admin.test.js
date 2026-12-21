@@ -1,0 +1,468 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { FOOTER } = require('../bot/services/branding');
+const {
+  MAX_COPY_TEXT_LENGTH,
+  renderProgressBar,
+  buildProgressText,
+  formatHeadlineLine,
+  buildResultCardText,
+  buildResultButtons,
+} = require('../bot/services/ui-progress');
+const { createResolverWorker } = require('../bot/workers/resolver-worker');
+const registerAdminCommands = require('../bot/commands/admin');
+const registerUserCommands = require('../bot/commands/user');
+
+function matchFilter(doc, filter = {}) {
+  for (const [key, expected] of Object.entries(filter)) {
+    if (key === '$or') {
+      if (!expected.some(branch => matchFilter(doc, branch))) return false;
+      continue;
+    }
+    const actual = key.includes('.')
+      ? key.split('.').reduce((acc, part) => (acc && typeof acc === 'object' ? acc[part] : undefined), doc)
+      : doc[key];
+    if (expected && typeof expected === 'object' && !(expected instanceof RegExp) && !(expected instanceof Date)) {
+      if ('$ne' in expected && actual === expected.$ne) return false;
+      if ('$gte' in expected && !(actual >= expected.$gte)) return false;
+      if ('$lt' in expected && !(actual < expected.$lt)) return false;
+      continue;
+    }
+    if (expected instanceof RegExp) {
+      if (!expected.test(String(actual || ''))) return false;
+      continue;
+    }
+    if (actual !== expected) return false;
+  }
+  return true;
+}
+
+function setNested(doc, key, value) {
+  const parts = key.split('.');
+  let target = doc;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    if (!target[parts[i]] || typeof target[parts[i]] !== 'object') target[parts[i]] = {};
+    target = target[parts[i]];
+  }
+  target[parts[parts.length - 1]] = value;
+}
+
+function applyUpdate(doc, update) {
+  if (update.$set) {
+    for (const [key, val] of Object.entries(update.$set)) {
+      setNested(doc, key, val);
+    }
+  }
+  if (update.$inc) {
+    for (const [key, val] of Object.entries(update.$inc)) {
+      doc[key] = (Number(doc[key]) || 0) + val;
+    }
+  }
+  if (update.$unset) {
+    for (const key of Object.keys(update.$unset)) delete doc[key];
+  }
+}
+
+function createInMemoryDb(seed = {}) {
+  let idSeq = 1;
+  const stores = new Map();
+  for (const name of ['users', 'admins', 'bot_config', 'jobs', 'queue', 'sites', 'error_events', 'announcements']) {
+    stores.set(name, (seed[name] || []).map(item => ({ ...item })));
+  }
+
+  function collection(name) {
+    if (!stores.has(name)) stores.set(name, []);
+    const list = stores.get(name);
+    return {
+      async findOne(filter) {
+        return list.find(doc => matchFilter(doc, filter)) || null;
+      },
+      find(filter = {}) {
+        let matched = list.filter(doc => matchFilter(doc, filter));
+        const cursor = {
+          sort(spec = {}) {
+            const [[field, dir]] = Object.entries(spec);
+            matched = [...matched].sort((a, b) => (a[field] > b[field] ? dir : a[field] < b[field] ? -dir : 0));
+            return cursor;
+          },
+          limit(n) {
+            matched = matched.slice(0, n);
+            return cursor;
+          },
+          async toArray() { return matched.map(d => ({ ...d })); },
+          async next() { return matched[0] ? { ...matched[0] } : null; },
+          async *[Symbol.asyncIterator]() {
+            for (const item of matched) yield { ...item };
+          },
+        };
+        return cursor;
+      },
+      async countDocuments(filter = {}) {
+        return list.filter(doc => matchFilter(doc, filter)).length;
+      },
+      async insertOne(doc) {
+        const insertedId = doc._id || `${name}-${idSeq++}`;
+        list.push({ _id: insertedId, ...doc });
+        return { insertedId };
+      },
+      async updateOne(filter, update, options = {}) {
+        const found = list.find(doc => matchFilter(doc, filter));
+        if (!found) {
+          if (options.upsert) {
+            const fresh = { _id: `${name}-${idSeq++}`, ...filter };
+            applyUpdate(fresh, update);
+            if (update.$setOnInsert) Object.assign(fresh, update.$setOnInsert);
+            list.push(fresh);
+            return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1 };
+          }
+          return { matchedCount: 0, modifiedCount: 0 };
+        }
+        applyUpdate(found, update);
+        return { matchedCount: 1, modifiedCount: 1 };
+      },
+      async findOneAndUpdate(filter, update) {
+        const found = list.find(doc => matchFilter(doc, filter));
+        if (!found) return null;
+        applyUpdate(found, update);
+        return { ...found };
+      },
+    };
+  }
+
+  return { collection, stores };
+}
+
+function createFakeBot() {
+  const commands = new Map();
+  const actions = [];
+  const messageHandlers = [];
+  const sent = [];
+  const copied = [];
+  const edited = [];
+  let nextMsgId = 100;
+
+  const bot = {
+    sent,
+    copied,
+    edited,
+    telegram: {
+      async sendMessage(chatId, text, extra = {}) {
+        const message_id = nextMsgId++;
+        sent.push({ chatId, message_id, text, extra });
+        return { message_id, chat: { id: chatId }, text };
+      },
+      async copyMessage(chatId, fromChatId, messageId) {
+        copied.push({ chatId, fromChatId, messageId });
+        if (chatId === 303) {
+          const err = new Error('Forbidden: bot was blocked by the user');
+          err.response = { error_code: 403, description: 'Forbidden: bot was blocked by the user' };
+          throw err;
+        }
+        return { message_id: nextMsgId++ };
+      },
+      async editMessageText(chatId, messageId, _inlineId, text, extra = {}) {
+        edited.push({ chatId, messageId, text, extra });
+        return true;
+      },
+      async setMyCommands() {},
+    },
+    start(fn) { commands.set('start', fn); },
+    command(name, fn) {
+      const names = Array.isArray(name) ? name : [name];
+      for (const n of names) commands.set(n, fn);
+    },
+    action(pattern, fn) { actions.push({ pattern, fn }); },
+    on(event, fn) { if (event === 'message') messageHandlers.push(fn); },
+    async dispatchCommand(cmd, ctxFields) {
+      const handler = commands.get(cmd);
+      assert.ok(handler, `Expected handler for /${cmd}`);
+      const ctx = buildCtx(ctxFields);
+      await handler(ctx);
+      return ctx;
+    },
+    async dispatchAction(data, ctxFields) {
+      const ctx = buildCtx(ctxFields);
+      for (const entry of actions) {
+        const m = typeof entry.pattern === 'string'
+          ? (entry.pattern === data ? [data] : null)
+          : entry.pattern.exec(data);
+        if (m) {
+          ctx.match = m;
+          await entry.fn(ctx);
+          return ctx;
+        }
+      }
+      throw new Error(`No action matched: ${data}`);
+    },
+    async dispatchMessage(ctxFields) {
+      const ctx = buildCtx(ctxFields);
+      let idx = 0;
+      const next = async () => {
+        if (idx < messageHandlers.length) {
+          const h = messageHandlers[idx++];
+          await h(ctx, next);
+        }
+      };
+      await next();
+      return ctx;
+    },
+  };
+
+  function buildCtx(fields) {
+    const replies = [];
+    const ctxEdits = [];
+    const cbAnswers = [];
+    const chatId = fields.chat?.id ?? fields.from.id;
+    return {
+      ...fields,
+      chat: fields.chat || { id: chatId, type: 'private' },
+      telegram: bot.telegram,
+      replies,
+      ctxEdits,
+      cbAnswers,
+      async reply(text, extra = {}) {
+        const message_id = nextMsgId++;
+        const item = { chatId, message_id, text, extra };
+        replies.push(item);
+        sent.push(item);
+        return { message_id, chat: { id: chatId }, text };
+      },
+      async editMessageText(text, extra = {}) {
+        const item = { chatId, messageId: fields.callbackQuery?.message?.message_id || 1, text, extra };
+        ctxEdits.push(item);
+        edited.push(item);
+        return true;
+      },
+      async answerCbQuery(text = '') {
+        cbAnswers.push(text);
+      },
+    };
+  }
+
+  return bot;
+}
+
+test('ui-progress renders single-line headline, blue copy button, green download button, and @Janigaduu footer', () => {
+  assert.equal(FOOTER, 'Powered by @Janigaduu');
+  assert.equal(renderProgressBar(55, 10), '[▓▓▓▓▓▓░░░░] 55%');
+
+  const progress = buildProgressText({
+    mode: 'resolve',
+    stageIndex: 2,
+    frameIndex: 3,
+    jobIds: ['12345678-aaaa-bbbb-cccc-1234567890ab'],
+    quoteIndex: 1,
+  });
+  assert.ok(progress.includes('55%'));
+  assert.ok(progress.includes('Scanning'));
+  assert.ok(progress.includes('Powered by @Janigaduu'));
+
+  const headline = formatHeadlineLine(
+    { filename: 'Awesome\nMovie.2026.1080p.mkv', resolvedUrl: 'https://cdn.example/file.mkv' },
+    { sizeLabel: '2.45 GB' }
+  );
+  assert.equal(headline, '🎬 Awesome Movie.2026.1080p.mkv [2.45 GB]');
+  assert.equal(headline.includes('\n'), false);
+
+  const shortUrl = 'https://cdn.example/Awesome.Movie.2026.1080p.mkv?tok=abc';
+  const cardText = buildResultCardText({
+    resolvedUrl: shortUrl,
+    filename: 'Awesome.Movie.2026.1080p.mkv',
+    sizeLabel: '2.45 GB',
+  }, { provider: 'hubcloud', optionLabel: 'Cloudflare R2', speedMbps: 95.4 });
+  assert.ok(cardText.startsWith('🎬 Awesome.Movie.2026.1080p.mkv [2.45 GB]\n'));
+  assert.ok(cardText.endsWith('Powered by @Janigaduu'));
+  assert.equal(cardText.includes(shortUrl), false);
+
+  const buttons = buildResultButtons({ resolvedUrl: shortUrl, optionLabel: 'Cloudflare R2' });
+  assert.equal(buttons.inline_keyboard[0][0].style, 'primary');
+  assert.equal(buttons.inline_keyboard[0][0].copy_text.text, shortUrl);
+  assert.equal(buttons.inline_keyboard[0][1].style, 'success');
+  assert.equal(buttons.inline_keyboard[0][1].url, shortUrl);
+
+  const longUrl = `https://cdn.example/download?token=${'x'.repeat(MAX_COPY_TEXT_LENGTH)}`;
+  assert.ok(longUrl.length > MAX_COPY_TEXT_LENGTH);
+  const longButtons = buildResultButtons({ resolvedUrl: longUrl, optionLabel: 'Long CDN' });
+  assert.equal(longButtons.inline_keyboard[0].length, 1);
+  assert.equal(longButtons.inline_keyboard[0][0].style, 'success');
+  assert.equal(longButtons.inline_keyboard[0][0].url, longUrl);
+  const longCardText = buildResultCardText({ resolvedUrl: longUrl, filename: 'Big.mkv', sizeLabel: '4 GB' });
+  assert.ok(longCardText.includes(longUrl));
+});
+
+test('worker updates statusMessageId in-place with animated completion card', async () => {
+  const db = createInMemoryDb({
+    queue: [{
+      jobId: 'job-edit-1',
+      telegramId: 500,
+      chatId: 500,
+      statusMessageId: 42,
+      sourceUrl: 'https://hubcloud.foo/file/1',
+      status: 'pending',
+      priority: 0,
+      createdAt: new Date(),
+    }],
+    jobs: [{
+      jobId: 'job-edit-1',
+      telegramId: 500,
+      chatId: 500,
+      statusMessageId: 42,
+      status: 'queued',
+    }],
+  });
+
+  const edited = [];
+  const sent = [];
+  const bot = {
+    telegram: {
+      async editMessageText(chatId, messageId, _inlineId, text, extra) {
+        edited.push({ chatId, messageId, text, extra });
+      },
+      async sendMessage(chatId, text, extra) {
+        sent.push({ chatId, text, extra });
+      },
+    },
+  };
+
+  const worker = createResolverWorker({
+    db,
+    bot,
+    pollIntervalMs: 5,
+    resolve: async () => {
+      await new Promise(resolve => setTimeout(resolve, 15));
+      return {
+        status: 'SUCCESS',
+        verified: true,
+        resolvedUrl: 'https://cdn.example/Final.mkv?sig=1',
+        sourceProvider: 'hubcloud',
+        optionLabel: 'FSL V2',
+        filename: 'Final.mkv',
+        sizeLabel: '1.80 GB',
+        speedMbps: 75.2,
+      };
+    },
+  });
+
+  worker.start();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  await worker.stop();
+
+  assert.equal(sent.length, 0);
+  const finalEdit = edited[edited.length - 1];
+  assert.equal(finalEdit.chatId, 500);
+  assert.equal(finalEdit.messageId, 42);
+  assert.ok(finalEdit.text.includes('🎬 Final.mkv [1.80 GB]'));
+  assert.ok(finalEdit.text.includes('Powered by @Janigaduu'));
+  assert.equal(finalEdit.extra.reply_markup.inline_keyboard[0][0].style, 'primary');
+  assert.equal(finalEdit.extra.reply_markup.inline_keyboard[0][1].style, 'success');
+});
+
+test('maintenance mode blocks non-admins with custom notice while allowing admins, and users stay isolated', async () => {
+  const db = createInMemoryDb({
+    admins: [{ telegramId: 1001, isActive: true }],
+    users: [
+      { telegramId: 1001, isActive: true },
+      { telegramId: 2001, isActive: true },
+      { telegramId: 2002, isActive: true },
+    ],
+  });
+  const bot = createFakeBot();
+  registerAdminCommands(bot, db);
+  registerUserCommands(bot, db);
+
+  // User 2001 and User 2002 submit jobs before maintenance.
+  await bot.dispatchCommand('b', { from: { id: 2001 }, message: { text: '/b https://gdflix.vip/file/u1', message_id: 10 } });
+  await bot.dispatchCommand('b', { from: { id: 2002 }, message: { text: '/b https://gdflix.vip/file/u2', message_id: 11 } });
+
+  const allJobs = db.stores.get('jobs');
+  assert.equal(allJobs.length, 2);
+  const u1Job = allJobs.find(j => j.telegramId === 2001);
+  const u2Job = allJobs.find(j => j.telegramId === 2002);
+  assert.ok(u1Job && u2Job);
+
+  // User 2001 cannot cancel User 2002's job.
+  const crossCancel = await bot.dispatchAction(`job:cancel:${u2Job.jobId}`, {
+    from: { id: 2001 },
+    callbackQuery: { message: { message_id: 100 } },
+  });
+  assert.equal(crossCancel.cbAnswers[0], 'Already processing or finished.');
+  assert.equal(db.stores.get('jobs').find(j => j.jobId === u2Job.jobId).status, 'queued');
+
+  // Admin turns maintenance mode ON with custom reason.
+  await bot.dispatchCommand('maintenance', {
+    from: { id: 1001 },
+    message: { text: '/maintenance on Upgrading servers for 10 mins', message_id: 12 },
+  });
+
+  // Non-admin 2001 is blocked with custom maintenance message.
+  const blockedCtx = await bot.dispatchMessage({
+    from: { id: 2001 },
+    message: { text: 'https://gdflix.vip/file/blocked', message_id: 13 },
+  });
+  assert.ok(blockedCtx.replies[0].text.includes('Upgrading servers for 10 mins'));
+  assert.equal(db.stores.get('jobs').length, 2);
+
+  // Admin 1001 can still queue links during maintenance.
+  await bot.dispatchMessage({
+    from: { id: 1001 },
+    message: { text: 'https://gdflix.vip/file/admintest', message_id: 14 },
+  });
+  assert.equal(db.stores.get('jobs').length, 3);
+  assert.equal(db.stores.get('jobs')[2].telegramId, 1001);
+});
+
+test('admin post mode previews draft, broadcasts to all active users, deactivates blocked users, and exits post mode', async () => {
+  const db = createInMemoryDb({
+    admins: [{ telegramId: 1001, isActive: true }],
+    users: [
+      { telegramId: 1001, isActive: true },
+      { telegramId: 201, isActive: true, preferences: { notifications: false } },
+      { telegramId: 202, isActive: true },
+      { telegramId: 303, isActive: true }, // simulated 403 blocked user
+      { telegramId: 404, isActive: false }, // already inactive
+    ],
+  });
+  const bot = createFakeBot();
+  registerAdminCommands(bot, db);
+  registerUserCommands(bot, db);
+
+  // Admin enters post mode via /post.
+  const postCtx = await bot.dispatchCommand('post', {
+    from: { id: 1001 },
+    message: { text: '/post', message_id: 20 },
+  });
+  assert.ok(postCtx.replies[0].text.includes('Admin Post Mode is ON'));
+
+  // Admin sends a post containing a URL — Post Mode must intercept it (NOT queue as download job!).
+  const draftReply = await bot.dispatchMessage({
+    from: { id: 1001 },
+    message: { text: 'New FastCloud update! Check https://gdflix.vip/file/demo', message_id: 21 },
+  });
+  assert.equal(db.stores.get('jobs').length, 0);
+  const confirmData = draftReply.replies[0].extra.reply_markup.inline_keyboard[0][0].callback_data;
+  assert.ok(confirmData.startsWith('admin:broadcast_confirm:'));
+  assert.equal(draftReply.replies[0].extra.reply_markup.inline_keyboard[0][0].style, 'success');
+
+  // Confirm broadcast.
+  const confirmCtx = await bot.dispatchAction(confirmData, {
+    from: { id: 1001 },
+    callbackQuery: { message: { message_id: 22 } },
+  });
+
+  // Delivered to 1001, 201 (even with notifications:false), 202; 303 blocked & deactivated; 404 skipped.
+  assert.deepEqual(bot.copied.map(c => c.chatId), [1001, 201, 202, 303]);
+  const deactivated = db.stores.get('users').find(u => u.telegramId === 303);
+  assert.equal(deactivated.isActive, false);
+  const summary = confirmCtx.ctxEdits[confirmCtx.ctxEdits.length - 1].text;
+  assert.ok(summary.includes('Delivered: 3'));
+  assert.ok(summary.includes('Deactivated (blocked): 1'));
+
+  // Post mode exited automatically — admin's next link queues as normal job.
+  await bot.dispatchMessage({
+    from: { id: 1001 },
+    message: { text: 'https://gdflix.vip/file/normaljob', message_id: 23 },
+  });
+  assert.equal(db.stores.get('jobs').length, 1);
+});

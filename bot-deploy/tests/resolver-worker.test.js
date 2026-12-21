@@ -45,7 +45,13 @@ test('worker sends verified URL to the submitting user but persists metadata onl
     { jobId: 'job-1', telegramId: 123, status: 'queued' }
   );
   const sent = [];
-  const bot = { telegram: { async sendMessage(id, text) { sent.push({ id, text }); } } };
+  const edited = [];
+  const bot = {
+    telegram: {
+      async sendMessage(id, text, extra) { sent.push({ id, text, extra }); },
+      async editMessageText(id, msgId, _inlineId, text, extra) { edited.push({ id, msgId, text, extra }); },
+    },
+  };
   const worker = createResolverWorker({
     db,
     bot,
@@ -72,7 +78,17 @@ test('worker sends verified URL to the submitting user but persists metadata onl
   assert.equal(db.job.result.provider, 'gdflix');
   assert.equal(Object.hasOwn(db.job.result, 'resolvedUrl'), false);
   assert.equal(JSON.stringify(db.job).includes('temporary'), false);
-  assert.ok(sent.some(item => item.id === 123 && item.text.includes('token=temporary')));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].id, 123);
+  assert.ok(sent[0].text.includes('🎬 video.mkv [1000 B]'));
+  assert.ok(sent[0].text.includes('Powered by @Janigaduu'));
+  assert.equal(sent[0].text.includes('token=temporary'), false);
+  const buttons = sent[0].extra?.reply_markup?.inline_keyboard || [];
+  assert.equal(buttons[0][0].style, 'primary');
+  assert.equal(buttons[0][0].copy_text?.text, 'https://cdn.example/video.mkv?token=temporary');
+  assert.equal(buttons[0][1].style, 'success');
+  assert.equal(buttons[0][1].url, 'https://cdn.example/video.mkv?token=temporary');
+  assert.equal(edited.length, 0);
 });
 
 test('worker does not send an unverified URL', async () => {
@@ -104,7 +120,13 @@ test('worker supports verify mode and sends alternate mirrors without persisting
     { jobId: 'job-3', telegramId: 789, mode: 'verify', status: 'queued' }
   );
   const sent = [];
-  const bot = { telegram: { async sendMessage(id, text) { sent.push({ id, text }); } } };
+  const edited = [];
+  const bot = {
+    telegram: {
+      async sendMessage(id, text, extra) { sent.push({ id, text, extra }); },
+      async editMessageText(id, msgId, _inlineId, text, extra) { edited.push({ id, msgId, text, extra }); },
+    },
+  };
   const worker = createResolverWorker({
     db,
     bot,
@@ -153,6 +175,20 @@ test('worker supports verify mode and sends alternate mirrors without persisting
   assert.equal(JSON.stringify(db.job).includes('PRIMARY_SECRET'), false);
   assert.equal(JSON.stringify(db.job).includes('MIRROR_SECRET'), false);
   assert.equal(JSON.stringify(db.job).includes('resolvedUrl'), false);
-  assert.ok(sent.some(item => item.text.includes('PRIMARY_SECRET')));
-  assert.ok(sent.some(item => item.text.includes('MIRROR_SECRET') && item.text.includes('FSL V2')));
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].text.includes('🎬 Movie.2026.1080p.HEVC.mkv [1 GB]'));
+  assert.ok(sent[0].text.includes('Powered by @Janigaduu'));
+  assert.equal(sent[0].text.includes('PRIMARY_SECRET'), false);
+  assert.equal(sent[0].text.includes('MIRROR_SECRET'), false);
+  const rows = sent[0].extra?.reply_markup?.inline_keyboard || [];
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0][0].style, 'primary');
+  assert.equal(rows[0][0].copy_text?.text, 'https://fast.example/Movie.2026.1080p.HEVC.mkv?token=PRIMARY_SECRET');
+  assert.equal(rows[0][1].style, 'success');
+  assert.equal(rows[0][1].url, 'https://fast.example/Movie.2026.1080p.HEVC.mkv?token=PRIMARY_SECRET');
+  assert.equal(rows[1][0].style, 'primary');
+  assert.equal(rows[1][0].copy_text?.text, 'https://fsl.example/Movie.2026.1080p.HEVC.mkv?token=MIRROR_SECRET');
+  assert.equal(rows[1][1].style, 'success');
+  assert.equal(rows[1][1].url, 'https://fsl.example/Movie.2026.1080p.HEVC.mkv?token=MIRROR_SECRET');
+  assert.ok(rows[1][1].text.includes('FSL V2'));
 });

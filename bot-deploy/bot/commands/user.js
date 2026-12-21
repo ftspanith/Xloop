@@ -1,18 +1,34 @@
 'use strict';
 
 const { Markup } = require('telegraf');
+const { isAdmin } = require('../services/access');
 const { enqueueJob, getRecentJobs, cancelPendingJob } = require('../services/jobs');
 const { branded } = require('../services/branding');
+const {
+  buildProgressText,
+  buildProgressReplyMarkup,
+  safeReply,
+  safeEditMessage,
+} = require('../services/ui-progress');
 const { getSupportedSites, inspectUrl, isConfiguredSourceUrl } = require('../../resolver');
 
 const MAX_BATCH_URLS = 5;
 
-function mainMenu() {
-  return Markup.inlineKeyboard([
-    [Markup.button.callback('Submit link', 'menu:submit'), Markup.button.callback('Verify generated', 'menu:verify')],
-    [Markup.button.callback('My jobs', 'menu:jobs'), Markup.button.callback('Supported sites', 'menu:sites')],
-    [Markup.button.callback('Settings', 'menu:settings'), Markup.button.callback('Admin contact', 'menu:contact')],
-  ]);
+function mainMenuRows() {
+  return [
+    [
+      { text: '⚡ Submit Link', callback_data: 'menu:submit', style: 'primary' },
+      { text: '🛡️ Verify Generated', callback_data: 'menu:verify', style: 'success' },
+    ],
+    [
+      Markup.button.callback('📦 My Jobs', 'menu:jobs'),
+      Markup.button.callback('🌐 Supported Sites', 'menu:sites'),
+    ],
+    [
+      Markup.button.callback('⚙️ Settings', 'menu:settings'),
+      Markup.button.callback('👤 Admin Contact', 'menu:contact'),
+    ],
+  ];
 }
 
 function settingsKeyboard(enabled) {
@@ -117,30 +133,74 @@ async function showSites(ctx, db) {
 
 async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null) {
   const maintenance = await db.collection('bot_config').findOne({ key: 'maintenance' });
-  if (maintenance?.value?.enabled === true) {
-    return ctx.reply(branded('The bot is currently under maintenance. Please try again later.'));
+  if (maintenance?.value?.enabled === true && !(await isAdmin(ctx, db))) {
+    const customNotice = String(maintenance?.value?.message || '').trim();
+    const notice = customNotice
+      ? `🛠️ Maintenance Mode\n\n${customNotice}`
+      : '🛠️ The bot is currently under maintenance. Please try again later.';
+    return ctx.reply(branded(notice));
   }
 
   try {
-    const jobIds = [];
-    for (const url of urls) {
-      jobIds.push(await enqueueJob(db, ctx, url, { mode }));
+    const created = [];
+    for (let index = 0; index < urls.length; index += 1) {
+      const url = urls[index];
+      const initialText = buildProgressText({
+        mode,
+        stageIndex: 0,
+        frameIndex: 0,
+        jobCount: 1,
+        quoteIndex: index,
+      });
+      const sent = await ctx.reply(initialText, { disable_web_page_preview: true });
+      let jobId;
+      try {
+        jobId = await enqueueJob(db, ctx, url, {
+          mode,
+          chatId: sent?.chat?.id ?? ctx.chat?.id ?? ctx.from.id,
+          statusMessageId: sent?.message_id ?? null,
+        });
+      } catch (enqueueError) {
+        if (sent?.chat?.id && sent?.message_id) {
+          await ctx.telegram.editMessageText(
+            sent.chat.id,
+            sent.message_id,
+            undefined,
+            branded('⚠️ Could not queue this link right now. Please try again.')
+          ).catch(() => {});
+        }
+        throw enqueueError;
+      }
+
+      created.push({ jobId, sent, index });
+      if (sent?.chat?.id && sent?.message_id && typeof ctx.telegram?.editMessageText === 'function') {
+        const queuedText = buildProgressText({
+          mode,
+          stageIndex: 0,
+          frameIndex: 1,
+          jobCount: 1,
+          jobIds: [jobId],
+          quoteIndex: index,
+        });
+        const markup = buildProgressReplyMarkup([jobId]);
+        try {
+          await ctx.telegram.editMessageText(sent.chat.id, sent.message_id, undefined, queuedText, {
+            disable_web_page_preview: true,
+            ...(markup ? { reply_markup: markup } : {}),
+          });
+        } catch (editError) {
+          if (/style|button|reply_markup|inline_keyboard/i.test(String(editError?.response?.description || editError?.message || ''))) {
+            await ctx.telegram.editMessageText(sent.chat.id, sent.message_id, undefined, queuedText, {
+              disable_web_page_preview: true,
+              reply_markup: buildProgressReplyMarkup([jobId], { includeStyles: false }),
+            }).catch(() => {});
+          }
+        }
+      }
     }
+
     if (typeof onEnqueue === 'function') onEnqueue();
-
-    const label = mode === 'verify' ? 'verification' : 'resolver';
-    const header = jobIds.length === 1
-      ? `Request added to the ${label} queue.\nJob ID: ${jobIds[0]}`
-      : `Added ${jobIds.length} requests to the ${label} queue:\n${jobIds.map((id, i) => `${i + 1}. ${id}`).join('\n')}`;
-
-    return ctx.reply(
-      branded(
-        `${header}\n\n` +
-        'Current status: QUEUED\n' +
-        'I will send verified download links and mirrors here when processing finishes. Use /q to check status or /cancel to cancel.'
-      ),
-      { disable_web_page_preview: true }
-    );
+    return created.map(item => item.jobId);
   } catch (error) {
     throw Object.assign(error, { xloopStage: 'queue-submit' });
   }
@@ -176,14 +236,14 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
     'Tip: In private chat you can also paste links or forward movie posts directly.'
   );
 
-  bot.start(ctx => ctx.reply(branded('Welcome to Xloop.\n\nUse the menu below to access available features.'), mainMenu()));
-  bot.command('menu', ctx => ctx.reply(branded('Main menu'), mainMenu()));
+  bot.start(ctx => safeReply(ctx, branded('Welcome to Xloop.\n\nPaste a link or use the menu below to resolve verified high-speed downloads.'), mainMenuRows()));
+  bot.command('menu', ctx => safeReply(ctx, branded('Main menu'), mainMenuRows()));
   bot.command(['help', 'h'], ctx => ctx.reply(helpText));
   bot.command('id', ctx => ctx.reply(branded(`Your Telegram ID: ${ctx.from.id}`)));
 
   bot.action('menu:home', async ctx => {
     await ctx.answerCbQuery();
-    return ctx.editMessageText(branded('Main menu'), mainMenu());
+    return safeEditMessage(ctx, branded('Main menu'), mainMenuRows());
   });
   bot.action('menu:submit', async ctx => {
     await ctx.answerCbQuery();
@@ -253,6 +313,21 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
       return ctx.reply(branded('No matching pending job was found to cancel.'));
     }
     return ctx.reply(branded(`Cancelled queued job: ${cancelledId}`));
+  });
+
+  bot.action(/^job:cancel:(.+)$/, async ctx => {
+    const jobId = String(ctx.match[1] || '').trim();
+    const cancelledId = await cancelPendingJob(db, ctx.from.id, jobId);
+    if (!cancelledId) {
+      await ctx.answerCbQuery('Already processing or finished.');
+      return null;
+    }
+    await ctx.answerCbQuery('Cancelled');
+    return safeEditMessage(
+      ctx,
+      branded(`✖ Cancelled queued job #${String(cancelledId).slice(0, 8)}`),
+      []
+    );
   });
 
   bot.command('q', ctx => showJobs(ctx, db));
