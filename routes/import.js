@@ -413,9 +413,16 @@ router.post('/bulk', auth, async (req, res) => {
 
     for (const block of splitMultiTitleMessage(normText)) {
       const parsedBlock = parseMessageBlock(block);
-      const packLinks = (parsedBlock?.downloads || [])
+      const parsedPackLinks = (parsedBlock?.downloads || [])
         .flatMap(download => download.links || [])
         .filter(link => isGdflixPackUrl(link.url));
+      // parseMessageBlock intentionally filters non-file provider routes. Pack
+      // folders are control URLs, so detect them directly from message text too.
+      const rawPackLinks = (String(block).match(/https?:\\/\\/[^\\s<>"']+/gi) || [])
+        .map(value => ({ url: value.replace(/[),.;]+$/, '') }))
+        .filter(link => isGdflixPackUrl(link.url));
+      const packLinks = [...new Map([...parsedPackLinks, ...rawPackLinks]
+        .map(link => [normalizeGdflixUrl(link.url), { ...link, url: normalizeGdflixUrl(link.url) }])).values()];
       if (!packLinks.length) {
         expandedMessages.push({ ...msgObj, text: block.trim() });
         continue;
