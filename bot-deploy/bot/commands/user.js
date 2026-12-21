@@ -3,7 +3,7 @@
 const { Markup } = require('telegraf');
 const { enqueueJob, getRecentJobs, cancelPendingJob } = require('../services/jobs');
 const { branded } = require('../services/branding');
-const { getSupportedSites, inspectUrl } = require('../../resolver');
+const { getSupportedSites, inspectUrl, isConfiguredSourceUrl } = require('../../resolver');
 
 const MAX_BATCH_URLS = 5;
 
@@ -22,25 +22,57 @@ function settingsKeyboard(enabled) {
   ]);
 }
 
+function normalizeCandidateUrl(raw) {
+  const candidate = String(raw || '').trim().replace(/[),.;]+$/, '');
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
 function extractSubmittedUrls(rawInput, limit = MAX_BATCH_URLS) {
   const matches = String(rawInput || '').trim().match(/https?:\/\/[^\s<>'"]+/gi) || [];
   const unique = [];
   const seen = new Set();
   for (const raw of matches) {
-    const candidate = raw.replace(/[),.;]+$/, '');
-    try {
-      const parsed = new URL(candidate);
-      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) continue;
-      const href = parsed.toString();
-      if (seen.has(href)) continue;
-      seen.add(href);
-      unique.push(href);
-      if (unique.length >= limit) break;
-    } catch {
-      // Skip malformed tokens.
-    }
+    const href = normalizeCandidateUrl(raw);
+    if (!href || seen.has(href)) continue;
+    seen.add(href);
+    unique.push(href);
+    if (unique.length >= limit) break;
   }
   return unique;
+}
+
+function extractMessageUrls(message, limit = MAX_BATCH_URLS) {
+  if (!message || typeof message !== 'object') return [];
+  const collected = [];
+  const seen = new Set();
+  const push = raw => {
+    const href = normalizeCandidateUrl(raw);
+    if (!href || seen.has(href)) return;
+    seen.add(href);
+    collected.push(href);
+  };
+
+  for (const raw of extractSubmittedUrls(message.text || '', limit * 2)) push(raw);
+  for (const raw of extractSubmittedUrls(message.caption || '', limit * 2)) push(raw);
+
+  for (const entity of [...(message.entities || []), ...(message.caption_entities || [])]) {
+    if (entity && entity.type === 'text_link' && entity.url) push(entity.url);
+  }
+
+  for (const row of message.reply_markup?.inline_keyboard || []) {
+    for (const btn of (Array.isArray(row) ? row : [])) {
+      if (btn && btn.url) push(btn.url);
+    }
+  }
+
+  return collected.slice(0, limit);
 }
 
 async function showJobs(ctx, db) {
@@ -83,18 +115,10 @@ async function showSites(ctx, db) {
   }
 }
 
-async function enqueueUserUrls(ctx, db, rawInput, mode = 'resolve') {
+async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null) {
   const maintenance = await db.collection('bot_config').findOne({ key: 'maintenance' });
   if (maintenance?.value?.enabled === true) {
     return ctx.reply(branded('The bot is currently under maintenance. Please try again later.'));
-  }
-
-  const urls = extractSubmittedUrls(rawInput, MAX_BATCH_URLS);
-  if (!urls.length) {
-    const usage = mode === 'verify'
-      ? 'Usage: /verify https://example.com/generated-link'
-      : 'Usage: /b https://example.com/link';
-    return ctx.reply(branded(`Please send a valid HTTP or HTTPS URL.\n${usage}`));
   }
 
   try {
@@ -102,6 +126,8 @@ async function enqueueUserUrls(ctx, db, rawInput, mode = 'resolve') {
     for (const url of urls) {
       jobIds.push(await enqueueJob(db, ctx, url, { mode }));
     }
+    if (typeof onEnqueue === 'function') onEnqueue();
+
     const label = mode === 'verify' ? 'verification' : 'resolver';
     const header = jobIds.length === 1
       ? `Request added to the ${label} queue.\nJob ID: ${jobIds[0]}`
@@ -120,7 +146,19 @@ async function enqueueUserUrls(ctx, db, rawInput, mode = 'resolve') {
   }
 }
 
-module.exports = function registerUserCommands(bot, db) {
+async function enqueueUserUrls(ctx, db, rawInput, mode = 'resolve', onEnqueue = null) {
+  const urls = extractSubmittedUrls(rawInput, MAX_BATCH_URLS);
+  if (!urls.length) {
+    const usage = mode === 'verify'
+      ? 'Usage: /verify https://example.com/generated-link'
+      : 'Usage: /b https://example.com/link';
+    return ctx.reply(branded(`Please send a valid HTTP or HTTPS URL.\n${usage}`));
+  }
+  return enqueueUrlList(ctx, db, urls, mode, onEnqueue);
+}
+
+module.exports = function registerUserCommands(bot, db, options = {}) {
+  const onEnqueue = typeof options.onEnqueue === 'function' ? options.onEnqueue : null;
   const helpText = branded(
     'Xloop\n\n' +
     '/start - Open the main menu\n' +
@@ -135,7 +173,7 @@ module.exports = function registerUserCommands(bot, db) {
     '/ac - Admin contact\n' +
     '/id - Show your Telegram ID\n' +
     '/h - Help\n\n' +
-    'Tip: In private chat you can also paste links directly.'
+    'Tip: In private chat you can also paste links or forward movie posts directly.'
   );
 
   bot.start(ctx => ctx.reply(branded('Welcome to Xloop.\n\nUse the menu below to access available features.'), mainMenu()));
@@ -149,7 +187,7 @@ module.exports = function registerUserCommands(bot, db) {
   });
   bot.action('menu:submit', async ctx => {
     await ctx.answerCbQuery();
-    return ctx.reply(branded('Submit provider link(s) using:\n/b https://example.com/link\n(Or paste links directly here.)'));
+    return ctx.reply(branded('Submit provider link(s) using:\n/b https://example.com/link\n(Or paste links / forward posts directly here.)'));
   });
   bot.action('menu:verify', async ctx => {
     await ctx.answerCbQuery();
@@ -178,13 +216,13 @@ module.exports = function registerUserCommands(bot, db) {
   bot.command('b', async ctx => {
     const input = (ctx.message.text || '').replace(/^\/b(?:@\w+)?\s*/i, '').trim();
     if (!input) return ctx.reply(branded('Usage: /b https://example.com/link'));
-    return enqueueUserUrls(ctx, db, input, 'resolve');
+    return enqueueUserUrls(ctx, db, input, 'resolve', onEnqueue);
   });
 
   bot.command('verify', async ctx => {
     const input = (ctx.message.text || '').replace(/^\/verify(?:@\w+)?\s*/i, '').trim();
     if (!input) return ctx.reply(branded('Usage: /verify https://example.com/generated-link'));
-    return enqueueUserUrls(ctx, db, input, 'verify');
+    return enqueueUserUrls(ctx, db, input, 'verify', onEnqueue);
   });
 
   bot.command('info', async ctx => {
@@ -244,14 +282,28 @@ module.exports = function registerUserCommands(bot, db) {
     return ctx.reply(branded(contact?.value ? `Admin contact: ${contact.value}` : 'Admin contact has not been configured.'));
   });
 
-  // In private chat, accept direct link pastes without requiring /b.
-  bot.on('text', async (ctx, next) => {
-    if (ctx.chat?.type !== 'private') return next();
-    const text = String(ctx.message?.text || '').trim();
-    if (!text || text.startsWith('/')) return next();
-    if (!/https?:\/\/[^\s<>'"]+/i.test(text)) return next();
-    return enqueueUserUrls(ctx, db, text, 'resolve');
+  // In private chat, accept direct link pastes and forwarded posts (text, caption,
+  // text_link entities, and inline keyboard buttons) without requiring /b.
+  bot.on('message', async (ctx, next) => {
+    if (ctx.chat?.type !== 'private' || ctx.from?.is_bot) return next();
+    const rawText = String(ctx.message?.text || '').trim();
+    if (rawText.startsWith('/')) return next();
+
+    const urls = extractMessageUrls(ctx.message, MAX_BATCH_URLS * 3);
+    if (!urls.length) return next();
+
+    const providerUrls = urls.filter(url => isConfiguredSourceUrl(url)).slice(0, MAX_BATCH_URLS);
+    if (providerUrls.length) {
+      return enqueueUrlList(ctx, db, providerUrls, 'resolve', onEnqueue);
+    }
+
+    const isForwarded = Boolean(ctx.message?.forward_origin || ctx.message?.forward_from || ctx.message?.forward_from_chat || ctx.message?.inline_keyboard || ctx.message?.reply_markup);
+    if (!isForwarded && urls.length === 1 && rawText) {
+      return enqueueUrlList(ctx, db, urls.slice(0, 1), 'resolve', onEnqueue);
+    }
+    return next();
   });
 };
 
 module.exports.extractSubmittedUrls = extractSubmittedUrls;
+module.exports.extractMessageUrls = extractMessageUrls;

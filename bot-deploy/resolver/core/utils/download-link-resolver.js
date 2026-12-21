@@ -20,7 +20,7 @@ const {
 const DEFAULT_BASE_DOMAINS = [
   'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
   'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
-  'gdflix.rest', 'gdflix.me', 'gdlink.dev',
+  'gdflix.rest', 'gdflix.me', 'gdflix.xyz', 'gdlink.dev',
 ];
 const DEFAULT_INTERMEDIATE_DOMAINS = [
   'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
@@ -227,7 +227,7 @@ function extractPageMediaMeta(html) {
     $('title').first().text(),
   ].map(v => String(v || '').replace(/\s+/g, ' ').trim());
   const rawTitle = titleCandidates.find(v =>
-    v && v.length > 2 && !/^(?:gdflix|hubcloud|drivenext|download|error|404|just a moment|cloudflare)/i.test(v)
+    v && v.length > 2 && !/^(?:gdflix|hubcloud|drivenext|download|error|404|just a moment|cloudflare|file\s*info(?:rmation)?|download\s*(?:file|link|links)|mirror\s*links?)/i.test(v)
   ) || '';
   const visible = $('body').text().replace(/\s+/g, ' ').trim();
   const sizeMatch = visible.match(/(?:file\s*size|total\s*size|size)\s*[:=\-]?\s*(\d+(?:[.,]\d+)?\s*(?:TB|GB|MB|KB))/i);
@@ -274,7 +274,7 @@ function extractDownloadOptions(html, currentUrl) {
       || '';
     if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
 
-    const label = [
+    const classifyText = [
       node.text(),
       node.attr('aria-label'),
       node.attr('title'),
@@ -286,16 +286,27 @@ function extractDownloadOptions(html, currentUrl) {
       node.attr('data-download'),
       node.attr('value'),
     ].filter(Boolean).join(' ').trim();
-    let optionType = classifyDownloadOption(label);
-    if (!optionType && /\b(?:download|click|link|server|mirror|get|continue)\b/i.test(label)
-        && !/\b(?:google\s*drive|telegram|gofile|login|watch\s*online|play\s*online|vpn|subscribe|dmca)\b/i.test(label)) {
-      const cardHeading = node.closest('.card, .card-body, .list-group-item, tr')
-        .find('h1, h2, h3, h4, .card-title, .server-title').first().text().trim();
+    const cardHeading = node.closest('.card, .card-body, .list-group-item, tr')
+      .find('h1, h2, h3, h4, .card-title, .server-title').first().text().trim();
+    let optionType = classifyDownloadOption(classifyText);
+    if (!optionType && /\b(?:download|click|link|server|mirror|get|continue)\b/i.test(classifyText)
+        && !/\b(?:google\s*drive|telegram|gofile|login|watch\s*online|play\s*online|vpn|subscribe|dmca)\b/i.test(classifyText)) {
       if (cardHeading && cardHeading.length <= 120) {
         optionType = classifyDownloadOption(cardHeading);
       }
     }
     if (!optionType) return;
+
+    const cleanText = [
+      node.text(),
+      node.attr('aria-label'),
+      node.attr('title'),
+      node.attr('data-server'),
+      node.attr('data-name'),
+      node.attr('value'),
+    ].map(v => String(v || '').replace(/\s+/g, ' ').trim()).find(Boolean)
+      || (cardHeading && cardHeading.length <= 120 ? cardHeading : '')
+      || optionType;
 
     let target;
     try {
@@ -308,7 +319,7 @@ function extractDownloadOptions(html, currentUrl) {
     candidates.push({
       href: target.href,
       optionType,
-      label: String(label).replace(/\s+/g, ' ').slice(0, 120),
+      label: String(cleanText).replace(/\s+/g, ' ').slice(0, 120),
     });
   });
 

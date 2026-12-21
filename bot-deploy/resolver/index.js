@@ -282,29 +282,45 @@ async function inspectUrl(input, options = {}) {
 
   const requestPage = options.requestPage || requestHtmlPage;
   try {
-    const response = await requestPage(normalized.href, {
-      timeoutMs: 12000,
-      maxBytes: 1_500_000,
-      signal: options.signal,
-    });
+    let current = normalized;
+    const visited = new Set();
+    let response = null;
+    for (let step = 0; step <= 5; step += 1) {
+      if (visited.has(current.href)) break;
+      visited.add(current.href);
+      response = await requestPage(current.href, {
+        timeoutMs: 12000,
+        maxBytes: 1_500_000,
+        signal: options.signal,
+      });
+      const code = Number(response?.statusCode) || 0;
+      const loc = response?.headers?.location || response?.headers?.Location;
+      if ([301, 302, 303, 307, 308].includes(code) && loc) {
+        const next = normalizeHttpsUrl(loc, current.href);
+        if (!isConfiguredSource(next)) break;
+        current = next;
+        continue;
+      }
+      break;
+    }
     const statusCode = Number(response?.statusCode) || 0;
     const body = String(response?.body || '');
     const pageMeta = extractPageMediaMeta(body);
-    const filename = pageMeta.title || extractFilenameFromUrl(normalized.href);
+    const filename = pageMeta.title || extractFilenameFromUrl(current.href);
     let optionsList = [];
     if (provider === 'gdflix') {
-      optionsList = extractDownloadOptions(body, normalized.href).map(item => item.label || item.optionType);
+      optionsList = extractDownloadOptions(body, current.href).map(item => item.label || item.optionType);
     } else if (provider === 'hubcloud') {
-      optionsList = extractHubCloudServerLinks(body, normalized.href, resolver.intermediateDomains)
+      optionsList = extractHubCloudServerLinks(body, current.href, resolver.intermediateDomains)
         .map(item => item.server || item.label);
     } else {
-      optionsList = extractDriveNextCandidates(body, normalized.href).map(item => item.label || item.option);
+      optionsList = extractDriveNextCandidates(body, current.href).map(item => item.label || item.option);
     }
     const uniqueOptions = [...new Set(optionsList.map(v => String(v || '').trim()).filter(Boolean))].slice(0, 12);
     return {
       status: 'SUCCESS',
       provider,
-      host: normalized.hostname,
+      host: current.hostname,
       httpStatus: statusCode,
       title: filename,
       sizeLabel: pageMeta.pageSize || '',
@@ -332,4 +348,9 @@ function getSupportedSites() {
   ];
 }
 
-module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites, resolveThroughWebsite };
+function isConfiguredSourceUrl(rawUrl) {
+  const parsed = parseHttpUrl(rawUrl);
+  return parsed ? isConfiguredSource(parsed) : false;
+}
+
+module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites, resolveThroughWebsite, isConfiguredSourceUrl };

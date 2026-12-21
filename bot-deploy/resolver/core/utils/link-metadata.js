@@ -54,7 +54,7 @@ function extractReleaseTags(input) {
     ['Korean', /\b(?:korean|kor)\b/i],
     ['Bengali', /\b(?:bengali|ben)\b/i],
     ['Dual Audio', /\bdual[\s._-]*audio\b/i],
-    ['Multi Audio', /\bmulti[\s._-]*audio\b/i],
+    ['MULTi', /\bmulti(?:[\s._-]*audio)?\b/i],
   ];
   const languages = [];
   for (const [label, pattern] of langRules) {

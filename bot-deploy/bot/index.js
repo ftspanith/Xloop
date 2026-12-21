@@ -24,12 +24,12 @@ async function main() {
   db = await connectDB();
   const recovered = await recoverStaleQueueJobs(db);
   if (recovered) console.log(`Recovered ${recovered} stale queue job(s).`);
-  bot = await createConfiguredBot(db);
+  bot = await createConfiguredBot(db, { onEnqueue: () => resolverWorker?.poke() });
   resolverWorker = createResolverWorker({
     db,
     bot,
     reportError,
-    concurrency: Number(process.env.RESOLVER_WORKER_CONCURRENCY || 1),
+    concurrency: Number(process.env.RESOLVER_WORKER_CONCURRENCY || 2),
     pollIntervalMs: Number(process.env.RESOLVER_WORKER_POLL_MS || 1500),
   });
 

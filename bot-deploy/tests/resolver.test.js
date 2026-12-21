@@ -2,10 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { resolveUrl, verifyUrl, inspectUrl, getSupportedSites } = require('../resolver');
+const { resolveUrl, verifyUrl, inspectUrl, getSupportedSites, resolveThroughWebsite, isConfiguredSourceUrl } = require('../resolver');
 const { enrichResolvedResult, formatBytes, extractReleaseTags } = require('../resolver/core/utils/link-metadata');
 const { persistableMetadata, userFacingFailure } = require('../bot/workers/resolver-worker');
-const { extractSubmittedUrls } = require('../bot/commands/user');
+const { extractSubmittedUrls, extractMessageUrls } = require('../bot/commands/user');
 
 test('resolver catalog exposes the integrated provider families', () => {
   const names = getSupportedSites().map(site => site.name);
@@ -99,4 +99,68 @@ test('extractSubmittedUrls deduplicates and caps batch submissions at 5 URLs', (
   assert.equal(urls.length, 5);
   assert.equal(urls[0], 'https://gdflix.dev/file/a');
   assert.equal(urls[4], 'https://gdflix.io/file/e');
+});
+
+test('inspectUrl follows 302 redirects across rotating GDFlix hosts and detects MULTi language tag', async () => {
+  const result = await inspectUrl('https://gdflix.dev/file/redirect123', {
+    requestPage: async url => {
+      if (url === 'https://gdflix.dev/file/redirect123') {
+        return { statusCode: 302, headers: { location: 'https://new12.gdflix.io/file/redirect123' }, body: '' };
+      }
+      return {
+        statusCode: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        body: '<title>Movie.2026.720p.NF.WEB-DL.MULTi.DDP5.1.H.264.mkv</title><span>Size: 4.53 GB</span>' +
+          '<a href="https://r2.example/file" class="btn btn-outline-success">CLOUD DOWNLOAD [R2]</a>',
+      };
+    },
+  });
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.host, 'new12.gdflix.io');
+  assert.equal(result.sizeLabel, '4.53GB');
+  assert.ok(result.releaseMeta.languages.includes('MULTi'));
+  assert.deepEqual(result.options, ['CLOUD DOWNLOAD [R2]']);
+});
+
+test('extractMessageUrls extracts forwarded caption, text_link, and inline button URLs and filters provider hosts', () => {
+  const urls = extractMessageUrls({
+    caption: 'Join https://t.me/promo_channel\nMovie Link',
+    caption_entities: [{ type: 'text_link', url: 'https://gdflix.xyz/file/movie1' }],
+    reply_markup: {
+      inline_keyboard: [[{ text: 'Fast Mirror', url: 'https://hubcloud.mov/drive/abc123' }]],
+    },
+  });
+  assert.deepEqual(urls, [
+    'https://t.me/promo_channel',
+    'https://gdflix.xyz/file/movie1',
+    'https://hubcloud.mov/drive/abc123',
+  ]);
+  assert.deepEqual(urls.filter(isConfiguredSourceUrl), [
+    'https://gdflix.xyz/file/movie1',
+    'https://hubcloud.mov/drive/abc123',
+  ]);
+});
+
+test('resolveThroughWebsite parses production site API JSON responses cleanly', async () => {
+  const result = await resolveThroughWebsite('https://gdflix.dev/file/abc', {
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          resolvedUrl: 'https://cdn.example/Film.2026.1080p.HEVC.MULTi.mkv',
+          host: 'cdn.example',
+          option: 'cloud',
+          optionLabel: 'CLOUD DOWNLOAD [R2]',
+          verified: true,
+          filename: 'Film.2026.1080p.HEVC.MULTi.mkv',
+          contentLength: 1024 * 1024 * 1024,
+          speedMbps: 55.2,
+        };
+      },
+    }),
+  });
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.sizeLabel, '1 GB');
+  assert.ok(result.releaseMeta.languages.includes('MULTi'));
 });

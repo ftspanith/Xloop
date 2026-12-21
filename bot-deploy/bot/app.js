@@ -21,7 +21,7 @@ async function createConfiguredBot(db, options = {}) {
     return next();
   });
 
-  registerUserCommands(bot, db);
+  registerUserCommands(bot, db, { onEnqueue: options.onEnqueue });
   registerAdminCommands(bot, db);
 
   bot.catch(async (error, ctx) => {

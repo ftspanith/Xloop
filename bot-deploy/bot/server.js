@@ -23,8 +23,12 @@ async function handleRequest(req, res) {
   if (req.method === 'GET' && pathname === '/health') {
     try {
       await db.command({ ping: 1 });
+      const [pending, processing] = await Promise.all([
+        db.collection('queue').countDocuments({ status: 'pending' }),
+        db.collection('queue').countDocuments({ status: 'processing' }),
+      ]);
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ status: 'ok', service: 'xloop-telegrambot' }));
+      res.end(JSON.stringify({ status: 'ok', service: 'xloop-telegrambot', queue: { pending, processing } }));
     } catch {
       res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify({ status: 'degraded', service: 'xloop-telegrambot' }));
@@ -79,13 +83,13 @@ async function main() {
   db = await connectDB();
   const recovered = await recoverStaleQueueJobs(db);
   if (recovered) console.log(`Recovered ${recovered} stale queue job(s).`);
-  bot = await createConfiguredBot(db);
+  bot = await createConfiguredBot(db, { onEnqueue: () => worker?.poke() });
   bot.botInfo = await bot.telegram.getMe();
   worker = createResolverWorker({
     db,
     bot,
     reportError,
-    concurrency: Number(process.env.RESOLVER_WORKER_CONCURRENCY || 1),
+    concurrency: Number(process.env.RESOLVER_WORKER_CONCURRENCY || 2),
     pollIntervalMs: Number(process.env.RESOLVER_WORKER_POLL_MS || 1500),
   });
 
@@ -111,11 +115,25 @@ async function main() {
     throw new Error('Render HTTPS webhook URL is unavailable. Set WEBHOOK_URL or RENDER_EXTERNAL_HOSTNAME.');
   }
 
-  await bot.telegram.setWebhook(webhookUrl, {
-    secret_token: TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: ['message', 'callback_query'],
-    drop_pending_updates: false,
-  });
+  let currentWebhookUrl = '';
+  try {
+    const info = await bot.telegram.getWebhookInfo();
+    currentWebhookUrl = String(info?.url || '');
+  } catch (error) {
+    console.warn('Could not read existing webhook info:', error.message);
+  }
+  if (currentWebhookUrl !== webhookUrl) {
+    try {
+      await bot.telegram.setWebhook(webhookUrl, {
+        secret_token: TELEGRAM_WEBHOOK_SECRET,
+        allowed_updates: ['message', 'callback_query'],
+        drop_pending_updates: false,
+      });
+    } catch (error) {
+      if (currentWebhookUrl) console.warn('setWebhook skipped/rate-limited:', error.message);
+      else throw error;
+    }
+  }
 
   worker.start();
   console.log(`Xloop Telegram Bot webhook active on ${webhookUrl.replace(WEBHOOK_PATH, WEBHOOK_PATH)}; resolver worker active.`);

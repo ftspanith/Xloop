@@ -110,9 +110,26 @@ function createResolverWorker({
 
   const workerId = randomUUID();
   const controllers = new Set();
+  const waiters = new Set();
   let started = false;
   let stopped = false;
   let loops = [];
+
+  function waitNextPoll(ms) {
+    return new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        waiters.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      waiters.add(done);
+    });
+  }
+
+  function poke() {
+    for (const wake of [...waiters]) wake();
+  }
 
   async function claimNext() {
     const now = new Date();
@@ -269,7 +286,7 @@ function createResolverWorker({
     while (!stopped) {
       try {
         const processed = await processNext();
-        if (!processed) await sleep(pollIntervalMs);
+        if (!processed && !stopped) await waitNextPoll(pollIntervalMs);
       } catch (error) {
         console.error('Resolver worker loop error:', error.message);
         if (reportError) {
@@ -277,7 +294,7 @@ function createResolverWorker({
             await reportError({ db, bot, error, context: { stage: 'resolver-worker-loop' } });
           } catch { /* Keep polling even if alert persistence fails. */ }
         }
-        await sleep(Math.max(pollIntervalMs, 3000));
+        if (!stopped) await waitNextPoll(Math.max(pollIntervalMs, 3000));
       }
     }
   }
@@ -293,13 +310,14 @@ function createResolverWorker({
 
   async function stop() {
     stopped = true;
+    poke();
     for (const controller of controllers) controller.abort();
     await Promise.allSettled(loops);
     loops = [];
     started = false;
   }
 
-  return { start, stop, processNext };
+  return { start, stop, processNext, poke };
 }
 
 module.exports = {
