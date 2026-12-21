@@ -115,23 +115,87 @@ async function showJobs(ctx, db) {
   }
 }
 
+function compactDomainFamilies(domains, { wildcard = false } = {}) {
+  const unique = [...new Set((Array.isArray(domains) ? domains : [])
+    .map(domain => String(domain || '').trim().toLowerCase())
+    .filter(Boolean))];
+  const familyCounts = new Map();
+  for (const domain of unique) {
+    const family = domain.split('.')[0];
+    familyCounts.set(family, (familyCounts.get(family) || 0) + 1);
+  }
+
+  const emitted = new Set();
+  const labels = [];
+  for (const domain of unique) {
+    const family = domain.split('.')[0];
+    const count = familyCounts.get(family) || 0;
+    if (count > 1) {
+      if (emitted.has(family)) continue;
+      emitted.add(family);
+      labels.push(wildcard ? `*.${family}.*` : `${family}.* (${count})`);
+    } else {
+      labels.push(wildcard ? `*.${domain}` : domain);
+    }
+  }
+  return labels.join(' · ') || 'Not published';
+}
+
+function formatResolverProviders(sites, customSiteCount = 0) {
+  const entries = Array.isArray(sites) ? sites : [];
+  const wrapperSites = entries.filter(site => site.category === 'Wrapper handoff');
+  const mainSites = entries.filter(site => site.category !== 'Wrapper handoff');
+  const wrapperHosts = [...new Set(wrapperSites.flatMap(site => site.domains || []))];
+  const groupCount = mainSites.length + (wrapperHosts.length ? 1 : 0);
+  const lines = [
+    'Xloop Resolver',
+    `${groupCount} provider groups · automatic host matching`,
+    '',
+  ];
+
+  for (const site of mainSites) {
+    const supportsSubdomains = ['Download source', 'Cloud mirror resolver'].includes(site.category);
+    const hostLabel = site.category === 'Worker redirect' ? 'Host' : 'Base';
+    lines.push(
+      `• ${site.name} — ${site.category}`,
+      `  ${hostLabel}: ${compactDomainFamilies(site.domains)}`,
+      `  Subdomains: ${supportsSubdomains ? compactDomainFamilies(site.domains, { wildcard: true }) : 'Exact host only'}`
+    );
+
+    if (site.name === 'GDFlix') {
+      lines.push('  Modes: Instant DL · Cloud · Fast DL · Index');
+    } else if (site.name === 'DriveNext') {
+      lines.push('  Modes: InstantDL v3 · ZipDisk');
+    } else if (Array.isArray(site.options) && site.options.length) {
+      const mirrors = site.options
+        .filter(option => !/other published mirrors/i.test(option))
+        .map(option => String(option).replace('Instant 10Gbps', '10Gbps').replace('Cloudflare / R2 / S3', 'Cloudflare/R2/S3'));
+      lines.push(`  Mirrors: ${mirrors.join(' · ')}`);
+    }
+    lines.push('');
+  }
+
+  if (wrapperHosts.length) {
+    lines.push(
+      '• Known download wrappers — handoff only',
+      `  Hosts: ${wrapperHosts.join(' · ')}`,
+      '  Subdomains: Exact host only',
+      ''
+    );
+  }
+
+  if (customSiteCount > 0) {
+    lines.push(`Custom site entries: ${customSiteCount}`, '');
+  }
+
+  return branded(lines.join('\n').trim());
+}
+
 async function showSites(ctx, db) {
   const configuredSites = await db.collection('sites')
     .find({ enabled: { $ne: false } }).sort({ name: 1 }).limit(40).toArray();
-  const providerLines = getSupportedSites().map(site => {
-    const domains = site.domains.join(', ');
-    const options = site.options?.length ? `\n  Mirrors: ${site.options.join(', ')}` : '';
-    return `• ${site.name} — ${site.category}\n  Hosts: ${domains}${options}`;
-  });
-  const customLines = configuredSites.map(site =>
-    `• ${site.name || site.key || site.domain || 'Configured site'}${site.domain ? ` — ${site.domain}` : ''}`
-  );
-  const lines = [...providerLines, ...(customLines.length ? ['', 'Database site registry:', ...customLines] : [])];
-  const text = branded(`Xloop resolver providers\n\n${lines.join('\n')}`);
-  // Telegram text has a 4096-character limit; send this catalogue in safe chunks.
-  for (let index = 0; index < text.length; index += 3800) {
-    await ctx.reply(text.slice(index, index + 3800), { disable_web_page_preview: true });
-  }
+  const text = formatResolverProviders(getSupportedSites(), configuredSites.length);
+  return ctx.reply(text, { disable_web_page_preview: true });
 }
 
 async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null) {
@@ -418,5 +482,7 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
   });
 };
 
+module.exports.formatResolverProviders = formatResolverProviders;
+module.exports.compactDomainFamilies = compactDomainFamilies;
 module.exports.extractSubmittedUrls = extractSubmittedUrls;
 module.exports.extractMessageUrls = extractMessageUrls;
