@@ -11,6 +11,16 @@ const { stringSimilarity, normalizeMatchTitle } = require('./tmdbSearch');
 const MEDIA_EXTENSION_RE = /\.(?:mkv|mp4|m4v|avi|mov|m2ts|ts|webm|wmv|flv|mpg|mpeg|3gp|iso|zip|rar|7z)$/i;
 
 function buildImportTitleCandidates(parsed = {}) {
+  // Pack imports carry a canonical parent title separately from each child
+  // filename. Do not let episode subtitles replace the series identity.
+  if (parsed.packTitle) {
+    const packTitle = cleanTitleForApi(parsed.packTitle, parsed.messageYear || parsed.year || null);
+    if (packTitle && packTitle.length >= 2 && !isGenericTitleCandidate(packTitle) &&
+        !isJunkTitle(packTitle, parsed.messageYear || parsed.year || null, false)) {
+      return [packTitle];
+    }
+  }
+
   const downloads = Array.isArray(parsed.downloads) ? parsed.downloads : [];
   const sources = [
     parsed.title,

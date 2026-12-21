@@ -581,3 +581,53 @@ test('skips date/enhancement parentheticals, resolves South-Indian/Hindi transli
     axios.get = originalGet;
   }
 });
+
+test('Aha Unstoppable season four resolves to the Telugu TV series and season artwork', async () => {
+  const originalGet = axios.get;
+  const calls = [];
+  axios.get = async (url, config = {}) => {
+    calls.push({ url, params: config.params || {} });
+    if (url.endsWith('/tv/154823')) {
+      return { data: {
+        id: 154823,
+        name: 'Unstoppable with NBK',
+        first_air_date: '2021-11-04',
+        original_language: 'te',
+        poster_path: '/show-poster.jpg',
+        backdrop_path: '/show-backdrop.jpg',
+        number_of_seasons: 4,
+        genres: [{ name: 'Talk' }, { name: 'Reality' }],
+        overview: 'Telugu talk show hosted by Nandamuri Balakrishna.',
+      } };
+    }
+    if (url.endsWith('/tv/154823/season/4')) {
+      return { data: {
+        air_date: '2024-10-25',
+        poster_path: '/season-four-poster.jpg',
+        overview: 'Season four of Unstoppable.',
+      } };
+    }
+    throw new Error('Unrelated movie or TV search must not run for the curated Aha title: ' + url);
+  };
+
+  try {
+    const result = await searchTMDB('Unstoppable', 2023, true, 4, null, null, null, {
+      tmdbKey: 'test-key',
+      messageYear: 2023,
+      useCache: false,
+    });
+    assert.ok(result);
+    assert.equal(result.tmdbId, '154823');
+    assert.equal(result.title, 'Unstoppable');
+    assert.equal(result.canonicalTitle, 'Unstoppable with NBK');
+    assert.equal(result.type, 'series');
+    assert.equal(result.originalLanguage, 'Telugu');
+    assert.equal(result.seasonYear, 2024);
+    assert.equal(result.seasonPoster, 'https://image.tmdb.org/t/p/w500/season-four-poster.jpg');
+    assert.equal(calls.length, 2);
+    assert.ok(calls.some(call => call.url.endsWith('/tv/154823')));
+    assert.ok(calls.some(call => call.url.endsWith('/tv/154823/season/4')));
+  } finally {
+    axios.get = originalGet;
+  }
+});

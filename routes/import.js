@@ -22,6 +22,7 @@ const {
 const { buildImportTitleCandidates, metadataResultsAgree } = require('../utils/import-title-metadata');
 const { validatePosterUrl } = require('../utils/poster-validation');
 const { scrapeCloudLinkMetadata } = require('../utils/cloud-link-metadata');
+const { isGdflixPackUrl, expandGdflixPackLink } = require('../utils/gdflix-pack-import');
 const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, searchIMDBSuggestion: _sharedSearchIMDBSuggestion, stringSimilarity: sharedStringSimilarity, extractAlternateTitlesFromRaw: _sharedExtractAlternateTitles } = require('../utils/tmdbSearch');
 const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
 const { mergeDownloadVariants } = require('../utils/import-matching');
@@ -279,7 +280,9 @@ async function fetchIMDB(parsed, titleOverride = '') {
 // ═══════════════════════════════════════════════════════════════
 
 async function fetchMeta(parsed, tmdbKey, omdbKey) {
-  const titleCandidates = buildImportTitleCandidates(parsed);
+  const titleCandidates = parsed.packTitle
+    ? [cleanTitleForApi(parsed.packTitle, parsed.messageYear || parsed.year || null)].filter(Boolean)
+    : buildImportTitleCandidates(parsed);
   const fallbackTitle = String(parsed.title || parsed.rawTitle || '').trim();
   if (!titleCandidates.length && fallbackTitle) titleCandidates.push(fallbackTitle);
 
@@ -399,14 +402,82 @@ router.post('/bulk', auth, async (req, res) => {
     return res.status(400).json({ message: 'Messages array required' });
   }
 
-  // ── Smart block segmenter ──────────────────────────────────────────────────
+  // Expand GDFlix pack URLs before the normal per-message parser so Quick Paste,
+  // Telegram auto-import and bulk importer all ingest each episode, not the pack URL.
+  const packStats = { packs: 0, found: 0, expanded: 0, skipped: 0, errors: [] };
   const expandedMessages = [];
   for (const msgObj of messages) {
     if (!msgObj?.text) continue;
     const normText = msgObj.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
     if (!normText) continue;
+
     for (const block of splitMultiTitleMessage(normText)) {
-      if (block.trim()) expandedMessages.push({ ...msgObj, text: block.trim() });
+      const parsedBlock = parseMessageBlock(block);
+      const packLinks = (parsedBlock?.downloads || [])
+        .flatMap(download => download.links || [])
+        .filter(link => isGdflixPackUrl(link.url));
+      if (!packLinks.length) {
+        expandedMessages.push({ ...msgObj, text: block.trim() });
+        continue;
+      }
+
+      // Keep any ordinary file links in a mixed message, but never pass a pack
+      // folder URL to the one-file parser or persist it as a download.
+      const regularBlock = packLinks.reduce((value, link) => value.split(link.url).join(' '), block).trim();
+      if (regularBlock) {
+        const regularParsed = parseMessageBlock(regularBlock);
+        const hasRegularFiles = (regularParsed?.downloads || []).some(download =>
+          (download.links || []).some(link => !isGdflixPackUrl(link.url))
+        );
+        if (hasRegularFiles) expandedMessages.push({ ...msgObj, text: regularBlock });
+      }
+
+      for (const packLink of packLinks) {
+        packStats.packs++;
+        const expanded = await expandGdflixPackLink({
+          url: packLink.url,
+          title: parsedBlock.title || '',
+          rawTitle: parsedBlock.rawTitle || parsedBlock.title || '',
+          year: parsedBlock.year || null,
+          messageYear: parsedBlock.messageYear || null,
+          season: parsedBlock.season || null,
+          quality: parsedBlock.quality || 'HD',
+          language: parsedBlock.language || '',
+          type: 'series',
+          contentType: 'series',
+          isSeries: true,
+          isSeasonPack: true,
+        });
+        packStats.found += Number(expanded.found || 0);
+        packStats.expanded += expanded.links.length;
+        packStats.skipped += Number(expanded.skipped || 0);
+        if (expanded.error) {
+          packStats.errors.push({ url: packLink.url, message: expanded.error });
+          continue;
+        }
+
+        for (const entry of expanded.links) {
+          const entryText = String(entry.filename || expanded.title || parsedBlock.title || 'Episode')
+            + (entry.size ? ' [' + entry.size + ']' : '')
+            + '\n' + entry.url;
+          expandedMessages.push({
+            ...msgObj,
+            text: entryText,
+            _gdflixPackEntry: {
+              title: entry.title || expanded.title || parsedBlock.title,
+              rawTitle: parsedBlock.rawTitle || expanded.rawTitle || expanded.title,
+              packTitle: entry.title || expanded.title || parsedBlock.title,
+              year: entry.year || expanded.year || parsedBlock.year || null,
+              messageYear: entry.messageYear || expanded.year || parsedBlock.messageYear || null,
+              season: entry.season ?? expanded.season ?? parsedBlock.season ?? null,
+              episode: entry.episode,
+              isSeasonPack: true,
+              seasonStart: entry.seasonStart || expanded.season || null,
+              seasonEnd: entry.seasonEnd || expanded.season || null,
+            },
+          });
+        }
+      }
     }
   }
 
@@ -432,6 +503,29 @@ router.post('/bulk', auth, async (req, res) => {
     if (!msgObj?.text) return { skip: true, reason: 'empty' };
     const parsed = parseMessageBlock(msgObj.text);
     if (!parsed || !parsed.title?.trim()) return { skip: true, reason: 'no_title' };
+    const packEntry = msgObj._gdflixPackEntry;
+    if (packEntry) {
+      parsed.title = packEntry.title || packEntry.packTitle || parsed.title;
+      parsed.rawTitle = packEntry.rawTitle || parsed.title;
+      parsed.packTitle = packEntry.packTitle || parsed.title;
+      parsed.year = packEntry.year || parsed.year || null;
+      parsed.messageYear = packEntry.messageYear || parsed.messageYear || parsed.year || null;
+      parsed.isSeries = true;
+      parsed.contentType = 'series';
+      parsed.type = 'series';
+      parsed.isSeasonPack = true;
+      parsed.season = packEntry.season ?? null;
+      parsed.seasonStart = packEntry.seasonStart ?? parsed.season;
+      parsed.seasonEnd = packEntry.seasonEnd ?? parsed.season;
+      parsed.downloads = (parsed.downloads || []).map(download => ({
+        ...download,
+        season: packEntry.season ?? download.season ?? null,
+        episode: packEntry.episode ?? download.episode ?? null,
+        isSeasonPack: true,
+        seasonStart: packEntry.seasonStart ?? packEntry.season ?? null,
+        seasonEnd: packEntry.seasonEnd ?? packEntry.season ?? null,
+      }));
+    }
     const meta = await fetchMetaSafe(parsed);
     return { msgObj, parsed, meta };
   }));
@@ -735,7 +829,8 @@ router.post('/bulk', auth, async (req, res) => {
         urls: (file.links || []).map(link => link.url)
       }))
     ),
-    errors: errors.slice(0, 20),
+    errors: [...packStats.errors.slice(0, 20).map(item => 'GDFlix pack ' + item.url + ': ' + item.message), ...errors].slice(0, 20),
+    packStats,
   });
 });
 
@@ -775,6 +870,63 @@ router.post('/cloud-preview', auth, async (req, res) => {
   }
 
   try {
+    if (isGdflixPackUrl(rawUrl)) {
+      const expanded = await expandGdflixPackLink({ url: rawUrl, type: 'series', contentType: 'series', isSeries: true, isSeasonPack: true });
+      if (!expanded.links.length) {
+        return res.status(422).json({
+          code: 'GDFLIX_PACK_EMPTY',
+          message: expanded.error || 'No individual episode links were found in this GDFlix pack. Nothing was imported.',
+          packStats: { found: expanded.found || 0, expanded: 0, skipped: expanded.skipped || 0 },
+        });
+      }
+      const entries = expanded.links.map(entry => ({
+        url: entry.url,
+        filename: entry.filename,
+        title: entry.title || expanded.title || 'Unstoppable',
+        year: entry.year || expanded.year || null,
+        quality: entry.quality || 'HD',
+        size: entry.size || '',
+        codec: entry.codec || '',
+        hdr: entry.hdr || '',
+        audio: entry.audio || '',
+        language: entry.language || '',
+        source: entry.source || '',
+        host: entry.host || 'GDFlix',
+        season: entry.season ?? expanded.season ?? null,
+        episode: entry.episode ?? null,
+        isSeasonPack: true,
+        seasonStart: entry.seasonStart || expanded.season || null,
+        seasonEnd: entry.seasonEnd || expanded.season || null,
+      })).sort((a, b) => (a.episode ?? 9999) - (b.episode ?? 9999));
+      const importText = entries.map(entry =>
+        entry.filename + (entry.size ? ' [' + entry.size + ']' : '') + '\n' + entry.url
+      ).join('\n\n');
+      const first = entries[0];
+      return res.json({
+        isPack: true,
+        isSeries: true,
+        type: 'series',
+        title: expanded.title || first.title,
+        rawTitle: expanded.rawTitle || expanded.title || first.title,
+        year: expanded.year || first.year || null,
+        season: expanded.season || first.season || null,
+        episodeCount: entries.length,
+        found: expanded.found,
+        skipped: expanded.skipped,
+        filename: first.filename,
+        quality: first.quality,
+        size: '',
+        codec: first.codec,
+        hdr: first.hdr,
+        audio: first.audio,
+        language: first.language,
+        host: 'GDFlix',
+        source: 'gdflix-pack-page',
+        entries,
+        importText,
+      });
+    }
+
     const scraped = await scrapeCloudLinkMetadata(rawUrl);
     const fileLine = scraped.size
       ? scraped.filename + ' [' + scraped.size + ']'
@@ -820,6 +972,7 @@ router.post('/cloud-preview', auth, async (req, res) => {
 // Returns full metadata including poster, backdrop, isAnime, and detectedType.
 router.post('/fetch-meta', auth, async (req, res) => {
   const { title, year, messageYear, yearCandidates = [], isSeries, autoDetect, season, filename, fileYear } = req.body;
+  const explicitSeries = Boolean(isSeries || season != null);
   const { tmdbKey, omdbKey } = resolveKeys(req);
   if (!title) return res.status(400).json({ message: 'Title required' });
 
@@ -852,7 +1005,7 @@ router.post('/fetch-meta', auth, async (req, res) => {
     const tvScore = hasIdentity(tvMeta)
       ? (Number(tvMeta.confidence) || 50) + (season != null ? 15 : 0)
       : 0;
-    const pickTv = (!hasIdentity(movieMeta) && hasIdentity(tvMeta)) ||
+    const pickTv = explicitSeries || (!hasIdentity(movieMeta) && hasIdentity(tvMeta)) ||
       (hasIdentity(movieMeta) && hasIdentity(tvMeta) && tvScore > movieScore);
     parsed = pickTv ? tvParsed : movieParsed;
     meta = pickTv ? tvMeta : movieMeta;
@@ -877,6 +1030,7 @@ router.post('/fetch-meta', auth, async (req, res) => {
     totalSeasons:     (meta.totalSeasons || 0),
     originalLanguage: (meta.originalLanguage || ''),
     poster:           (meta.poster || ''),
+    seasonPoster:     (meta.seasonPoster || ''),
     posterFallback:   (meta.posterFallback || ''),
     backdrop:         (meta.backdrop || ''),
     rating:           (meta.rating || 0),

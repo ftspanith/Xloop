@@ -368,7 +368,7 @@
               <div class="aci-chips" id="addContentCloudChips"></div>
             </div>
             <div class="aci-preview-actions">
-              <span class="aci-preview-note" id="addContentCloudPreviewNote">One content entry and this one download link will be added.</span>
+              <span class="aci-preview-note" id="addContentCloudPreviewNote">The detected content and its individual download links will be added.</span>
               <button type="button" class="aci-cancel-btn" onclick="cancelAddContentCloudPreview()">Cancel</button>
               <button type="button" class="aci-confirm-btn" id="addContentCloudConfirmBtn" onclick="addContentFromCloudPreview()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Add this content</button>
             </div>
@@ -555,7 +555,7 @@
       const id = content._id || content.id || '';
       document.getElementById('addContentCloudSuccessTitle').textContent = (updated ? 'Content updated · ' : 'Added to XLOOP · ') + title;
       document.getElementById('addContentCloudSuccessDetails').textContent =
-        [content.year || draft?.meta?.year || draft?.scraped?.year, draft?.scraped?.quality, draft?.scraped?.size].filter(Boolean).join(' · ');
+        [content.year || draft?.meta?.year || draft?.scraped?.year, draft?.scraped?.quality, draft?.scraped?.isPack ? (draft?.entries?.length || draft?.scraped?.episodeCount || 0) + ' episodes' : draft?.scraped?.size].filter(Boolean).join(' · ');
       const link = document.getElementById('addContentCloudSuccessLink');
       if (id) {
         link.href = '/watch?id=' + encodeURIComponent(id);
@@ -580,7 +580,7 @@
         return;
       }
       if (document.getElementById('title').value.trim() || collectAllUrls().length) {
-        const replace = window.confirm('Replace the current unsaved manual form with this single cloud-link content?');
+        const replace = window.confirm('Replace the current unsaved manual form with this cloud-link content?');
         if (!replace) return;
       }
 
@@ -588,7 +588,7 @@
       button.textContent = 'Scraping…';
       preview.hidden = true;
       document.getElementById('addContentCloudSuccess').hidden = true;
-      setAddContentCloudStatus('Reading the provider page and cleaning its actual filename…', 'loading');
+      setAddContentCloudStatus('Reading the provider page and collecting individual file links…', 'loading');
       cloudContentDraft = null;
 
       try {
@@ -596,9 +596,16 @@
           method: 'POST',
           body: JSON.stringify({ url })
         });
-        if (!scraped?.filename || !scraped?.title || !scraped?.importText) {
-          throw new Error('A clean filename could not be prepared from this provider link.');
+        const episodeEntries = Array.isArray(scraped?.entries) && scraped.entries.length
+          ? scraped.entries
+          : [scraped];
+        if (!scraped?.title || !scraped?.importText ||
+            !episodeEntries.length || episodeEntries.some(entry => !entry?.url || !entry?.filename)) {
+          throw new Error('A clean filename and individual download links could not be prepared from this provider link.');
         }
+        const isPack = scraped.isPack === true;
+        const isSeriesPack = isPack || scraped.isSeries === true || scraped.season != null;
+        const primaryEntry = episodeEntries[0];
 
         let meta = null;
         let metadataError = '';
@@ -610,10 +617,10 @@
               year: scraped.year || null,
               messageYear: scraped.year || null,
               yearCandidates: scraped.year ? [scraped.year] : [],
-              isSeries: scraped.season != null,
-              autoDetect: true,
+              isSeries: isSeriesPack,
+              autoDetect: !isPack,
               season: scraped.season ?? null,
-              filename: scraped.filename,
+              filename: primaryEntry.filename,
               fileYear: scraped.year || null,
               tmdbKey: localStorage.getItem('tmdb_key') || '',
               omdbKey: localStorage.getItem('omdb_key') || ''
@@ -623,11 +630,11 @@
           metadataError = error.message || 'TMDB/OMDb metadata was not found.';
         }
 
-        const metadataMatched = Boolean(meta && (meta.title || meta.tmdbId || meta.imdbId || meta.poster));
-        const finalTitle = metadataMatched ? (meta.title || scraped.title) : scraped.title;
-        const actualType = metadataMatched
+        const metadataMatched = Boolean(meta && (meta.title || meta.tmdbId || meta.imdbId || meta.poster || meta.seasonPoster));
+        const finalTitle = isPack ? (scraped.title || 'Unstoppable') : (metadataMatched ? (meta.title || scraped.title) : scraped.title);
+        const actualType = isSeriesPack ? 'series' : (metadataMatched
           ? (meta.detectedType || (meta.isAnime ? 'anime' : (meta.type === 'series' ? 'series' : 'movie')))
-          : (scraped.season != null ? 'series' : 'movie');
+          : 'movie');
 
         document.getElementById('title').value = finalTitle;
         document.getElementById('year').value = meta?.year || scraped.year || '';
@@ -635,6 +642,7 @@
         document.getElementById('imdbId').value = meta?.imdbId || '';
         document.getElementById('originalLanguage').value = meta?.originalLanguage || '';
         document.getElementById('releaseDate').value = meta?.releaseDate || '';
+        // Keep the show's catalogue poster in the database; show the S04 artwork in this pack preview.
         document.getElementById('poster').value = meta?.poster || '';
         document.getElementById('backdrop').value = meta?.backdrop || '';
         document.getElementById('description').value = meta?.description || '';
@@ -643,36 +651,46 @@
         document.getElementById('duration').value = meta?.duration || '';
         document.getElementById('totalSeasons').value = meta?.totalSeasons || '';
         document.getElementById('seasonNumber').value = scraped.season || 1;
-        if (scraped.quality && [...document.getElementById('quality').options].some(option => option.value === scraped.quality)) {
-          document.getElementById('quality').value = scraped.quality;
+        if (primaryEntry.quality && [...document.getElementById('quality').options].some(option => option.value === primaryEntry.quality)) {
+          document.getElementById('quality').value = primaryEntry.quality;
         }
         setTypeMode('auto', true, actualType);
 
         clearDlRows();
-        addDlRow({
-          url: scraped.url || url,
-          filename: scraped.filename,
-          quality: scraped.quality || 'HD',
-          size: scraped.size || '',
-          language: scraped.language || '',
-          codec: scraped.codec || '',
-          hdr: scraped.hdr || '',
-          audio: scraped.audio || '',
-          source: scraped.source || '',
-          season: scraped.season ?? null,
-          episode: scraped.episode ?? null,
-          host: scraped.host || ''
-        });
+        for (const entry of episodeEntries) {
+          addDlRow({
+            url: entry.url,
+            filename: entry.filename,
+            quality: entry.quality || 'HD',
+            size: entry.size || '',
+            language: entry.language || '',
+            codec: entry.codec || '',
+            hdr: entry.hdr || '',
+            audio: entry.audio || '',
+            source: entry.source || '',
+            season: entry.season ?? scraped.season ?? null,
+            episode: entry.episode ?? null,
+            host: entry.host || scraped.host || ''
+          });
+        }
 
-        cloudContentDraft = { scraped, meta: metadataMatched ? meta : null, metadataMatched };
+        cloudContentDraft = { scraped, entries: episodeEntries, meta: metadataMatched ? meta : null, metadataMatched };
         document.getElementById('addContentCloudTitle').textContent = finalTitle;
         document.getElementById('addContentCloudSubtitle').textContent =
-          [meta?.year || scraped.year, actualType.toUpperCase(), meta?.rating ? '★ ' + meta.rating : ''].filter(Boolean).join(' · ');
+          [meta?.seasonYear || meta?.year || scraped.year, actualType.toUpperCase(), meta?.rating ? '★ ' + meta.rating : '', isPack ? episodeEntries.length + ' episodes' : ''].filter(Boolean).join(' · ');
         document.getElementById('addContentCloudOverview').textContent = meta?.description || '';
-        document.getElementById('addContentCloudFilename').textContent = scraped.filename;
+        if (isPack) {
+          const episodes = episodeEntries.map(entry => Number(entry.episode)).filter(Number.isInteger).sort((a, b) => a - b);
+          const firstEpisode = episodes.length ? String(episodes[0]).padStart(2, '0') : '??';
+          const lastEpisode = episodes.length ? String(episodes[episodes.length - 1]).padStart(2, '0') : '??';
+          document.getElementById('addContentCloudFilename').textContent =
+            'Season ' + (scraped.season || '?') + ' · ' + episodeEntries.length + ' files · E' + firstEpisode + '–E' + lastEpisode;
+        } else {
+          document.getElementById('addContentCloudFilename').textContent = primaryEntry.filename;
+        }
         const posterImg = document.getElementById('addContentCloudPoster');
         const posterFallback = document.getElementById('addContentCloudPosterFallback');
-        const posterUrl = meta?.poster || meta?.posterFallback || '';
+        const posterUrl = meta?.seasonPoster || meta?.poster || meta?.posterFallback || '';
         posterImg.onload = () => { posterImg.hidden = false; posterFallback.hidden = true; };
         posterImg.onerror = () => { posterImg.hidden = true; posterFallback.hidden = false; };
         if (posterUrl) {
@@ -692,12 +710,13 @@
         }
 
         const chipValues = [
-          { label: scraped.quality || 'HD', size: false },
-          { label: scraped.size || 'Size unavailable', size: true },
-          scraped.codec,
-          scraped.hdr,
-          scraped.audio,
-          scraped.language
+          ...(isPack ? [{ label: episodeEntries.length + ' episodes', size: false }, { label: 'S' + String(scraped.season || '?').padStart(2, '0'), size: false }] : []),
+          { label: primaryEntry.quality || 'HD', size: false },
+          ...(!isPack ? [{ label: primaryEntry.size || 'Size unavailable', size: true }] : []),
+          primaryEntry.codec,
+          primaryEntry.hdr,
+          primaryEntry.audio,
+          primaryEntry.language
         ].filter(item => typeof item === 'string' ? item : item.label);
         document.getElementById('addContentCloudChips').innerHTML = chipValues.map(item => {
           const label = typeof item === 'string' ? item : item.label;
@@ -706,10 +725,11 @@
         }).join('');
 
         document.getElementById('addContentCloudMetaBadge').textContent =
-          metadataMatched ? 'TMDB / OMDb metadata matched' : 'Filename cleaned · metadata needs review';
-        document.getElementById('addContentCloudPreviewNote').textContent = metadataMatched
-          ? 'One content entry and this one download link will be added.'
-          : (metadataError || 'No confident metadata match. Review the title and details below before adding.');
+          metadataMatched ? (isPack ? 'AHA SERIES · TMDB SEASON METADATA MATCHED' : 'TMDB / OMDb metadata matched') : 'Filename cleaned · metadata needs review';
+        const packNote = episodeEntries.length + ' individual episode links will be added to one ' + finalTitle + ' series entry.';
+        document.getElementById('addContentCloudPreviewNote').textContent = isPack
+          ? packNote
+          : (metadataMatched ? 'One content entry and this one download link will be added.' : (metadataError || 'No confident metadata match. Review the title and details below before adding.'));
         cloudContentDraft.displayTitle = finalTitle;
 
         preview.hidden = false;
@@ -719,8 +739,8 @@
         publishBtn.style.display = 'none';
         setAddContentCloudStatus(
           metadataMatched
-            ? 'Filename and size cleaned. TMDB/OMDb details are ready for review.'
-            : 'Filename and size cleaned. No confident metadata match was returned; review the fields before adding.',
+            ? (isPack ? 'Pack expanded. All individual episode links and AHA series metadata are ready for review.' : 'Filename and size cleaned. TMDB/OMDb details are ready for review.')
+            : (isPack ? 'Pack expanded into individual links. Series metadata needs review before adding.' : 'Filename and size cleaned. No confident metadata match was returned; review the fields before adding.'),
           metadataMatched ? 'success' : 'warning'
         );
         try { await doNearMatch(); } catch (_) {}

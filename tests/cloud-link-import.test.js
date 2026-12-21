@@ -154,12 +154,15 @@ test('scraped cloud filename is compatible with the existing bulk importer parse
   assert.equal(parsed.downloads[0].links[0].url, 'https://gdflix.dev/file/example');
 });
 
-test('Add Content uses preview-first single-cloud import and shows one-item success feedback', () => {
+test('Add Content expands a season pack into individual episode links and uses season artwork', () => {
   const root = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(root, 'public', 'admin', 'add-movie.html'), 'utf8');
+  const route = fs.readFileSync(path.join(root, 'routes', 'import.js'), 'utf8');
   const flowStart = html.indexOf('async function scrapeAddContentCloudLink()');
   const flowEnd = html.indexOf('function cancelAddContentCloudPreview()', flowStart);
   const flow = html.slice(flowStart, flowEnd);
+  const cloudRoute = route.slice(route.indexOf("router.post('/cloud-preview'"), route.indexOf("router.post('/fetch-meta'"));
+  const bulkRoute = route.slice(route.indexOf("router.post('/bulk'"), route.indexOf("router.post('/preview'"));
 
   assert.ok(flowStart >= 0, 'Add Content cloud scraper is present');
   assert.ok(flowEnd > flowStart, 'Add Content cloud scraper has a bounded implementation');
@@ -171,9 +174,20 @@ test('Add Content uses preview-first single-cloud import and shows one-item succ
   assert.match(html, /id="addContentCloudSuccess"/);
   assert.ok(flow.includes('/api/import/cloud-preview'));
   assert.ok(flow.includes('/api/import/fetch-meta'));
-  assert.ok(flow.includes('addDlRow('));
+  assert.ok(flow.includes('Array.isArray(scraped?.entries)'));
+  assert.ok(flow.includes('for (const entry of episodeEntries)'));
+  assert.ok(flow.includes('meta?.seasonPoster'));
+  assert.ok(flow.includes('isPack ?'));
+  assert.ok(flow.includes('episodes'));
   assert.ok(html.includes('requestSubmit()'));
-  assert.ok(!flow.includes('/api/import/bulk'));
+  assert.match(cloudRoute, /isGdflixPackUrl\(rawUrl\)/);
+  assert.match(cloudRoute, /expandGdflixPackLink\(/);
+  assert.match(cloudRoute, /episodeCount:\s*entries\.length/);
+  assert.match(bulkRoute, /expandGdflixPackLink\(/);
+  assert.match(bulkRoute, /_gdflixPackEntry/);
+  assert.match(bulkRoute, /packStats/);
+  assert.match(route, /const explicitSeries = Boolean\(isSeries \|\| season != null\)/);
+  assert.match(route, /seasonPoster:\s*\(meta\.seasonPoster \|\| ''\)/);
   assert.match(html, /@keyframes aciReveal/);
   assert.match(html, /@keyframes aciSuccess/);
   assert.match(html, /prefers-reduced-motion:\s*reduce/);

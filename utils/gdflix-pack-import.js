@@ -223,7 +223,8 @@ async function fetchPackHtml(packUrl, options = {}) {
   if (!current || !PACK_PATH_RE.test(current.pathname)) throw new Error('Invalid GDFlix pack URL.');
 
   for (let redirects = 0; redirects <= 4; redirects++) {
-    const response = await axios.get(current.toString(), {
+    const requestPage = options.requestPage || axios.get;
+    const response = await requestPage(current.toString(), {
       timeout,
       maxRedirects: 0,
       maxContentLength: 3 * 1024 * 1024,
@@ -254,17 +255,74 @@ async function fetchPackHtml(packUrl, options = {}) {
   throw new Error('GDFlix pack redirect limit exceeded.');
 }
 
+function derivePackTitle(value, fallback = '') {
+  const source = String(value || fallback || '').replace(/\s+/g, ' ').trim();
+  if (!source) return '';
+  // Aha's catalogue title is simply "Unstoppable"; TMDB's matching series is
+  // "Unstoppable with NBK". Keep the provider-facing title for XLOOP.
+  if (/\bunstoppable\b/i.test(source)) return 'Unstoppable';
+
+  const marker = source.search(/\b(?:S\s*\d{1,2}|Season\s*\d{1,2}|E(?:P(?:ISODE)?)?\s*\d{1,4})\b/i);
+  const prefix = marker > 0 ? source.slice(0, marker) : source;
+  const cleaned = cleanTitleForApi(prefix) || cleanTitleForApi(source);
+  return cleaned && !isGenericTitleCandidate(cleaned) ? cleaned : '';
+}
+
 async function expandGdflixPackLink(packEntry, options = {}) {
   const packUrl = normalizeTelegramUrl(packEntry && packEntry.url);
   if (!isGdflixPackUrl(packUrl)) return { links: [], found: 0, skipped: 0, error: 'Not a GDFlix pack URL.' };
 
   try {
     const { html, finalUrl } = await fetchPackHtml(packUrl, options);
+    const $ = cheerio.load(html);
     const records = collectPackAnchors(html, finalUrl);
-    const pageTitle = cheerio.load(html)('title').first().text().trim();
-    const links = buildEpisodeEntries(records, packEntry, pageTitle);
+    const pageTitle = $('title').first().text().trim();
+    const pageCandidates = [
+      $('meta[property="og:title"]').attr('content'),
+      $('meta[name="twitter:title"]').attr('content'),
+      $('h1').first().text(),
+      $('h2').first().text(),
+      pageTitle,
+    ].map(value => String(value || '').trim()).filter(Boolean);
+    const firstDescriptor = records[0]?.descriptor || '';
+    const context = [...pageCandidates, firstDescriptor].join(' ');
+    const inferredSignals = extractEpisodeNumbers(context);
+    const inferredPack = detectSeasonPack(context);
+    const season = Number(packEntry.season || inferredSignals.season || inferredPack.seasonStart) || null;
+    const titleContext = [...pageCandidates, firstDescriptor].find(value => /\bunstoppable\b/i.test(value)) || '';
+    const titleSource = titleContext
+      || pageCandidates.find(value => /\b(?:S\s*\d{1,2}|Season\s*\d{1,2}|E(?:P(?:ISODE)?)?\s*\d{1,4})\b/i.test(value))
+      || pageCandidates.find(value => /\b[a-z]{3,}\b/i.test(value))
+      || firstDescriptor
+      || packEntry.rawTitle
+      || packEntry.title;
+    const title = String(
+      derivePackTitle(titleSource, packEntry.rawTitle || packEntry.title || firstDescriptor)
+      || cleanTitleForApi(packEntry.title || '')
+      || packEntry.title
+      || ''
+    ).trim();
+    const rawTitle = String(packEntry.rawTitle || titleSource || (title && season ? title + ' S' + String(season).padStart(2, '0') : title)).trim();
+    const inferredYear = Number(packEntry.messageYear || packEntry.year || extractYear([rawTitle, pageTitle, firstDescriptor])) || null;
+    const normalizedPackEntry = {
+      ...packEntry,
+      title,
+      rawTitle,
+      year: inferredYear,
+      messageYear: Number(packEntry.messageYear) || inferredYear,
+      season,
+      type: 'series',
+      contentType: 'series',
+      isSeries: true,
+      isSeasonPack: true,
+    };
+    const links = buildEpisodeEntries(records, normalizedPackEntry, pageTitle);
     return {
       links,
+      title,
+      rawTitle,
+      year: inferredYear,
+      season,
       found: records.length,
       skipped: Math.max(0, records.length - links.length),
       finalUrl,
