@@ -1,7 +1,10 @@
 'use strict';
 
+const { buildVanishFrames, stripHtmlTags } = require('./ui-progress');
+
 const AUTO_DELETE_DELAY_MS = Math.max(5000, Number(process.env.AUTO_DELETE_DELAY_MS) || 30000);
 const MESSAGE_RETENTION_MS = 47 * 60 * 60 * 1000;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function normalizeMessageIds(ids) {
   const unique = [];
@@ -161,14 +164,106 @@ async function clearNonAdminUserChats({
   return { usersCleared, adminsSkipped, batchesSent, messagesDeleted };
 }
 
-function createExpiryManager({ db, bot, delayMs = AUTO_DELETE_DELAY_MS } = {}) {
+async function playVanishAnimation({
+  bot,
+  chatId,
+  messageId,
+  headline = '',
+  frameDelayMs = 400,
+  isStopped = null,
+} = {}) {
+  const targetChatId = Number(chatId);
+  const targetMsgId = Number(messageId);
+  if (!bot?.telegram?.editMessageText || !Number.isSafeInteger(targetChatId) || !Number.isSafeInteger(targetMsgId) || targetMsgId <= 0) {
+    return false;
+  }
+
+  const frames = buildVanishFrames({ headline });
+  const stepWait = Math.max(0, Number(frameDelayMs) || 0);
+  const clearedMarkup = { inline_keyboard: [] };
+  let editedAny = false;
+
+  for (let index = 0; index < frames.length; index += 1) {
+    const htmlFrame = frames[index];
+    let frameSent = false;
+    let shouldAbort = false;
+
+    for (const attempt of [
+      { text: htmlFrame, parseMode: 'HTML' },
+      { text: stripHtmlTags(htmlFrame), parseMode: undefined },
+    ]) {
+      try {
+        await bot.telegram.editMessageText(targetChatId, targetMsgId, undefined, attempt.text, {
+          disable_web_page_preview: true,
+          reply_markup: clearedMarkup,
+          ...(attempt.parseMode ? { parse_mode: attempt.parseMode } : {}),
+        });
+        frameSent = true;
+        editedAny = true;
+        break;
+      } catch (error) {
+        const desc = String(error?.response?.description || error?.description || error?.message || '');
+        const retryAfter = error?.response?.parameters?.retry_after || error?.parameters?.retry_after;
+        if (/message is not modified/i.test(desc)) {
+          frameSent = true;
+          break;
+        }
+        if (attempt.parseMode && /can't parse entities|unsupported/i.test(desc)) {
+          continue;
+        }
+        if (retryAfter || /too many requests|message to edit not found|message_id_invalid|message can't be edited|chat not found/i.test(desc)) {
+          shouldAbort = true;
+          break;
+        }
+        shouldAbort = true;
+        break;
+      }
+    }
+
+    if (shouldAbort || !frameSent) break;
+    if (isStopped?.()) break;
+    if (stepWait > 0) {
+      const pause = index === frames.length - 1 ? Math.min(280, stepWait) : stepWait;
+      await sleep(pause);
+    }
+  }
+
+  return editedAny;
+}
+
+function createExpiryManager({ db, bot, delayMs = AUTO_DELETE_DELAY_MS, vanishFrameDelayMs } = {}) {
   const timers = new Set();
   const effectiveDelay = Math.max(0, Number(delayMs) || 0);
+  const effectiveVanishDelay = Number.isFinite(Number(vanishFrameDelayMs))
+    ? Math.max(0, Number(vanishFrameDelayMs))
+    : (effectiveDelay >= 5000 ? 400 : 4);
   let stopped = false;
 
   async function processEntry(entry) {
     if (!entry) return;
-    await deleteMessagesSafely(bot, entry.chatId, entry.messageIds);
+    const ids = normalizeMessageIds(entry.messageIds);
+    const preferredVanishId = Number(entry.vanishMessageId);
+    const vanishTargetId = entry.animateVanish !== false
+      ? (Number.isSafeInteger(preferredVanishId) && preferredVanishId > 0
+          ? preferredVanishId
+          : (ids.length ? ids[ids.length - 1] : null))
+      : null;
+
+    const otherIds = vanishTargetId ? ids.filter(id => id !== vanishTargetId) : ids;
+    if (otherIds.length) {
+      await deleteMessagesSafely(bot, entry.chatId, otherIds);
+    }
+    if (vanishTargetId) {
+      await playVanishAnimation({
+        bot,
+        chatId: entry.chatId,
+        messageId: vanishTargetId,
+        headline: entry.headline || '',
+        frameDelayMs: effectiveVanishDelay,
+        isStopped: () => stopped,
+      });
+      await deleteMessagesSafely(bot, entry.chatId, [vanishTargetId]);
+    }
     try {
       if (entry._id) {
         await db.collection('message_expiry').updateOne(
@@ -205,18 +300,33 @@ function createExpiryManager({ db, bot, delayMs = AUTO_DELETE_DELAY_MS } = {}) {
     return swept;
   }
 
-  async function scheduleDeletion({ chatId, messageIds, telegramId = null } = {}) {
+  async function scheduleDeletion({
+    chatId,
+    messageIds,
+    telegramId = null,
+    vanishMessageId = null,
+    headline = '',
+    animateVanish = true,
+  } = {}) {
     const ids = normalizeMessageIds(messageIds);
     const numChat = Number(chatId);
     if (stopped || effectiveDelay <= 0 || !Number.isSafeInteger(numChat) || !ids.length) return false;
     if (!bot?.telegram?.deleteMessage && !bot?.telegram?.deleteMessages) return false;
 
+    const rawVanish = Number(vanishMessageId);
+    const resolvedVanishId = animateVanish !== false
+      ? (Number.isSafeInteger(rawVanish) && rawVanish > 0 ? rawVanish : ids[ids.length - 1])
+      : null;
+    const safeHeadline = String(headline || '').slice(0, 240);
     const deleteAt = new Date(Date.now() + effectiveDelay);
     let insertedId = null;
     try {
       const saved = await db.collection('message_expiry').insertOne({
         chatId: numChat,
         messageIds: ids,
+        vanishMessageId: resolvedVanishId,
+        headline: safeHeadline,
+        animateVanish: animateVanish !== false,
         telegramId: Number.isSafeInteger(Number(telegramId)) ? Number(telegramId) : null,
         deleteAt,
         status: 'pending',
@@ -244,10 +354,16 @@ function createExpiryManager({ db, bot, delayMs = AUTO_DELETE_DELAY_MS } = {}) {
           }
           return;
         } catch {
-          // Fall through to direct deletion on minimal mocks.
+          // Fall through to direct animated expiry on minimal mocks.
         }
       }
-      await deleteMessagesSafely(bot, numChat, ids);
+      await processEntry({
+        chatId: numChat,
+        messageIds: ids,
+        vanishMessageId: resolvedVanishId,
+        headline: safeHeadline,
+        animateVanish: animateVanish !== false,
+      });
     }, effectiveDelay);
     if (typeof timer.unref === 'function') timer.unref();
     timers.add(timer);
@@ -267,6 +383,7 @@ module.exports = {
   AUTO_DELETE_DELAY_MS,
   normalizeMessageIds,
   deleteMessagesSafely,
+  playVanishAnimation,
   trackChatMessage,
   clearNonAdminUserChats,
   createExpiryManager,

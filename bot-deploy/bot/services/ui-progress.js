@@ -29,6 +29,44 @@ const VERIFY_STAGES = Object.freeze([
   { pct: 85, label: 'Verifying', status: 'Confirming filename, size & transfer speed...' },
 ]);
 
+const VANISH_STAGES = Object.freeze([
+  { pct: 80, label: 'Vanishing', trail: '▓▓▓▓▓▓▓▓░░', note: 'Links cleared automatically for privacy.' },
+  { pct: 50, label: 'Fading', trail: '▓▒░ · · · ░▒▓', note: 'Closing download session...' },
+  { pct: 20, label: 'Dissolving', trail: '░ · . · . · ░', note: 'Removing message from chat...' },
+  { pct: 0, label: 'Vanished', trail: '· . . ·', note: '' },
+]);
+
+function buildVanishFrames({ headline = '', label = '' } = {}) {
+  const displayHeadline = sanitizeSingleLine(headline || label);
+  return VANISH_STAGES.map((stage, index) => {
+    const bar = renderProgressBar(stage.pct);
+    if (index === VANISH_STAGES.length - 1) {
+      return [
+        `<code>${escapeHtml(bar)}</code> • ${escapeHtml(stage.label)}`,
+        stage.trail,
+      ].join('\n');
+    }
+    if (index === 0) {
+      return [
+        '<b>Xloop Link Expired</b>',
+        '',
+        `<code>${escapeHtml(bar)}</code> • ${escapeHtml(stage.label)}...`,
+        ...(displayHeadline ? [`<code>${escapeHtml(displayHeadline)}</code>`] : []),
+        '',
+        `<blockquote>${escapeHtml(stage.note)}\n${escapeHtml(FOOTER)}</blockquote>`,
+      ].join('\n');
+    }
+    return [
+      '<b>Xloop Link Expired</b>',
+      '',
+      `<code>${escapeHtml(bar)}</code> • ${escapeHtml(stage.label)}...`,
+      stage.trail,
+      '',
+      `<blockquote>${escapeHtml(stage.note)}\n${escapeHtml(FOOTER)}</blockquote>`,
+    ].join('\n');
+  });
+}
+
 function renderProgressBar(percent, width = 10) {
   const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
   const filled = Math.round((clamped / 100) * width);
@@ -434,10 +472,12 @@ module.exports = {
   SPINNER_FRAMES,
   RESOLVE_STAGES,
   VERIFY_STAGES,
+  VANISH_STAGES,
   renderProgressBar,
   pickQuote,
   buildProgressText,
   buildProgressReplyMarkup,
+  buildVanishFrames,
   resolveDisplayFilename,
   formatHeadlineLine,
   buildResultCardText,

@@ -6,6 +6,7 @@ const { branded } = require('../services/branding');
 const {
   buildResultCardText,
   buildResultButtons,
+  formatHeadlineLine,
   createProgressAnimator,
   stripHtmlTags,
 } = require('../services/ui-progress');
@@ -268,6 +269,8 @@ function createResolverWorker({
             chatId: delivery.chatId,
             messageIds: [job.statusMessageId, delivery.messageId],
             telegramId: job.telegramId,
+            vanishMessageId: delivery.messageId,
+            headline: formatHeadlineLine(result, metadata),
           });
         }
 

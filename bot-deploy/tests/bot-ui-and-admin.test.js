@@ -15,6 +15,7 @@ const {
   MAX_COPY_TEXT_LENGTH,
   renderProgressBar,
   buildProgressText,
+  buildVanishFrames,
   formatHeadlineLine,
   buildResultCardText,
   buildResultButtons,
@@ -25,7 +26,7 @@ const registerAdminCommands = require('../bot/commands/admin');
 const registerUserCommands = require('../bot/commands/user');
 const { createConfiguredBot } = require('../bot/app');
 const { PUBLIC_COMMANDS, ADMIN_ONLY_COMMANDS, ADMIN_MENU_COMMANDS, syncCommandMenus } = require('../bot/commands/public-commands');
-const { AUTO_DELETE_DELAY_MS, clearNonAdminUserChats } = require('../bot/services/message-expiry');
+const { AUTO_DELETE_DELAY_MS, playVanishAnimation, clearNonAdminUserChats } = require('../bot/services/message-expiry');
 
 function matchFilter(doc, filter = {}) {
   for (const [key, expected] of Object.entries(filter)) {
@@ -847,4 +848,55 @@ test('announcement template, maintenance broadcasts, /chat clean, and role-separ
   assert.equal(userHelp.replies[0].text.includes('/chat clean all'), false);
   assert.equal(userHelp.replies[0].text.includes('/broadcast'), false);
   assert.ok(userHelp.replies[0].text.includes('/b URL - Resolve GDFlix'));
+});
+
+test('buildVanishFrames and playVanishAnimation animate dissolve progression without throwing on Telegram rate limits', async () => {
+  const frames = buildVanishFrames({ headline: 'Test <Movie>.mkv [2 GB]' });
+  assert.equal(frames.length, 4);
+  assert.ok(frames[0].includes('80%'));
+  assert.ok(frames[0].includes('Test &lt;Movie&gt;.mkv [2 GB]'));
+  assert.ok(frames[0].includes(FOOTER));
+  assert.ok(frames[1].includes('50%'));
+  assert.ok(frames[2].includes('20%'));
+  assert.ok(frames[3].includes('0%'));
+  assert.ok(frames[3].includes('Vanished'));
+
+  const seen = [];
+  const okBot = {
+    telegram: {
+      async editMessageText(chatId, messageId, _inlineId, text, extra) {
+        seen.push({ chatId, messageId, text, extra });
+      },
+    },
+  };
+  const edited = await playVanishAnimation({
+    bot: okBot,
+    chatId: 500,
+    messageId: 77,
+    headline: 'Clip.mkv [500 MB]',
+    frameDelayMs: 0,
+  });
+  assert.equal(edited, true);
+  assert.equal(seen.length, 4);
+  assert.deepEqual(seen[0].extra.reply_markup, { inline_keyboard: [] });
+
+  let calls = 0;
+  const limitedBot = {
+    telegram: {
+      async editMessageText() {
+        calls += 1;
+        const err = new Error('Too Many Requests');
+        err.response = { parameters: { retry_after: 5 }, description: 'Too Many Requests: retry after 5' };
+        throw err;
+      },
+    },
+  };
+  const aborted = await playVanishAnimation({
+    bot: limitedBot,
+    chatId: 500,
+    messageId: 78,
+    frameDelayMs: 0,
+  });
+  assert.equal(aborted, false);
+  assert.equal(calls, 1);
 });

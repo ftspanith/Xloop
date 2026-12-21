@@ -202,13 +202,22 @@ test('worker schedules and executes 30s auto-delete on delivered download cards'
     { jobId: 'job-del-1', telegramId: 321, chatId: 321, statusMessageId: 88, sourceUrl: 'https://gdflix.vip/file/del', status: 'pending', priority: 0, createdAt: new Date() },
     { jobId: 'job-del-1', telegramId: 321, chatId: 321, statusMessageId: 88, status: 'queued' }
   );
+  const events = [];
   const deleted = [];
   const edited = [];
   const bot = {
     telegram: {
-      async editMessageText(id, msgId, _inlineId, text, extra) { edited.push({ id, msgId, text, extra }); return { message_id: msgId }; },
+      async editMessageText(id, msgId, _inlineId, text, extra) {
+        const entry = { id, msgId, text, extra };
+        edited.push(entry);
+        events.push({ type: 'edit', text });
+        return { message_id: msgId };
+      },
       async sendMessage(id, text, extra) { return { message_id: 89, id, text, extra }; },
-      async deleteMessage(chatId, messageId) { deleted.push({ chatId, messageId }); },
+      async deleteMessage(chatId, messageId) {
+        deleted.push({ chatId, messageId });
+        events.push({ type: 'delete', chatId, messageId });
+      },
     },
   };
   const worker = createResolverWorker({
@@ -228,12 +237,21 @@ test('worker schedules and executes 30s auto-delete on delivered download cards'
   });
 
   worker.start();
-  await new Promise(resolve => setTimeout(resolve, 65));
+  await new Promise(resolve => setTimeout(resolve, 120));
   await worker.stop();
 
-  const finalEdit = edited[edited.length - 1];
-  assert.ok(finalEdit.text.includes('Auto-deletes in 1s'));
+  const cardEditIdx = edited.findIndex(item => item.text.includes('Auto-deletes in'));
+  assert.ok(cardEditIdx >= 0);
+  const vanishEdits = edited.slice(cardEditIdx + 1);
+  assert.equal(vanishEdits.length, 4);
+  assert.ok(vanishEdits[0].text.includes('Vanishing'));
+  assert.ok(vanishEdits[0].text.includes('AutoDelete.mkv [1.2 GB]'));
+  assert.deepEqual(vanishEdits[0].extra?.reply_markup?.inline_keyboard, []);
+  assert.ok(vanishEdits[1].text.includes('Fading'));
+  assert.ok(vanishEdits[2].text.includes('Dissolving'));
+  assert.ok(vanishEdits[3].text.includes('Vanished'));
   assert.ok(deleted.some(item => item.chatId === 321 && item.messageId === 88));
+  assert.equal(events[events.length - 1].type, 'delete');
 
   // Verify createExpiryManager default delay constant is 30000ms.
   const defaultExpiry = createExpiryManager({ db, bot });
