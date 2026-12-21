@@ -12,6 +12,29 @@ const {
 const { validatePosterUrl } = require('../utils/poster-validation');
 const { parseMessageBlock } = require('../utils/parser');
 
+
+test('series pack shorthand searches the Unstoppable with NBK catalogue title first', () => {
+  const candidates = buildImportTitleCandidates({
+    title: 'Unstoppable',
+    rawTitle: 'UNSTOPPABLE S04 [E01 - 11] - Jani',
+    packTitle: 'Unstoppable',
+    isSeries: true,
+    contentType: 'series',
+    downloads: [{ filename: 'Unstoppable.2023.S04E01.1080p.WEB-DL.mkv' }],
+  });
+
+  assert.deepEqual(candidates, ['Unstoppable with NBK', 'Unstoppable']);
+});
+
+test('the Unstoppable with NBK alias is not applied to movie imports', () => {
+  const candidates = buildImportTitleCandidates({
+    title: 'Unstoppable',
+    contentType: 'movie',
+  });
+
+  assert.deepEqual(candidates, ['Unstoppable']);
+});
+
 test('filename fallback cleans a noisy Operation Mole release into a searchable title', () => {
   const filename = 'O.M.Operation.Mole.Udhiram.The.Blood.Wood.2026.1080p.NF.WEB-DL.TEL-HIN-TAM-KAN-MAL.DDP5.1.H.264-ALiEN.mkv';
   const candidates = buildImportTitleCandidates({
