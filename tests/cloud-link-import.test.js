@@ -158,6 +158,8 @@ test('Add Content expands a season pack into individual episode links and uses s
   const root = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(root, 'public', 'admin', 'add-movie.html'), 'utf8');
   const route = fs.readFileSync(path.join(root, 'routes', 'import.js'), 'utf8');
+  const moviesRoute = fs.readFileSync(path.join(root, 'routes', 'movies.js'), 'utf8');
+  const manager = fs.readFileSync(path.join(root, 'public', 'admin', 'manager.html'), 'utf8');
   const flowStart = html.indexOf('async function scrapeAddContentCloudLink()');
   const flowEnd = html.indexOf('function cancelAddContentCloudPreview()', flowStart);
   const flow = html.slice(flowStart, flowEnd);
@@ -178,6 +180,8 @@ test('Add Content expands a season pack into individual episode links and uses s
   assert.ok(flow.includes('for (const entry of episodeEntries)'));
   assert.ok(flow.includes("packTitle: isPack ? scraped.title : ''"));
   assert.ok(flow.includes('meta?.seasonPoster'));
+  assert.ok(html.includes('payload.refreshMetadata = true'));
+  assert.ok(html.includes('payload.seasonPoster = cloudDraftAtSubmit.meta.seasonPoster ||'));
   assert.ok(flow.includes('isPack ?'));
   assert.ok(flow.includes('episodes'));
   assert.ok(html.includes('requestSubmit()'));
@@ -187,10 +191,17 @@ test('Add Content expands a season pack into individual episode links and uses s
   assert.match(bulkRoute, /expandGdflixPackLink\(/);
   assert.match(bulkRoute, /_gdflixPackEntry/);
   assert.match(bulkRoute, /packStats/);
+  assert.ok(bulkRoute.includes('const packContext = parsedBlock || {}'));
+  assert.ok(bulkRoute.includes('packContext.contentType'));
   assert.match(route, /const explicitSeries = Boolean\(isSeries \|\| season != null\)/);
   assert.ok(route.includes('rawTitle: packTitle || rawTitle || title'));
   assert.ok(route.includes('packTitle: packTitle || null'));
   assert.match(route, /seasonPoster:\s*\(meta\.seasonPoster \|\| ''\)/);
+  assert.ok(moviesRoute.includes('isSafeMetadataRefresh(doc, metaPatch)'));
+  assert.ok(moviesRoute.includes('doc.tmdbId = String(metaPatch.tmdbId)'));
+  assert.ok(moviesRoute.includes("['s' + seasonNumber]: seasonPoster"));
+  assert.ok(manager.includes("sort: 'updatedAt'"));
+  assert.ok(manager.includes('recently added or updated first'));
   assert.match(html, /@keyframes aciReveal/);
   assert.match(html, /@keyframes aciSuccess/);
   assert.match(html, /prefers-reduced-motion:\s*reduce/);
