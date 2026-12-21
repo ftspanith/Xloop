@@ -1340,10 +1340,7 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     const sd = seasons[currentSeason];
     const availability = getSeasonEpisodeAvailability(sd);
     if (availability.individualCount === 0 && availability.hasPack) {
-      const packText = availability.packEpisodeCount
-        ? `Full season pack · ${availability.packEpisodeCount} episodes`
-        : 'Full season pack available';
-      badge.innerHTML = `<span class="wp-season-status-pack">${packText}</span>`;
+      badge.innerHTML = '<span class="wp-season-status-pack">Season Pack available</span>';
     } else if (availability.individualCount > 0) {
       const color = availability.individualCount >= availability.totalCount ? '#79c98a' : 'var(--accent)';
       const packText = availability.hasPack
@@ -1357,28 +1354,26 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
 
   function renderSeasons() {
     if (!seasonTabs) return;
-    let html = Object.keys(seasons).sort((a,b) => a-b).map((s, idx) => {
+    const html = Object.keys(seasons).sort((a, b) => a - b).map((s, idx) => {
       const delay = (idx * 0.04).toFixed(2);
       const isActive = s == currentSeason ? 'active' : '';
       const sd = seasons[s];
       const availability = getSeasonEpisodeAvailability(sd);
-      const hasEpisodes = availability.individualCount > 0;
-      const countLabel = hasEpisodes
+      const countLabel = availability.totalCount > 0
         ? `${availability.individualCount}/${availability.totalCount}`
-        : (availability.packEpisodeCount ? `${availability.packEpisodeCount} EP` : '');
-      const countColor = hasEpisodes && availability.individualCount >= availability.totalCount
-        ? 'is-complete'
-        : (hasEpisodes ? 'is-partial' : 'is-pack');
-      const packLabel = availability.hasPack
-        ? `<span class="season-pack-badge">${hasEpisodes ? (availability.packEpisodeCount ? 'PACK ' + availability.packEpisodeCount : 'PACK') : 'PACK'}</span>`
         : '';
+      const countColor = availability.individualCount > 0 &&
+        availability.individualCount >= availability.totalCount
+          ? 'is-complete'
+          : (availability.individualCount > 0 ? 'is-partial' : 'is-empty');
       const countBadge = countLabel
         ? `<span class="season-count-badge ${countColor}">${countLabel}</span>`
         : '';
+
       return `
         <button class="season-btn ${isActive}" style="animation-delay:${delay}s" onclick="selectSeason(${s})" aria-pressed="${isActive ? 'true' : 'false'}">
           <span class="season-btn-label">Season ${s}${sd.year ? ' · ' + sd.year : ''}</span>
-          <span class="season-btn-badges">${countBadge}${packLabel}</span>
+          <span class="season-btn-badges">${countBadge}</span>
         </button>
       `;
     }).join('');
@@ -1396,9 +1391,9 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     // Show Season Pack button at the top if we have one
     if (sd.packs && sd.packs.length > 0) {
       html += `
-        <button class="ep-btn pack-btn" onclick="selectSeasonPack(${currentSeason})" title="Full Season Pack Download">
-          <span>Full Season Pack</span>
-          <span class="ep-pack-subline">${sd.packs.length} file${sd.packs.length > 1 ? 's' : ''}${getSeasonEpisodeAvailability(sd).packEpisodeCount ? ' · ' + getSeasonEpisodeAvailability(sd).packEpisodeCount + ' episodes' : ''}</span>
+        <button class="ep-btn pack-btn" onclick="selectSeasonPack(${currentSeason})" title="Season Pack Download">
+          <span>Season Pack</span>
+          <span class="ep-pack-subline">${sd.packs.length} file${sd.packs.length > 1 ? 's' : ''}</span>
         </button>`;
     }
 
