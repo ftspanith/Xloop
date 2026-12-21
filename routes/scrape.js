@@ -961,6 +961,32 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
       ? String(incomingSourceAccount)
       : '';
 
+    // Expand GDFlix pack folders before applying the normal provider validation and
+    // MongoDB deduplication path. The /pack URL itself is never saved as a media file.
+    const packStats = { packs: 0, expanded: 0, found: 0, skipped: 0, errors: [] };
+    const expandedInputLinks = [];
+    for (const entry of links) {
+      if (!entry || !isGdflixPackUrl(entry.url)) {
+        expandedInputLinks.push(entry);
+        continue;
+      }
+      packStats.packs++;
+      const expanded = await expandGdflixPackLink(entry);
+      packStats.expanded += expanded.links.length;
+      packStats.found += expanded.found || 0;
+      packStats.skipped += expanded.skipped || 0;
+      if (expanded.error) {
+        packStats.errors.push({ url: entry.url, message: expanded.error });
+        console.warn('[gdflix-pack] ' + entry.url + ': ' + expanded.error);
+      }
+      expandedInputLinks.push(...expanded.links);
+      if (await rejectIfAborted()) return;
+    }
+    links.splice(0, links.length, ...expandedInputLinks);
+    if (packStats.packs) {
+      console.log('[gdflix-pack] Expanded ' + packStats.expanded + ' episode links from ' + packStats.packs + ' pack page(s).');
+    }
+
     const incomingCount = links.length;
     const incomingUrls = new Set();
     const validLinks = [];
@@ -1044,6 +1070,7 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
           return res.status(422).json({
             message: 'No approved GDFlix, HubCloud or TMBCloud links found; existing extracted links were preserved.',
             rejectedLinks,
+            packStats,
           });
         }
         // Replace mode: delete all other batches (fresh start)
@@ -1064,14 +1091,17 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
       try { fs.unlinkSync(path.join(os.tmpdir(), 'shortlinks_report.json')); } catch(_) {}
       const modeNote = mergeMode ? ` [MERGE — total across all accounts: ${totalCount}]` : '';
       const filterNote = rejectedLinks ? ` Rejected ${rejectedLinks} unsupported website/provider links in this chunk.` : '';
+      const packNote = packStats.packs
+        ? ` Expanded ${packStats.expanded} episode links from ${packStats.packs} GDFlix pack(s); ${packStats.skipped} unclassified file link(s).`
+        : '';
       return res.json({
-        message: `[DONE] Extracted ${totalCount} links from ${messageCount || '?'} messages (${skipped || 0} skipped)${modeNote}.${filterNote} Saved to MongoDB. Run Full Pipeline now.`,
-        count: totalCount, batchId, mergeMode, rejectedLinks,
+        message: `[DONE] Extracted ${totalCount} links from ${messageCount || '?'} messages (${skipped || 0} skipped)${modeNote}.${packNote}${filterNote} Saved to MongoDB. Run Full Pipeline now.`,
+        count: totalCount, batchId, mergeMode, rejectedLinks, packStats,
       });
     }
 
     // Intermediate chunk — return batchId so client reuses it
-    return res.json({ batchId, uploadGeneration: Number(incomingUploadGeneration), inserted: insertedThisRequest, enriched: enrichedThisRequest });
+    return res.json({ batchId, uploadGeneration: Number(incomingUploadGeneration), inserted: insertedThisRequest, enriched: enrichedThisRequest, packStats });
   } catch (err) {
     res.status(500).json({ message: `Save failed: ${err.message}` });
   }
