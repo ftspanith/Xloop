@@ -9,6 +9,30 @@ function compatibleType(candidateType, incomingType) {
   return candidate === 'movie';
 }
 
+function normalizeIdentityTitle(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+// Only a user-reviewed Cloud Link metadata match may replace a populated
+// identity. Require the same normalized title, compatible media type and a
+// plausible year so same-name films cannot hijack series metadata.
+function isSafeMetadataRefresh(existing, incoming = {}) {
+  if (!existing || incoming.refreshMetadata !== true) return false;
+  const currentTitle = normalizeIdentityTitle(existing.title);
+  const incomingTitle = normalizeIdentityTitle(incoming.title);
+  if (!currentTitle || currentTitle !== incomingTitle) return false;
+  if (!compatibleType(existing.type, incoming.type)) return false;
+
+  const currentYear = Number(existing.year) || null;
+  const incomingYear = Number(incoming.year) || null;
+  if (currentYear && incomingYear && Math.abs(currentYear - incomingYear) > 3) return false;
+  return true;
+}
+
 function selectExistingMovie(candidates, options = {}) {
   const rows = Array.isArray(candidates) ? candidates : [];
   const tmdbId = options.tmdbId == null ? '' : String(options.tmdbId).trim();
@@ -116,4 +140,4 @@ function mergeDownloadVariants(existingDownloads, incomingDownloads) {
   return { downloads: target, addedLinks, addedVariants, duplicateLinks };
 }
 
-module.exports = { compatibleType, selectExistingMovie, cleanFilename, sameFileVariant, mergeDownloadVariants };
+module.exports = { compatibleType, isSafeMetadataRefresh, normalizeIdentityTitle, selectExistingMovie, cleanFilename, sameFileVariant, mergeDownloadVariants };
