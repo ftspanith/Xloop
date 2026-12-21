@@ -1386,6 +1386,14 @@
         isTrending,
         downloads,
       };
+      // Add-from-Cloud is a reviewed import, so let the server replace stale
+      // metadata on an exact matching entry and persist the Sxx artwork/year.
+      if (cloudDraftAtSubmit?.metadataMatched && cloudDraftAtSubmit.meta) {
+        payload.refreshMetadata = true;
+        payload.seasonNumber = Number(cloudDraftAtSubmit.scraped?.season) || null;
+        payload.seasonPoster = cloudDraftAtSubmit.meta.seasonPoster || '';
+        payload.seasonYear = cloudDraftAtSubmit.meta.seasonYear || null;
+      }
       if (activeType === 'series' || activeType === 'anime') {
         payload.totalSeasons = parseInt(document.getElementById('totalSeasons').value, 10) || 0;
       }
