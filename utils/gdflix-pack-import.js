@@ -139,7 +139,8 @@ function buildEpisodeEntries(records, packEntry = {}, pageTitle = '') {
   const detectedPack = detectSeasonPack(rawTitle + ' ' + pageTitle);
   const parentSeason = Number(packEntry.season || parentSignals.season || detectedPack.seasonStart) || null;
   const parentYear = Number(packEntry.messageYear || packEntry.year || extractYear([rawTitle, pageTitle])) || null;
-  const parentQuality = normalizeQuality(rawTitle) || packEntry.quality || 'HD';
+  const parsedParentQuality = normalizeQuality(rawTitle);
+  const parentQuality = parsedParentQuality !== 'HD' ? parsedParentQuality : (packEntry.quality || 'HD');
   const parentType = String(packEntry.contentType || packEntry.type || '').toLowerCase();
   const isAnime = parentType === 'anime' || /\banime\b/i.test(rawTitle + ' ' + pageTitle);
 
@@ -156,11 +157,12 @@ function buildEpisodeEntries(records, packEntry = {}, pageTitle = '') {
     const technicalText = descriptor;
     const parsedFileMeta = extractMediaMetadata(technicalText);
     const releaseMeta = detectReleaseMetadata(technicalText);
-    const quality = normalizeQuality(technicalText) || parentQuality || 'HD';
+    const parsedChildQuality = normalizeQuality(technicalText);
+    const quality = parsedChildQuality !== 'HD' ? parsedChildQuality : (parentQuality || 'HD');
     const size = sanitizeExtractedSize(extractSize(technicalText), '', title) || extractSize(technicalText) || '';
     const languageValues = detectAllLanguages(technicalText).filter(value => value && value !== 'Multi');
     const languageInfo = classifyLanguages(languageValues, technicalText);
-    const filenameHasUsefulMetadata = /(?:\bS\d{1,2}\s*E\d{1,4}\b|\b(?:EP?|Episode)\s*0*\d{1,4}\b|\.(?:mkv|mp4|avi|m2ts|mov|webm)\b|\b(?:2160p|1440p|1080p|720p|480p|WEB-DL|WEBRip|BluRay)\b)/i.test(technicalText);
+    const filenameHasUsefulMetadata = /\.(?:mkv|mp4|avi|m2ts|mov|webm)\b|\b(?:2160p|1440p|1080p|720p|480p|WEB-DL|WEBRip|BluRay)\b/i.test(technicalText);
     const filename = filenameHasUsefulMetadata
       ? normalizeReleaseFilename(technicalText)
       : normalizeReleaseFilename(title + '.S' + String(season).padStart(2, '0') + 'E' + String(episode).padStart(2, '0') + '.' + quality);
