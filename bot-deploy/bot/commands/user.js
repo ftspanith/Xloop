@@ -17,16 +17,16 @@ const MAX_BATCH_URLS = 5;
 function mainMenuRows() {
   return [
     [
-      { text: '⚡ Submit Link', callback_data: 'menu:submit', style: 'primary' },
-      { text: '🛡️ Verify Generated', callback_data: 'menu:verify', style: 'success' },
+      { text: 'Submit Link', callback_data: 'menu:submit', style: 'primary' },
+      { text: 'Verify Generated', callback_data: 'menu:verify', style: 'success' },
     ],
     [
-      Markup.button.callback('📦 My Jobs', 'menu:jobs'),
-      Markup.button.callback('🌐 Supported Sites', 'menu:sites'),
+      Markup.button.callback('My Jobs', 'menu:jobs'),
+      Markup.button.callback('Supported Sites', 'menu:sites'),
     ],
     [
-      Markup.button.callback('⚙️ Settings', 'menu:settings'),
-      Markup.button.callback('👤 Admin Contact', 'menu:contact'),
+      Markup.button.callback('Settings', 'menu:settings'),
+      Markup.button.callback('Admin Contact', 'menu:contact'),
     ],
   ];
 }
@@ -136,8 +136,8 @@ async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null)
   if (maintenance?.value?.enabled === true && !(await isAdmin(ctx, db))) {
     const customNotice = String(maintenance?.value?.message || '').trim();
     const notice = customNotice
-      ? `🛠️ Maintenance Mode\n\n${customNotice}`
-      : '🛠️ The bot is currently under maintenance. Please try again later.';
+      ? `Maintenance Mode\n\n${customNotice}`
+      : 'The bot is currently under maintenance. Please try again later.';
     return ctx.reply(branded(notice));
   }
 
@@ -166,7 +166,7 @@ async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null)
             sent.chat.id,
             sent.message_id,
             undefined,
-            branded('⚠️ Could not queue this link right now. Please try again.')
+            branded('Could not queue this link right now. Please try again.')
           ).catch(() => {});
         }
         throw enqueueError;
@@ -325,7 +325,7 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
     await ctx.answerCbQuery('Cancelled');
     return safeEditMessage(
       ctx,
-      branded(`✖ Cancelled queued job #${String(cancelledId).slice(0, 8)}`),
+      branded(`Cancelled queued job #${String(cancelledId).slice(0, 8)}`),
       []
     );
   });

@@ -52,7 +52,7 @@ function buildProgressText({
   const stage = stages[Math.max(0, Math.min(stages.length - 1, stageIndex))];
   const spinner = SPINNER_FRAMES[Math.abs(frameIndex) % SPINNER_FRAMES.length];
   const bar = renderProgressBar(stage.pct);
-  const title = mode === 'verify' ? '🛡️ Xloop Link Verifier' : '⚡ Xloop Link Resolver';
+  const title = mode === 'verify' ? 'Xloop Link Verifier' : 'Xloop Link Resolver';
   const quote = pickQuote(quoteIndex);
   const jobLine = jobCount > 1
     ? `Jobs: ${jobCount} queued`
@@ -75,7 +75,7 @@ function buildProgressReplyMarkup(jobIds = [], { includeStyles = true } = {}) {
   return {
     inline_keyboard: [[
       {
-        text: '✖ Cancel',
+        text: 'Cancel',
         ...(includeStyles ? { style: 'danger' } : {}),
         callback_data: `job:cancel:${String(jobIds[0]).slice(0, 36)}`,
       },
@@ -194,7 +194,7 @@ function formatHeadlineLine(result, metadata = {}) {
   const size = sanitizeSingleLine(
     metadata.sizeLabel || result?.sizeLabel || formatBytesLabel(metadata.contentLength || result?.contentLength)
   );
-  return size ? `🎬 ${filename} [${size}]` : `🎬 ${filename}`;
+  return size ? `${filename} [${size}]` : filename;
 }
 
 function buildResultCardText(result, metadata = {}) {
@@ -215,12 +215,12 @@ function buildResultCardText(result, metadata = {}) {
   if (Number(metadata.speedMbps) > 0) infoParts.push(`Speed: ${Number(metadata.speedMbps).toFixed(2)} Mbps`);
 
   const lines = [headline];
-  if (formatParts.length) lines.push(`🎞 ${formatParts.join(' • ')}`);
-  if (infoParts.length) lines.push(`⚡ ${infoParts.join(' | ')}`);
+  if (formatParts.length) lines.push(`Format: ${formatParts.join(' • ')}`);
+  if (infoParts.length) lines.push(infoParts.join(' | '));
 
   const mirrors = getDeliverableMirrors(result);
   if (mirrors.length > 1) {
-    lines.push(`🪞 ${mirrors.length} verified mirrors ready below`);
+    lines.push(`${mirrors.length} verified mirrors ready below`);
   }
 
   const hasLongUrl = mirrors.some(item => item.resolvedUrl.length > MAX_COPY_TEXT_LENGTH);
@@ -272,10 +272,10 @@ function buildResultButtons(result, { includeStyles = true, includeCopyText = tr
     const mirror = mirrors[index];
     const row = [];
     const copyAllowed = includeCopyText && mirror.resolvedUrl.length <= MAX_COPY_TEXT_LENGTH;
-    const copyText = index === 0 ? '📋 Copy Link' : `📋 Copy ${index + 1}`;
+    const copyText = index === 0 ? 'Copy Link' : `Copy ${index + 1}`;
     const downloadText = index === 0
-      ? '⬇️ Download'
-      : `⬇️ ${mirror.shortLabel}${mirror.speedMbps > 0 ? ` • ${mirror.speedMbps.toFixed(0)}M` : ''}`;
+      ? 'Download'
+      : `Download ${mirror.shortLabel}${mirror.speedMbps > 0 ? ` (${mirror.speedMbps.toFixed(0)}M)` : ''}`;
 
     if (copyAllowed) {
       row.push({

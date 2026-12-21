@@ -50,28 +50,28 @@ module.exports = function registerAdminCommands(bot, db) {
     const maintMsg = maintenance?.value?.message ? `\nMaintenance notice: ${maintenance.value.message}` : '';
 
     const text = branded(
-      '🛡️ Xloop Admin Dashboard\n\n' +
-      `👥 Active users: ${users}\n` +
-      `📦 Total jobs: ${jobs}\n` +
-      `⏳ Pending queue: ${pending}\n` +
-      `⚙️ Processing now: ${processing}\n` +
-      `⚠️ Errors (24h): ${errors}\n` +
-      `🛠️ Maintenance mode: ${maintEnabled ? 'ON' : 'OFF'}${maintMsg}\n\n` +
+      'Xloop Admin Dashboard\n\n' +
+      `Active users: ${users}\n` +
+      `Total jobs: ${jobs}\n` +
+      `Pending queue: ${pending}\n` +
+      `Processing now: ${processing}\n` +
+      `Errors (24h): ${errors}\n` +
+      `Maintenance mode: ${maintEnabled ? 'ON' : 'OFF'}${maintMsg}\n\n` +
       'Commands: /post, /maintenance, /broadcast, /adminconfig'
     );
 
     const inlineKeyboard = [
-      [{ text: '📢 Post Announcement', callback_data: 'admin:post_mode', style: 'primary' }],
+      [{ text: 'Post Announcement', callback_data: 'admin:post_mode', style: 'primary' }],
       [{
-        text: maintEnabled ? '🛠️ Maintenance: ON (Turn OFF)' : '🛠️ Maintenance: OFF (Turn ON)',
+        text: maintEnabled ? 'Maintenance: ON (Turn OFF)' : 'Maintenance: OFF (Turn ON)',
         callback_data: 'admin:toggle_maintenance',
         style: maintEnabled ? 'danger' : 'success'
       }],
       [
-        { text: '⚙️ Configuration', callback_data: 'admin:config' },
-        { text: '🔄 Requeue Stale', callback_data: 'admin:requeue' }
+        { text: 'Configuration', callback_data: 'admin:config' },
+        { text: 'Requeue Stale', callback_data: 'admin:requeue' }
       ],
-      [{ text: '⚠️ Error Status', callback_data: 'admin:errors' }]
+      [{ text: 'Error Status', callback_data: 'admin:errors' }]
     ];
 
     return { text, inlineKeyboard };
@@ -250,12 +250,12 @@ module.exports = function registerAdminCommands(bot, db) {
       return safeReply(
         ctx,
         branded(
-          `🛠️ Maintenance mode is currently ${enabled ? 'ON' : 'OFF'}.` +
+          `Maintenance mode is currently ${enabled ? 'ON' : 'OFF'}.` +
           `${current?.value?.message ? `\nCurrent message: ${current.value.message}` : ''}\n\n` +
           'Usage:\n/maintenance on [optional custom message]\n/maintenance off'
         ),
         [[{
-          text: enabled ? '🟢 Turn Maintenance OFF' : '🔴 Turn Maintenance ON',
+          text: enabled ? 'Turn Maintenance OFF' : 'Turn Maintenance ON',
           callback_data: 'admin:toggle_maintenance',
           style: enabled ? 'success' : 'danger'
         }]]
@@ -272,7 +272,7 @@ module.exports = function registerAdminCommands(bot, db) {
     const message = customMsg || current?.value?.message || '';
     await saveConfig('maintenance', { enabled, message }, ctx);
     return ctx.reply(branded(
-      `🛠️ Maintenance mode: ${enabled ? 'ON' : 'OFF'}` +
+      `Maintenance mode: ${enabled ? 'ON' : 'OFF'}` +
       `${enabled && message ? `\nNotice shown to users: ${message}` : ''}`
     ));
   });
@@ -343,12 +343,12 @@ module.exports = function registerAdminCommands(bot, db) {
   async function enterPostMode(ctx) {
     await setPostMode(ctx.from.id, true);
     const text = branded(
-      '📢 Admin Post Mode is ON\n\n' +
+      'Admin Post Mode is ON\n\n' +
       'Send your next message here (text, photo, video, document, or forwarded post).\n' +
       'You will get a preview with confirmation buttons before sending it to every active user.'
     );
     return safeReply(ctx, text, [
-      [{ text: '✖ Exit Post Mode', callback_data: 'admin:post_cancel', style: 'danger' }]
+      [{ text: 'Exit Post Mode', callback_data: 'admin:post_cancel', style: 'danger' }]
     ]);
   }
 
@@ -396,7 +396,7 @@ module.exports = function registerAdminCommands(bot, db) {
       { $set: { delivered, failed, blocked, status: 'completed', completedAt: new Date() } }
     );
     return ctx.reply(branded(
-      '✅ Broadcast completed.\n\n' +
+      'Broadcast completed.\n\n' +
       `Delivered: ${delivered}\nFailed: ${failed}\nDeactivated (blocked): ${blocked}`
     ));
   });
@@ -426,7 +426,7 @@ module.exports = function registerAdminCommands(bot, db) {
 
     await setPostMode(ctx.from.id, false);
     await ctx.answerCbQuery('Broadcasting to all users...');
-    await safeEditMessage(ctx, branded('⏳ Sending announcement to all active users...'), []);
+    await safeEditMessage(ctx, branded('Sending announcement to all active users...'), []);
 
     const { delivered, failed, blocked } = await broadcastToAllUsers({
       sourceChatId: draft.chatId,
@@ -441,7 +441,7 @@ module.exports = function registerAdminCommands(bot, db) {
     return safeEditMessage(
       ctx,
       branded(
-        '✅ Announcement broadcast completed!\n\n' +
+        'Announcement broadcast completed!\n\n' +
         `Delivered: ${delivered}\nFailed: ${failed}\nDeactivated (blocked): ${blocked}`
       ),
       []
@@ -458,7 +458,7 @@ module.exports = function registerAdminCommands(bot, db) {
     );
     await setPostMode(ctx.from.id, false);
     await ctx.answerCbQuery('Cancelled');
-    return safeEditMessage(ctx, branded('✖ Draft cancelled and Admin Post Mode exited.'), []);
+    return safeEditMessage(ctx, branded('Draft cancelled and Admin Post Mode exited.'), []);
   });
 
   bot.on('message', async (ctx, next) => {
@@ -490,12 +490,12 @@ module.exports = function registerAdminCommands(bot, db) {
     return safeReply(
       ctx,
       branded(
-        `📢 Ready to broadcast this post to ${activeCount} active user(s).\n\n` +
+        `Ready to broadcast this post to ${activeCount} active user(s).\n\n` +
         'Confirm below or cancel to exit Post Mode.'
       ),
       [
-        [{ text: '✅ Send to Everyone', callback_data: `admin:broadcast_confirm:${draftId}`, style: 'success' }],
-        [{ text: '✖ Cancel Draft', callback_data: `admin:broadcast_cancel:${draftId}`, style: 'danger' }]
+        [{ text: 'Send to Everyone', callback_data: `admin:broadcast_confirm:${draftId}`, style: 'success' }],
+        [{ text: 'Cancel Draft', callback_data: `admin:broadcast_cancel:${draftId}`, style: 'danger' }]
       ],
       { reply_to_message_id: ctx.message.message_id }
     );

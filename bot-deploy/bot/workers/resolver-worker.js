@@ -180,9 +180,9 @@ function createResolverWorker({
   }
 
   async function notifyFailure(job, result) {
-    const text = branded(`⚠️ Could not resolve this link.\n\n${userFacingFailure(result)}`);
+    const text = branded(`Could not resolve this link.\n\n${userFacingFailure(result)}`);
     const providerButton = /^https:\/\//i.test(String(job.sourceUrl || ''))
-      ? [{ inline_keyboard: [[{ text: '🔗 Open Original Link', style: 'primary', url: job.sourceUrl }]] }, { inline_keyboard: [[{ text: '🔗 Open Original Link', url: job.sourceUrl }]] }]
+      ? [{ inline_keyboard: [[{ text: 'Open Original Link', style: 'primary', url: job.sourceUrl }]] }, { inline_keyboard: [[{ text: 'Open Original Link', url: job.sourceUrl }]] }]
       : [undefined];
     return deliverCard(job, text, providerButton);
   }
@@ -272,7 +272,7 @@ function createResolverWorker({
         }
       }
       try {
-        await deliverCard(job, branded(`⚠️ Could not process this request (${safeCode}). Please try again later.`), [undefined]);
+        await deliverCard(job, branded(`Could not process this request (${safeCode}). Please try again later.`), [undefined]);
       } catch { /* A blocked bot chat must not stop the queue worker. */ }
     } finally {
       await animator.stop().catch(() => {});

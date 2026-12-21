@@ -263,7 +263,7 @@ test('ui-progress renders single-line headline, blue copy button, green download
     { filename: 'Awesome\nMovie.2026.1080p.mkv', resolvedUrl: 'https://cdn.example/file.mkv' },
     { sizeLabel: '2.45 GB' }
   );
-  assert.equal(headline, '🎬 Awesome Movie.2026.1080p.mkv [2.45 GB]');
+  assert.equal(headline, 'Awesome Movie.2026.1080p.mkv [2.45 GB]');
   assert.equal(headline.includes('\n'), false);
 
   const shortUrl = 'https://cdn.example/Awesome.Movie.2026.1080p.mkv?tok=abc';
@@ -272,7 +272,7 @@ test('ui-progress renders single-line headline, blue copy button, green download
     filename: 'Awesome.Movie.2026.1080p.mkv',
     sizeLabel: '2.45 GB',
   }, { provider: 'hubcloud', optionLabel: 'Cloudflare R2', speedMbps: 95.4 });
-  assert.ok(cardText.startsWith('🎬 Awesome.Movie.2026.1080p.mkv [2.45 GB]\n'));
+  assert.ok(cardText.startsWith('Awesome.Movie.2026.1080p.mkv [2.45 GB]\n'));
   assert.ok(cardText.endsWith('Powered by @Janigaduu'));
   assert.equal(cardText.includes(shortUrl), false);
 
@@ -353,7 +353,7 @@ test('worker updates statusMessageId in-place with animated completion card', as
   const finalEdit = edited[edited.length - 1];
   assert.equal(finalEdit.chatId, 500);
   assert.equal(finalEdit.messageId, 42);
-  assert.ok(finalEdit.text.includes('🎬 Final.mkv [1.80 GB]'));
+  assert.ok(finalEdit.text.includes('Final.mkv [1.80 GB]'));
   assert.ok(finalEdit.text.includes('Powered by @Janigaduu'));
   assert.equal(finalEdit.extra.reply_markup.inline_keyboard[0][0].style, 'primary');
   assert.equal(finalEdit.extra.reply_markup.inline_keyboard[0][1].style, 'success');

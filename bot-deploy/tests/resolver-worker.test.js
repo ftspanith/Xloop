@@ -80,7 +80,7 @@ test('worker sends verified URL to the submitting user but persists metadata onl
   assert.equal(JSON.stringify(db.job).includes('temporary'), false);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].id, 123);
-  assert.ok(sent[0].text.includes('🎬 video.mkv [1000 B]'));
+  assert.ok(sent[0].text.includes('video.mkv [1000 B]'));
   assert.ok(sent[0].text.includes('Powered by @Janigaduu'));
   assert.equal(sent[0].text.includes('token=temporary'), false);
   const buttons = sent[0].extra?.reply_markup?.inline_keyboard || [];
@@ -176,7 +176,7 @@ test('worker supports verify mode and sends alternate mirrors without persisting
   assert.equal(JSON.stringify(db.job).includes('MIRROR_SECRET'), false);
   assert.equal(JSON.stringify(db.job).includes('resolvedUrl'), false);
   assert.equal(sent.length, 1);
-  assert.ok(sent[0].text.includes('🎬 Movie.2026.1080p.HEVC.mkv [1 GB]'));
+  assert.ok(sent[0].text.includes('Movie.2026.1080p.HEVC.mkv [1 GB]'));
   assert.ok(sent[0].text.includes('Powered by @Janigaduu'));
   assert.equal(sent[0].text.includes('PRIMARY_SECRET'), false);
   assert.equal(sent[0].text.includes('MIRROR_SECRET'), false);
