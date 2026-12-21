@@ -1273,6 +1273,13 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
               dbRec.downloads[duplicateDownloadIndex].audioTracks = audioTracks;
               workingDirty = true;
             }
+            const savedPackDownload = dbRec.downloads[duplicateDownloadIndex] || {};
+            for (const field of ['isSeasonPack', 'seasonStart', 'seasonEnd']) {
+              if (newDl[field] != null && newDl[field] !== false && !savedPackDownload[field]) {
+                savedPackDownload[field] = newDl[field];
+                workingDirty = true;
+              }
+            }
             localSkipped++;
             continue;
           }
@@ -1379,7 +1386,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
           if (matchedIdx >= 0) {
             const matchedDownload = dbRec.downloads[matchedIdx] || {};
-            for (const field of ['source', 'container', 'bitDepth', 'audioChannels', 'codec', 'hdr', 'audio', 'filename', 'fileYear', 'isIMAX', 'aspectRatio', 'languageType', 'languageCount', 'releaseType', 'sourceDate']) {
+            for (const field of ['source', 'container', 'bitDepth', 'audioChannels', 'codec', 'hdr', 'audio', 'filename', 'fileYear', 'isIMAX', 'aspectRatio', 'languageType', 'languageCount', 'releaseType', 'sourceDate', 'isSeasonPack', 'seasonStart', 'seasonEnd']) {
               if (!matchedDownload[field] && newDl[field]) {
                 metaSet[`downloads.${matchedIdx}.${field}`] = newDl[field];
               }
