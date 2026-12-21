@@ -93,14 +93,32 @@ function collectPackAnchors(html, pageUrl) {
     const node = $(element);
     const attrs = element.attribs || {};
     const row = node.closest(ROW_SELECTOR);
-    const rowText = row.length ? row.text() : '';
+    const fallbackRowText = row.length ? row.text() : '';
     const ownText = node.text();
     const dataName = attrs['data-filename'] || attrs['data-file-name'] || attrs['data-name'] || attrs['data-title'] || '';
     const label = attrs.title || attrs['aria-label'] || dataName || ownText;
-    const context = [dataName, rowText, ownText, attrs.title, attrs['aria-label']]
-      .filter(Boolean).join(' ');
+
+    // Prefer the nearest DOM ancestor that describes exactly one episode.
+    // A whole card can contain every episode, so blindly using its text would
+    // assign the first episode number to every child link.
+    let episodeContext = '';
+    let probe = node;
+    for (let depth = 0; depth < 8 && probe && probe.length; depth++) {
+      const probeText = probe.text();
+      const markers = probeText.match(/(?:\bS\s*\d{1,2}[\s._-]*E\s*\d{1,4}\b|\b(?:EP|EPISODE)\s*0*\d{1,4}\b|(?:^|[\s._(\[])E\s*0*\d{1,4}(?=$|[\s._)\]-]))/gi) || [];
+      if (markers.length === 1) {
+        episodeContext = probeText;
+        break;
+      }
+      probe = probe.parent();
+    }
+    const labelHasEpisode = extractEpisodeNumbers(label).episode != null;
+    const context = labelHasEpisode
+      ? label
+      : [dataName, episodeContext || fallbackRowText, ownText, attrs.title, attrs['aria-label']]
+        .filter(Boolean).join(' ');
     for (const key of ['href', 'data-href', 'data-url', 'data-download-url', 'data-link']) {
-      if (attrs[key]) add(attrs[key], label, context);
+      if (attrs[key]) add(attrs[key], context, context);
     }
   });
 
