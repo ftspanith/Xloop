@@ -5,13 +5,33 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const importRoute = fs.readFileSync(path.join(__dirname, '../routes/import.js'), 'utf8');
-const { compatibleType, selectExistingMovie, mergeDownloadVariants, sameFileVariant } = require('../utils/import-matching');
+const { compatibleType, isSafeMetadataRefresh, selectExistingMovie, mergeDownloadVariants, sameFileVariant } = require('../utils/import-matching');
 
 test('series and anime can share a parent record, movies cannot', () => {
   assert.equal(compatibleType('anime', 'series'), true);
   assert.equal(compatibleType('series', 'anime'), true);
   assert.equal(compatibleType('movie', 'series'), false);
   assert.equal(compatibleType('series', 'movie'), false);
+});
+
+test('reviewed Cloud Link metadata can refresh a stale same-series identity', () => {
+  const existing = { title: 'Unstoppable', type: 'series', year: 2020, tmdbId: '99385' };
+  const incoming = {
+    title: 'Unstoppable',
+    type: 'series',
+    year: 2021,
+    tmdbId: '154823',
+    refreshMetadata: true,
+  };
+  assert.equal(isSafeMetadataRefresh(existing, incoming), true);
+});
+
+test('reviewed metadata refresh rejects title, media-type, year and unreviewed mismatches', () => {
+  const existing = { title: 'Unstoppable', type: 'series', year: 2020 };
+  assert.equal(isSafeMetadataRefresh(existing, { title: 'Unstoppable', type: 'movie', year: 2021, refreshMetadata: true }), false);
+  assert.equal(isSafeMetadataRefresh(existing, { title: 'Unstoppable 2', type: 'series', year: 2021, refreshMetadata: true }), false);
+  assert.equal(isSafeMetadataRefresh(existing, { title: 'Unstoppable', type: 'series', year: 2010, refreshMetadata: true }), false);
+  assert.equal(isSafeMetadataRefresh(existing, { title: 'Unstoppable', type: 'series', year: 2021 }), false);
 });
 
 test('TMDB identity takes priority over title ambiguity', () => {
