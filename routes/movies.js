@@ -526,18 +526,61 @@ async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
   doc.downloads = existing;
   doc.markModified('downloads');
 
-  // Backfill only missing metadata fields cleanly (never erase existing populated data)
-  if (!doc.tmdbId && metaPatch.tmdbId) doc.tmdbId = String(metaPatch.tmdbId);
-  if (!doc.imdbId && metaPatch.imdbId) doc.imdbId = String(metaPatch.imdbId);
-  for (const field of ['poster', 'backdrop', 'description', 'duration', 'originalLanguage', 'releaseDate', 'totalSeasons']) {
-    if (!doc[field] && metaPatch[field]) doc[field] = metaPatch[field];
+  // A metadata match reviewed in Add-from-Cloud is a deliberate identity refresh,
+  // not an untrusted scrape backfill. Only apply it when title, year and media type
+  // still agree with the existing card; this lets stale IDs/posters be corrected
+  // without allowing a same-name movie to overwrite a series (or vice versa).
+  const incomingType = String(metaPatch.type || doc.type || 'movie').toLowerCase();
+  const currentType = String(doc.type || 'movie').toLowerCase();
+  const sameTypeFamily = (incomingType === 'series' || incomingType === 'anime')
+    ? (currentType === 'series' || currentType === 'anime')
+    : incomingType === currentType;
+  const incomingTitle = cleanTitleForApi(metaPatch.title || '');
+  const currentTitle = cleanTitleForApi(doc.title || '');
+  const titleAgrees = !!(incomingTitle && currentTitle && stringSimilarity(incomingTitle, currentTitle) >= 0.9);
+  const incomingYear = parseInt(metaPatch.year, 10) || null;
+  const yearAgrees = !doc.year || !incomingYear || Math.abs(Number(doc.year) - incomingYear) <= 3;
+  const refreshReviewedMetadata = metaPatch.refreshMetadata === true
+    && sameTypeFamily && titleAgrees && yearAgrees;
+
+  if (refreshReviewedMetadata) {
+    if (metaPatch.tmdbId) doc.tmdbId = String(metaPatch.tmdbId);
+    if (metaPatch.imdbId) doc.imdbId = String(metaPatch.imdbId);
+    for (const field of ['title', 'poster', 'posterFallback', 'backdrop', 'description', 'duration', 'originalLanguage', 'releaseDate', 'totalSeasons']) {
+      if (metaPatch[field] !== undefined && metaPatch[field] !== null && metaPatch[field] !== '') {
+        doc[field] = metaPatch[field];
+      }
+    }
+    if (Array.isArray(metaPatch.genre) && metaPatch.genre.length) doc.genre = metaPatch.genre;
+    if (Number(metaPatch.rating) > 0) doc.rating = Number(metaPatch.rating);
+    if (incomingYear) doc.year = incomingYear;
+    if (incomingType === 'anime' || incomingType === 'series') doc.type = incomingType;
+
+    const seasonNumber = parseInt(metaPatch.seasonNumber, 10) || null;
+    const seasonPoster = String(metaPatch.seasonPoster || '').trim();
+    const seasonYear = parseInt(metaPatch.seasonYear, 10) || null;
+    if (seasonNumber && seasonPoster) {
+      doc.seasonPosters = { ...(doc.seasonPosters || {}), ['s' + seasonNumber]: seasonPoster };
+      doc.markModified('seasonPosters');
+    }
+    if (seasonNumber && seasonYear) {
+      doc.seasonYears = { ...(doc.seasonYears || {}), ['s' + seasonNumber]: seasonYear };
+      doc.markModified('seasonYears');
+    }
+  } else {
+    // Existing manual/automatic paths remain conservative: backfill only missing metadata.
+    if (!doc.tmdbId && metaPatch.tmdbId) doc.tmdbId = String(metaPatch.tmdbId);
+    if (!doc.imdbId && metaPatch.imdbId) doc.imdbId = String(metaPatch.imdbId);
+    for (const field of ['poster', 'backdrop', 'description', 'duration', 'originalLanguage', 'releaseDate', 'totalSeasons']) {
+      if (!doc[field] && metaPatch[field]) doc[field] = metaPatch[field];
+    }
+    if ((!doc.genre || !doc.genre.length) && Array.isArray(metaPatch.genre) && metaPatch.genre.length) {
+      doc.genre = metaPatch.genre;
+    }
+    if (!doc.rating && Number(metaPatch.rating) > 0) doc.rating = Number(metaPatch.rating);
+    if (!doc.year && metaPatch.year) doc.year = Number(metaPatch.year);
+    if (metaPatch.type === 'anime' && doc.type !== 'anime') doc.type = 'anime';
   }
-  if ((!doc.genre || !doc.genre.length) && Array.isArray(metaPatch.genre) && metaPatch.genre.length) {
-    doc.genre = metaPatch.genre;
-  }
-  if (!doc.rating && Number(metaPatch.rating) > 0) doc.rating = Number(metaPatch.rating);
-  if (!doc.year && metaPatch.year) doc.year = Number(metaPatch.year);
-  if (metaPatch.type === 'anime' && doc.type !== 'anime') doc.type = 'anime';
 
   try {
     const { recomputeAggregates } = require('../pipeline_full');
@@ -554,12 +597,26 @@ router.post('/', auth, async (req, res) => {
   try {
     const rawPayload = { ...(req.body || {}) };
     const forceNew = Boolean(rawPayload.forceNew);
+    const refreshMetadata = rawPayload.refreshMetadata === true;
+    const seasonNumber = parseInt(rawPayload.seasonNumber, 10) || null;
+    const seasonPoster = String(rawPayload.seasonPoster || '').trim();
+    const seasonYear = parseInt(rawPayload.seasonYear, 10) || null;
     delete rawPayload.forceNew;
+    delete rawPayload.refreshMetadata;
+    delete rawPayload.seasonNumber;
+    delete rawPayload.seasonPoster;
+    delete rawPayload.seasonYear;
 
     const payload = {
       ...rawPayload,
       downloads: normalizeIncomingDownloads(rawPayload.downloads || []),
     };
+    if (seasonNumber && seasonPoster) {
+      payload.seasonPosters = { ...(payload.seasonPosters || {}), ['s' + seasonNumber]: seasonPoster };
+    }
+    if (seasonNumber && seasonYear) {
+      payload.seasonYears = { ...(payload.seasonYears || {}), ['s' + seasonNumber]: seasonYear };
+    }
     const title = String(payload.title || '').trim();
     const year  = parseInt(payload.year, 10) || null;
     const urls  = payload.downloads.flatMap(d => (d.links || []).map(l => l.url)).filter(Boolean);
@@ -578,7 +635,13 @@ router.post('/', auth, async (req, res) => {
         urls,
       });
       if (match.best) {
-        const { doc, addedLinks } = await mergeDownloadsInto(match.best._id, payload.downloads, payload);
+        const { doc, addedLinks } = await mergeDownloadsInto(match.best._id, payload.downloads, {
+          ...payload,
+          refreshMetadata,
+          seasonNumber,
+          seasonPoster,
+          seasonYear,
+        });
         return res.status(200).json({ updated: true, matchReason: match.matchReason, addedLinks, movie: doc });
       }
     }
