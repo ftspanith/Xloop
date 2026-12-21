@@ -21,15 +21,26 @@ const {
 } = require('./core/utils/download-adapters/drivenext');
 const { enrichResolvedResult, extractReleaseTags } = require('./core/utils/link-metadata');
 
-// This is the same provider-aware resolver used by the Xloop web application.
-// It performs bounded HTTP inspection and file-response verification; it does
-// not execute browser JavaScript or bypass provider-required interactions.
+// The website is the source of truth for link resolution. Running the same
+// request through its production API keeps the bot on the exact site resolver
+// runtime, config, and provider flow instead of maintaining a second copy.
+const SITE_RESOLVER_URL = String(
+  process.env.XLOOP_SITE_RESOLVER_URL || 'https://xloop-rose.vercel.app/api/downloads/resolve'
+).trim();
+const SITE_RESOLVER_TIMEOUT_MS = Math.max(
+  5000,
+  Math.min(75000, Number(process.env.XLOOP_SITE_RESOLVER_TIMEOUT_MS) || 70000)
+);
+
+// Kept as a local fallback for temporary site-API/network outages and for
+// metadata inspection. The underlying code is synced from the website utils.
 const resolver = createDownloadLinkResolver();
 
 const ERROR_MESSAGES = Object.freeze({
   UNSUPPORTED_SOURCE_HOST: 'This host does not have a configured Xloop resolver adapter yet.',
   PROVIDER_INTERACTION_REQUIRED: 'The provider requires a normal on-site interaction or verification. Xloop will not bypass that step.',
   NO_WORKING_DOWNLOAD_LINK: 'The provider page was checked, but no verified direct download link was available.',
+  UPSTREAM_STATUS: 'The provider returned an error response while the website resolver was checking this link.',
   REQUEST_TIMEOUT: 'Link checking timed out. Please try again later.',
   REQUEST_ABORTED: 'The link check was cancelled.',
   REDIRECT_LOOP: 'The provider returned a redirect loop.',
@@ -54,13 +65,145 @@ function parseHttpUrl(input) {
 function formatResolverError(error) {
   const code = String(error?.code || 'RESOLVER_ERROR');
   const status = code === 'PROVIDER_INTERACTION_REQUIRED' ? 'INTERACTION_REQUIRED' : 'FAILED';
+  const httpStatus = Number(error?.statusCode) || 0;
+  const baseMessage = ERROR_MESSAGES[code] || String(error?.message || 'The resolver could not verify a download link for this request.');
   return {
     status,
     code,
-    message: ERROR_MESSAGES[code] || 'The resolver could not verify a download link for this request.',
+    message: httpStatus ? `${baseMessage} (Website API HTTP ${httpStatus})` : baseMessage,
     pagesVisited: Number(error?.pagesVisited) || 0,
     candidatesChecked: Number(error?.candidatesChecked) || 0,
   };
+}
+
+function isConfiguredSource(parsed) {
+  return Boolean(
+    isDriveNextHost(parsed.hostname)
+      || isDownloadWrapperHost(parsed.hostname)
+      || classifyResolverSource(parsed.hostname, resolver.baseDomains, resolver.intermediateDomains)
+  );
+}
+
+function attachAbortSignal(controller, signal) {
+  if (!signal) return () => {};
+  const abort = () => controller.abort(signal.reason);
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+  return () => signal.removeEventListener('abort', abort);
+}
+
+async function resolveThroughWebsite(input, options = {}) {
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  if (typeof fetchImpl !== 'function') {
+    const error = new Error('The production website resolver API is not reachable from this Node runtime.');
+    error.code = 'SITE_RESOLVER_UNAVAILABLE';
+    throw error;
+  }
+
+  const controller = new AbortController();
+  const removeAbortListener = attachAbortSignal(controller, options.signal);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, SITE_RESOLVER_TIMEOUT_MS);
+
+  try {
+    if (controller.signal.aborted) {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      throw error;
+    }
+
+    const body = { url: input };
+    if (options.mode === 'generated') body.mode = 'generated';
+
+    let response;
+    try {
+      response = await fetchImpl(SITE_RESOLVER_URL, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (cause) {
+      const error = new Error(timedOut
+        ? 'The production website resolver API timed out.'
+        : 'The production website resolver API could not be reached.');
+      error.code = timedOut ? 'REQUEST_TIMEOUT' : (options.signal?.aborted ? 'REQUEST_ABORTED' : 'SITE_RESOLVER_UNAVAILABLE');
+      error.cause = cause;
+      throw error;
+    }
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      const error = new Error(String(payload?.message || `Website resolver returned HTTP ${response.status}.`));
+      error.code = String(payload?.code || 'SITE_RESOLVER_HTTP_ERROR');
+      error.statusCode = Number(response.status) || 0;
+      error.pagesVisited = Number(payload?.pagesVisited) || 0;
+      error.candidatesChecked = Number(payload?.candidatesChecked) || 0;
+      throw error;
+    }
+
+    const resolvedUrl = String(payload?.resolvedUrl || '').trim();
+    if (!resolvedUrl || !/^https:\/\//i.test(resolvedUrl)) {
+      const error = new Error('The website resolver did not return a verified HTTPS download URL.');
+      error.code = String(payload?.code || 'NO_WORKING_DOWNLOAD_LINK');
+      throw error;
+    }
+
+    return enrichResolvedResult({
+      status: 'SUCCESS',
+      ...payload,
+      resolvedUrl,
+      verified: payload.verified === true,
+    });
+  } finally {
+    clearTimeout(timeout);
+    removeAbortListener();
+  }
+}
+
+async function resolveLocally(input, options = {}, mode = 'resolve') {
+  try {
+    let result;
+    if (mode === 'generated') {
+      try {
+        result = await resolver.resolve(input, { signal: options.signal });
+      } catch (error) {
+        if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
+        result = await verifyGeneratedDownloadUrl(input, { signal: options.signal });
+      }
+    } else {
+      result = await resolver.resolve(input, { signal: options.signal });
+    }
+    if (!result || !result.resolvedUrl) {
+      return { status: 'FAILED', code: 'NO_WORKING_DOWNLOAD_LINK', message: ERROR_MESSAGES.NO_WORKING_DOWNLOAD_LINK };
+    }
+    return enrichResolvedResult({ status: 'SUCCESS', ...result });
+  } catch (error) {
+    return formatResolverError(error);
+  }
+}
+
+function isSiteProviderFailure(result) {
+  return Boolean(result && (
+    result.code === 'UPSTREAM_STATUS'
+      || result.code === 'NO_WORKING_DOWNLOAD_LINK'
+      || result.code === 'PROVIDER_INTERACTION_REQUIRED'
+      || result.code === 'UNSUPPORTED_SOURCE_HOST'
+      || result.code === 'BLOCKED_HOST'
+      || result.code === 'UNSUPPORTED_REDIRECT_HOST'
+  ));
 }
 
 async function resolveUrl(input, options = {}) {
@@ -69,13 +212,26 @@ async function resolveUrl(input, options = {}) {
     return { status: 'FAILED', code: 'INVALID_URL', message: 'Please submit a valid HTTP or HTTPS URL.' };
   }
 
+  // Unsupported arbitrary hosts stay local and fail closed without asking the
+  // website to fetch an unconfigured page.
+  if (!isConfiguredSource(parsed)) {
+    return resolveLocally(parsed.href, options, 'resolve');
+  }
+
   try {
-    const result = await resolver.resolve(parsed.href, { signal: options.signal });
-    if (!result || !result.resolvedUrl) {
-      return { status: 'FAILED', code: 'NO_WORKING_DOWNLOAD_LINK', message: ERROR_MESSAGES.NO_WORKING_DOWNLOAD_LINK };
-    }
-    return enrichResolvedResult({ status: 'SUCCESS', ...result });
+    return await resolveThroughWebsite(parsed.href, options);
   } catch (error) {
+    if (options.signal?.aborted || error?.code === 'REQUEST_ABORTED') return formatResolverError(error);
+    if (isSiteProviderFailure({ code: error?.code })) return formatResolverError(error);
+    // Only use the local copy when the website API itself is unavailable or
+    // rate-limited. Provider-level failures are returned as-is, not retried.
+    if (error?.code === 'SITE_RESOLVER_UNAVAILABLE'
+        || error?.code === 'SITE_RESOLVER_HTTP_ERROR'
+        || error?.code === 'RATE_LIMITED'
+        || error?.code === 'REQUEST_TIMEOUT') {
+      const local = await resolveLocally(parsed.href, options, 'resolve');
+      if (local.status === 'SUCCESS' || local.status === 'INTERACTION_REQUIRED') return local;
+    }
     return formatResolverError(error);
   }
 }
@@ -87,18 +243,16 @@ async function verifyUrl(input, options = {}) {
   }
 
   try {
-    let result;
-    try {
-      result = await resolver.resolve(parsed.href, { signal: options.signal });
-    } catch (error) {
-      if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
-      result = await verifyGeneratedDownloadUrl(parsed.href, { signal: options.signal });
-    }
-    if (!result || !result.resolvedUrl) {
-      return { status: 'FAILED', code: 'NO_WORKING_DOWNLOAD_LINK', message: ERROR_MESSAGES.NO_WORKING_DOWNLOAD_LINK };
-    }
-    return enrichResolvedResult({ status: 'SUCCESS', ...result });
+    return await resolveThroughWebsite(parsed.href, { ...options, mode: 'generated' });
   } catch (error) {
+    if (options.signal?.aborted || error?.code === 'REQUEST_ABORTED') return formatResolverError(error);
+    if (isSiteProviderFailure({ code: error?.code })) return formatResolverError(error);
+    if (error?.code === 'SITE_RESOLVER_UNAVAILABLE'
+        || error?.code === 'SITE_RESOLVER_HTTP_ERROR'
+        || error?.code === 'RATE_LIMITED'
+        || error?.code === 'REQUEST_TIMEOUT') {
+      return resolveLocally(parsed.href, options, 'generated');
+    }
     return formatResolverError(error);
   }
 }
@@ -178,4 +332,4 @@ function getSupportedSites() {
   ];
 }
 
-module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites };
+module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites, resolveThroughWebsite };
