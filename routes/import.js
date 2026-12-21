@@ -413,9 +413,20 @@ router.post('/bulk', auth, async (req, res) => {
 
     for (const block of splitMultiTitleMessage(normText)) {
       const parsedBlock = parseMessageBlock(block);
-      const packLinks = (parsedBlock?.downloads || [])
+      const parsedPackLinks = (parsedBlock?.downloads || [])
         .flatMap(download => download.links || [])
         .filter(link => isGdflixPackUrl(link.url));
+      // parseMessageBlock intentionally filters non-file provider routes. Pack
+      // folders are control URLs, so detect them directly from message text too.
+      const rawPackLinks = String(block)
+        .split(String.fromCharCode(10))
+        .flatMap(line => line.split(' '))
+        .map(value => value.trim().replace(/[),.;]+$/, ''))
+        .filter(value => value.startsWith('https://') || value.startsWith('http://'))
+        .map(url => ({ url }))
+        .filter(link => isGdflixPackUrl(link.url));
+      const packLinks = [...new Map([...parsedPackLinks, ...rawPackLinks]
+        .map(link => [normalizeGdflixUrl(link.url), { ...link, url: normalizeGdflixUrl(link.url) }])).values()];
       if (!packLinks.length) {
         expandedMessages.push({ ...msgObj, text: block.trim() });
         continue;
@@ -434,6 +445,8 @@ router.post('/bulk', auth, async (req, res) => {
 
       for (const packLink of packLinks) {
         packStats.packs++;
+        const packContentType = String(parsedBlock.contentType || parsedBlock.type || '').toLowerCase() === 'anime'
+          ? 'anime' : 'series';
         const expanded = await expandGdflixPackLink({
           url: packLink.url,
           title: parsedBlock.title || '',
@@ -443,8 +456,8 @@ router.post('/bulk', auth, async (req, res) => {
           season: parsedBlock.season || null,
           quality: parsedBlock.quality || 'HD',
           language: parsedBlock.language || '',
-          type: 'series',
-          contentType: 'series',
+          type: packContentType,
+          contentType: packContentType,
           isSeries: true,
           isSeasonPack: true,
         });
@@ -467,6 +480,7 @@ router.post('/bulk', auth, async (req, res) => {
               title: entry.title || expanded.title || parsedBlock.title,
               rawTitle: parsedBlock.rawTitle || expanded.rawTitle || expanded.title,
               packTitle: entry.title || expanded.title || parsedBlock.title,
+              contentType: entry.contentType || entry.type || expanded.contentType || packContentType,
               year: entry.year || expanded.year || parsedBlock.year || null,
               messageYear: entry.messageYear || expanded.year || parsedBlock.messageYear || null,
               season: entry.season ?? expanded.season ?? parsedBlock.season ?? null,
@@ -511,8 +525,9 @@ router.post('/bulk', auth, async (req, res) => {
       parsed.year = packEntry.year || parsed.year || null;
       parsed.messageYear = packEntry.messageYear || parsed.messageYear || parsed.year || null;
       parsed.isSeries = true;
-      parsed.contentType = 'series';
-      parsed.type = 'series';
+      parsed.contentType = packEntry.contentType || 'series';
+      parsed.type = parsed.contentType;
+      parsed.isAnime = parsed.contentType === 'anime';
       parsed.isSeasonPack = true;
       parsed.season = packEntry.season ?? null;
       parsed.seasonStart = packEntry.seasonStart ?? parsed.season;
@@ -971,13 +986,15 @@ router.post('/cloud-preview', auth, async (req, res) => {
 // Used by Add Content (with optional autoDetect), bulk import, and Fix Posters.
 // Returns full metadata including poster, backdrop, isAnime, and detectedType.
 router.post('/fetch-meta', auth, async (req, res) => {
-  const { title, year, messageYear, yearCandidates = [], isSeries, autoDetect, season, filename, fileYear } = req.body;
+  const { title, rawTitle, packTitle, year, messageYear, yearCandidates = [], isSeries, autoDetect, season, filename, fileYear } = req.body;
   const explicitSeries = Boolean(isSeries || season != null);
   const { tmdbKey, omdbKey } = resolveKeys(req);
   if (!title) return res.status(400).json({ message: 'Title required' });
 
   const makeParsed = (seriesFlag) => ({
     title,
+    rawTitle: packTitle || rawTitle || title,
+    packTitle: packTitle || null,
     year: year ? parseInt(year, 10) : null,
     messageYear: messageYear ? parseInt(messageYear, 10) : (seriesFlag && year ? parseInt(year, 10) : null),
     yearCandidates: [...new Set([...(yearCandidates || []), year, fileYear]

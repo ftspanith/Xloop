@@ -293,7 +293,20 @@ test('/api/import/bulk splits mixed movie/series/anime paste into separate typed
   Module._load = function (request, parent, isMain) {
     if (request === 'express') return { Router: () => router };
     if (request === '../middleware/auth') return (_req, _res, next) => next();
-    if (request === 'axios') return { get: async () => { throw new Error('offline test'); } };
+    if (request === 'axios') return {
+      get: async (url) => {
+        if (String(url).includes('/pack/vinlandmix')) {
+          return {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+            data: '<html><head><title>Vinland Saga S01</title></head><body>' +
+              '<h1>Vinland Saga S01</h1><table><tr><td>Vinland.Saga.S01E01.2019.1080p.BluRay.REMUX.mkv [150.12GB]</td>' +
+              '<td><a href="/file/vinland-episode-01">Download</a></td></tr></table></body></html>',
+          };
+        }
+        throw new Error('unexpected external request in offline test: ' + url);
+      },
+    };
     if (request === '../models/Movie') return mockMovieModel;
     if (request === '../utils/tmdbSearch') return { searchTMDB: async () => null, searchOMDB: async () => null, stringSimilarity: () => 1 };
     if (request === '../pipeline_full') {
@@ -344,6 +357,11 @@ test('/api/import/bulk splits mixed movie/series/anime paste into separate typed
       { title: 'Vinland Saga', type: 'anime' },
     ]
   );
+  const animePackDoc = createdDocs.find(doc => doc.title === 'Vinland Saga');
+  assert.equal(animePackDoc.downloads.length, 1);
+  assert.equal(animePackDoc.downloads[0].season, 1);
+  assert.equal(animePackDoc.downloads[0].episode, 1);
+  assert.equal(animePackDoc.downloads[0].links[0].url, 'https://gdflix.dev/file/vinland-episode-01');
   assert.equal(body.updatedCount, 1);
   assert.equal(body.successCount, 2);
 });
