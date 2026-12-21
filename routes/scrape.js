@@ -1146,7 +1146,7 @@ async function getJsonMessages() {
 const SHORTENER_FILTER_RE = /gdtot\.|extralink\.|neolinks\.|gtlinks\.|bit\.ly|tinyurl\.com|gplinks\.co|vplink\.in|dtflix\.ink|dd-stream\.vercel\.app|driveleech\.|linkshost\.|shareus\.|ouo\.io|adf\.ly|youtu\.be|youtube\.com|t\.me|instafily\.|link\.sharechat/i;
 const SHORTENER_RE = SHORTENER_FILTER_RE;
 
-const COLLECTION_LINK_SELECT = 'title rawTitle year messageYear yearCandidates quality size filename fileYear language languageType languageCount host url bypassedUrl isSeries season episode contentType codec hdr audio source container bitDepth audioChannels audioTracks isRepack releaseType isIMAX aspectRatio runtimeMinutes duration certification sourceAccount';
+const COLLECTION_LINK_SELECT = 'title rawTitle year messageYear yearCandidates quality size filename fileYear language languageType languageCount host url bypassedUrl isSeries isSeasonPack seasonStart seasonEnd season episode contentType codec hdr audio source container bitDepth audioChannels audioTracks isRepack releaseType isIMAX aspectRatio runtimeMinutes duration certification sourceAccount';
 
 // ── GET /api/scrape/collection-search — search ExtractedLink by title (from uploaded JSON) ──
 router.get('/collection-search', auth, async (req, res) => {
