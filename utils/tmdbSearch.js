@@ -787,6 +787,22 @@ async function searchTMDB(title, year, isSeries, season, msgDate, imdbId, tmdbId
     };
   }
 
+  // Curated regional catalogue identity: Aha's Telugu talk show is listed as
+  // "Unstoppable" on Aha and "Unstoppable with NBK" on TMDB. A season-4
+  // pack is an unambiguous TV lookup; never let the same-name 2024 movie win.
+  if (isSeries && Number(season) === 4 && normalizeMatchTitle(cleanTitle) === 'unstoppable') {
+    const curated = await fetchWithRetry(() =>
+      tmdbGet(`${BASE}/tv/154823`, { append_to_response: 'external_ids' }, { timeout: 8000 })
+    );
+    if (curated?.data?.name) {
+      const extra = await fetchSeasonData('154823', 4, true);
+      const result = await buildResult(curated.data, true, extra, 100, 'aha-unstoppable-season-4');
+      result.title = 'Unstoppable';
+      result.canonicalTitle = curated.data.name || 'Unstoppable with NBK';
+      return finishSearch(result);
+    }
+  }
+
   // ── Fast path: TMDB ID hint ─────────────────────────────────────────────────
   if (tmdbIdHint) {
     for (const mt of (isSeries ? ['tv','movie'] : ['movie','tv'])) {
