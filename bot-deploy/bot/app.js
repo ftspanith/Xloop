@@ -5,6 +5,7 @@ const { BOT_TOKEN } = require('../config/env');
 const { trackUser } = require('./middleware/user-tracker');
 const { isAdmin } = require('./services/access');
 const { getMaintenanceState, formatMaintenanceUserNotice } = require('./services/maintenance');
+const { trackChatMessage } = require('./services/message-expiry');
 const { stripHtmlTags } = require('./services/ui-progress');
 const { reportError } = require('./services/error-monitor');
 const registerUserCommands = require('./commands/user');
@@ -29,9 +30,22 @@ async function createConfiguredBot(db, options = {}) {
   // while administrators keep full access for testing, upgrades, and deployments.
   bot.use(async (ctx, next) => {
     if (!ctx.from || ctx.from.is_bot) return next();
+    const admin = await isAdmin(ctx, db).catch(() => false);
+    if (!admin && ctx.chat?.type === 'private') {
+      if (ctx.message?.message_id) {
+        void trackChatMessage(db, ctx.chat.id, ctx.message.message_id, ctx.from.id);
+      }
+      const origReply = ctx.reply.bind(ctx);
+      ctx.reply = async (...args) => {
+        const res = await origReply(...args);
+        if (res?.message_id) void trackChatMessage(db, res.chat?.id ?? ctx.chat.id, res.message_id, ctx.from.id);
+        return res;
+      };
+    }
+
     try {
       const maintenance = await getMaintenanceState(db);
-      if (maintenance.enabled && !(await isAdmin(ctx, db))) {
+      if (maintenance.enabled && !admin) {
         const notice = formatMaintenanceUserNotice(maintenance);
         if (ctx.callbackQuery) {
           await ctx.answerCbQuery('Bot is currently under maintenance.', { show_alert: true }).catch(() => {});

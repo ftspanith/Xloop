@@ -20,6 +20,7 @@ const registerAdminCommands = require('../bot/commands/admin');
 const registerUserCommands = require('../bot/commands/user');
 const { createConfiguredBot } = require('../bot/app');
 const { PUBLIC_COMMANDS, ADMIN_ONLY_COMMANDS, ADMIN_MENU_COMMANDS, syncCommandMenus } = require('../bot/commands/public-commands');
+const { AUTO_DELETE_DELAY_MS, clearNonAdminUserChats } = require('../bot/services/message-expiry');
 
 function matchFilter(doc, filter = {}) {
   for (const [key, expected] of Object.entries(filter)) {
@@ -133,6 +134,16 @@ function createInMemoryDb(seed = {}) {
         if (!found) return null;
         applyUpdate(found, update);
         return { ...found };
+      },
+      async deleteMany(filter = {}) {
+        let deletedCount = 0;
+        for (let i = list.length - 1; i >= 0; i -= 1) {
+          if (matchFilter(list[i], filter)) {
+            list.splice(i, 1);
+            deletedCount += 1;
+          }
+        }
+        return { deletedCount };
       },
     };
   }
@@ -680,4 +691,42 @@ test('real Telegraf global maintenance gate blocks ALL non-admin commands, messa
   } finally {
     Telegram.prototype.callApi = origCallApi;
   }
+});
+
+test('clearNonAdminUserChats clears non-admin user messages while sparing admins and AUTO_DELETE_DELAY_MS defaults to 30s', async () => {
+  assert.equal(AUTO_DELETE_DELAY_MS, 30000);
+  const db = createInMemoryDb({
+    admins: [{ telegramId: 9103776756, active: true }],
+    users: [
+      { telegramId: 9103776756, isActive: true },
+      { telegramId: 2001, isActive: true },
+      { telegramId: 2002, isActive: true },
+    ],
+    bot_messages: [
+      { chatId: 9103776756, messageId: 10, createdAt: new Date() },
+      { chatId: 2001, messageId: 11, createdAt: new Date() },
+      { chatId: 2002, messageId: 12, createdAt: new Date() },
+    ],
+  });
+
+  const batchCalls = [];
+  const fakeBot = {
+    telegram: {
+      async deleteMessages(chatId, ids) { batchCalls.push({ chatId, ids }); },
+      async deleteMessage(chatId, id) { batchCalls.push({ chatId, ids: [id] }); },
+    },
+  };
+
+  const res = await clearNonAdminUserChats({
+    db,
+    bot: fakeBot,
+    adminIds: [9103776756],
+    maxSequentialId: 150,
+  });
+
+  assert.equal(res.usersCleared, 2);
+  assert.equal(res.adminsSkipped, 1);
+  assert.equal(batchCalls.some(c => c.chatId === 9103776756), false);
+  assert.ok(batchCalls.some(c => c.chatId === 2001 && c.ids.includes(11)));
+  assert.ok(batchCalls.some(c => c.chatId === 2002 && c.ids.includes(12)));
 });

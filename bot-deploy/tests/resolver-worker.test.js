@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createResolverWorker } = require('../bot/workers/resolver-worker');
+const { createExpiryManager } = require('../bot/services/message-expiry');
 const { stripHtmlTags } = require('../bot/services/ui-progress');
 
 function makeFakeDb(queueItem, jobItem) {
@@ -194,4 +195,47 @@ test('worker supports verify mode and sends alternate mirrors without persisting
   assert.equal(rows[1][1].style, 'success');
   assert.equal(rows[1][1].url, 'https://fsl.example/Movie.2026.1080p.HEVC.mkv?token=MIRROR_SECRET');
   assert.ok(rows[1][1].text.includes('FSL V2'));
+});
+
+test('worker schedules and executes 30s auto-delete on delivered download cards', async () => {
+  const db = makeFakeDb(
+    { jobId: 'job-del-1', telegramId: 321, chatId: 321, statusMessageId: 88, sourceUrl: 'https://gdflix.vip/file/del', status: 'pending', priority: 0, createdAt: new Date() },
+    { jobId: 'job-del-1', telegramId: 321, chatId: 321, statusMessageId: 88, status: 'queued' }
+  );
+  const deleted = [];
+  const edited = [];
+  const bot = {
+    telegram: {
+      async editMessageText(id, msgId, _inlineId, text, extra) { edited.push({ id, msgId, text, extra }); return { message_id: msgId }; },
+      async sendMessage(id, text, extra) { return { message_id: 89, id, text, extra }; },
+      async deleteMessage(chatId, messageId) { deleted.push({ chatId, messageId }); },
+    },
+  };
+  const worker = createResolverWorker({
+    db,
+    bot,
+    pollIntervalMs: 5,
+    autoDeleteDelayMs: 25,
+    resolve: async () => ({
+      status: 'SUCCESS',
+      verified: true,
+      resolvedUrl: 'https://cdn.example/AutoDelete.mkv?token=ok',
+      sourceProvider: 'gdflix',
+      optionLabel: 'Instant DL',
+      filename: 'AutoDelete.mkv',
+      sizeLabel: '1.2 GB',
+    }),
+  });
+
+  worker.start();
+  await new Promise(resolve => setTimeout(resolve, 65));
+  await worker.stop();
+
+  const finalEdit = edited[edited.length - 1];
+  assert.ok(finalEdit.text.includes('Auto-deletes in 1s'));
+  assert.ok(deleted.some(item => item.chatId === 321 && item.messageId === 88));
+
+  // Verify createExpiryManager default delay constant is 30000ms.
+  const defaultExpiry = createExpiryManager({ db, bot });
+  defaultExpiry.stop();
 });

@@ -7,6 +7,8 @@ const {
 } = require('../services/maintenance');
 const { branded } = require('../services/branding');
 const { safeReply, safeEditMessage, stripHtmlTags } = require('../services/ui-progress');
+const { clearNonAdminUserChats, trackChatMessage } = require('../services/message-expiry');
+const { ADMIN_IDS } = require('../../config/mongo-env');
 const { recoverStaleQueueJobs } = require('../../database/mongo');
 const { syncCommandMenus } = require('./public-commands');
 
@@ -92,24 +94,28 @@ module.exports = function registerAdminCommands(bot, db) {
     );
 
     const sendOne = async (id) => {
+      let res;
       if (sourceChatId && sourceMessageId) {
-        return bot.telegram.copyMessage(id, sourceChatId, sourceMessageId);
-      }
-      if (htmlMessage) {
+        res = await bot.telegram.copyMessage(id, sourceChatId, sourceMessageId);
+      } else if (htmlMessage) {
         try {
-          return await bot.telegram.sendMessage(id, htmlMessage, {
+          res = await bot.telegram.sendMessage(id, htmlMessage, {
             parse_mode: 'HTML',
             disable_web_page_preview: true,
           });
         } catch (htmlError) {
           const msg = String(htmlError?.response?.description || htmlError?.message || '');
           if (/can't parse entities/i.test(msg)) {
-            return bot.telegram.sendMessage(id, stripHtmlTags(htmlMessage), { disable_web_page_preview: true });
+            res = await bot.telegram.sendMessage(id, stripHtmlTags(htmlMessage), { disable_web_page_preview: true });
+          } else {
+            throw htmlError;
           }
-          throw htmlError;
         }
+      } else {
+        res = await bot.telegram.sendMessage(id, branded(textMessage));
       }
-      return bot.telegram.sendMessage(id, branded(textMessage));
+      if (res?.message_id) void trackChatMessage(db, id, res.message_id, id);
+      return res;
     };
 
     for await (const user of users) {
@@ -399,6 +405,25 @@ module.exports = function registerAdminCommands(bot, db) {
     const items = await db.collection('error_events').find({}).sort({ createdAt: -1 }).limit(10).toArray();
     const lines = items.map((item, i) => `${i + 1}. ${item.createdAt?.toISOString() || ''}\n${item.stage}\n${item.message}`);
     return ctx.reply(branded(lines.join('\n\n') || 'No recorded errors.'));
+  });
+
+  bot.command('clearusers', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const raw = valueAfterCommand(ctx);
+    const maxSequentialId = Math.max(0, Math.min(500, Number(raw) || 350));
+    await ctx.reply(branded('Clearing non-admin user chat history (admin chats kept intact)...'));
+    const stats = await clearNonAdminUserChats({
+      db,
+      bot,
+      adminIds: [...ADMIN_IDS, ctx.from.id],
+      maxSequentialId,
+    });
+    return ctx.reply(branded(
+      'User chat cleanup finished.\n\n' +
+      `Users cleared: ${stats.usersCleared}\n` +
+      `Admins skipped: ${stats.adminsSkipped}\n` +
+      `Delete batches sent: ${stats.batchesSent}`
+    ));
   });
 
   async function enterPostMode(ctx) {

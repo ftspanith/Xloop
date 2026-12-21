@@ -22,6 +22,7 @@ const ADMIN_ONLY_COMMANDS = Object.freeze([
   { command: 'cancelpost', description: 'Admin: exit post mode' },
   { command: 'maintenance', description: 'Admin: toggle maintenance mode & notice' },
   { command: 'broadcast', description: 'Admin: send text announcement to all users' },
+  { command: 'clearusers', description: 'Admin: clear non-admin user chats (keep admins)' },
   { command: 'adminconfig', description: 'Admin: view full bot configuration' },
   { command: 'requeue', description: 'Admin: recover stale processing jobs' },
   { command: 'addsite', description: 'Admin: add site to registry' },

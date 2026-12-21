@@ -21,6 +21,8 @@ const definitions = {
   bot_config: [{ key: 1 }],
   sites: [{ enabled: 1, name: 1 }],
   error_events: [{ fingerprint: 1, createdAt: -1 }],
+  message_expiry: [{ status: 1, deleteAt: 1 }],
+  bot_messages: [{ chatId: 1, createdAt: 1 }],
 };
 
 function makeDb(existing = {}) {

@@ -9,6 +9,7 @@ const {
   createProgressAnimator,
   stripHtmlTags,
 } = require('../services/ui-progress');
+const { AUTO_DELETE_DELAY_MS, createExpiryManager } = require('../services/message-expiry');
 
 function persistableMetadata(result) {
   // Do not persist resolvedUrl, signed query strings, cookies, or provider tokens.
@@ -72,12 +73,14 @@ function createResolverWorker({
   pollIntervalMs = 1500,
   leaseMs = 5 * 60 * 1000,
   concurrency = 1,
+  autoDeleteDelayMs = AUTO_DELETE_DELAY_MS,
 } = {}) {
   if (!db || !bot) throw new TypeError('Resolver worker requires db and bot.');
 
   const workerId = randomUUID();
   const controllers = new Set();
   const waiters = new Set();
+  const expiryManager = createExpiryManager({ db, bot, delayMs: autoDeleteDelayMs });
   let started = false;
   let stopped = false;
   let loops = [];
@@ -155,15 +158,21 @@ function createResolverWorker({
         let shouldRetryPlainEdit = false;
         for (const reply_markup of variants) {
           try {
-            await bot.telegram.editMessageText(targetChatId, messageId, undefined, body, {
+            const edited = await bot.telegram.editMessageText(targetChatId, messageId, undefined, body, {
               disable_web_page_preview: true,
               ...(mode ? { parse_mode: mode } : {}),
               ...(reply_markup ? { reply_markup } : {}),
             });
-            return 'sent';
+            return {
+              status: 'sent',
+              chatId: targetChatId,
+              messageId: Number(edited?.message_id || messageId) || null,
+            };
           } catch (error) {
             const msg = String(error?.response?.description || error?.message || '');
-            if (/message is not modified/i.test(msg)) return 'sent';
+            if (/message is not modified/i.test(msg)) {
+              return { status: 'sent', chatId: targetChatId, messageId: Number(messageId) || null };
+            }
             if (mode && /can't parse entities|unsupported/i.test(msg)) {
               shouldRetryPlainEdit = true;
               break;
@@ -178,12 +187,16 @@ function createResolverWorker({
       let shouldRetryPlainSend = false;
       for (const reply_markup of variants) {
         try {
-          await bot.telegram.sendMessage(targetChatId, body, {
+          const sent = await bot.telegram.sendMessage(targetChatId, body, {
             disable_web_page_preview: true,
             ...(mode ? { parse_mode: mode } : {}),
             ...(reply_markup ? { reply_markup } : {}),
           });
-          return 'sent';
+          return {
+            status: 'sent',
+            chatId: targetChatId,
+            messageId: Number(sent?.message_id) || null,
+          };
         } catch (error) {
           const msg = String(error?.response?.description || error?.message || '');
           if (mode && /can't parse entities|unsupported/i.test(msg)) {
@@ -191,13 +204,17 @@ function createResolverWorker({
             break;
           }
           if (/400|style|copy_text|reply_markup|inline_keyboard/i.test(msg)) continue;
-          return `failed: ${String(error?.code || error?.message || 'telegram_error').slice(0, 120)}`;
+          return {
+            status: `failed: ${String(error?.code || error?.message || 'telegram_error').slice(0, 120)}`,
+            chatId: targetChatId,
+            messageId: null,
+          };
         }
       }
       if (!shouldRetryPlainSend) break;
     }
 
-    return 'failed: telegram_button_fallback_exhausted';
+    return { status: 'failed: telegram_button_fallback_exhausted', chatId: targetChatId, messageId: null };
   }
 
   async function notifyFailure(job, result) {
@@ -205,7 +222,8 @@ function createResolverWorker({
     const providerButton = /^https:\/\//i.test(String(job.sourceUrl || ''))
       ? [{ inline_keyboard: [[{ text: 'Open Original Link', style: 'primary', url: job.sourceUrl }]] }, { inline_keyboard: [[{ text: 'Open Original Link', url: job.sourceUrl }]] }]
       : [undefined];
-    return deliverCard(job, text, providerButton);
+    const delivery = await deliverCard(job, text, providerButton);
+    return delivery.status;
   }
 
   async function processJob(job) {
@@ -233,14 +251,25 @@ function createResolverWorker({
 
       if (result.status === 'SUCCESS' && result.verified === true && typeof result.resolvedUrl === 'string' && /^https:\/\//i.test(result.resolvedUrl)) {
         const metadata = persistableMetadata(result);
-        const text = buildResultCardText(result, metadata);
+        const autoDeleteSeconds = autoDeleteDelayMs > 0 && (bot?.telegram?.deleteMessage || bot?.telegram?.deleteMessages)
+          ? Math.max(1, Math.round(autoDeleteDelayMs / 1000))
+          : 0;
+        const text = buildResultCardText(result, { ...metadata, autoDeleteSeconds });
         const replyMarkupVariants = [
           buildResultButtons(result, { includeStyles: true, includeCopyText: true }),
           buildResultButtons(result, { includeStyles: false, includeCopyText: true }),
           buildResultButtons(result, { includeStyles: false, includeCopyText: false }),
         ];
 
-        const deliveryStatus = await deliverCard(job, text, replyMarkupVariants, { parseMode: 'HTML' });
+        const delivery = await deliverCard(job, text, replyMarkupVariants, { parseMode: 'HTML' });
+        const deliveryStatus = delivery.status;
+        if (deliveryStatus === 'sent' && autoDeleteSeconds > 0) {
+          await expiryManager.scheduleDeletion({
+            chatId: delivery.chatId,
+            messageIds: [job.statusMessageId, delivery.messageId],
+            telegramId: job.telegramId,
+          });
+        }
 
         await updateJob(jobId, {
           status: deliveryStatus.startsWith('sent') ? 'resolved' : 'resolved_delivery_failed',
@@ -302,6 +331,7 @@ function createResolverWorker({
   }
 
   async function processNext() {
+    await expiryManager.sweepDue().catch(() => {});
     const job = await claimNext();
     if (!job) return false;
     await processJob(job);
@@ -336,6 +366,7 @@ function createResolverWorker({
 
   async function stop() {
     stopped = true;
+    expiryManager.stop();
     poke();
     for (const controller of controllers) controller.abort();
     await Promise.allSettled(loops);

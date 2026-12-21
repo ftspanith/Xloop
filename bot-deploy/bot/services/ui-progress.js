@@ -262,7 +262,10 @@ function buildResultCardText(result, metadata = {}) {
       return `<b>${branch} ${escapeHtml(item.displayLabel)}</b>${escapeHtml(speedText)} : <a href="${escapeHtmlAttr(item.resolvedUrl)}">Link</a>`;
     });
 
-    const quoteFooter = `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(FOOTER)}</blockquote>`;
+    const footerLine = Number(metadata.autoDeleteSeconds) > 0
+      ? `Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s • ${FOOTER}`
+      : FOOTER;
+    const quoteFooter = `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(footerLine)}</blockquote>`;
     return [...headerLines, '', ...branchLines, '', quoteFooter].join('\n');
   };
 
@@ -272,11 +275,14 @@ function buildResultCardText(result, metadata = {}) {
   }
 
   // Extremely rare ultra-long URLs: omit inline hrefs so HTML tags never get sliced mid-tag.
+  const fallbackFooter = Number(metadata.autoDeleteSeconds) > 0
+    ? `Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s • ${FOOTER}`
+    : FOOTER;
   const minimal = [
     `<b>┌ Filename :</b> <code>${escapeHtml(headline)}</code>`,
     '<b>└ Download Link :</b> Use button below',
     '',
-    `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(FOOTER)}</blockquote>`,
+    `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(fallbackFooter)}</blockquote>`,
   ].join('\n');
   return minimal.slice(0, 4000);
 }
