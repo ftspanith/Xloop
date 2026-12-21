@@ -971,13 +971,15 @@ router.post('/cloud-preview', auth, async (req, res) => {
 // Used by Add Content (with optional autoDetect), bulk import, and Fix Posters.
 // Returns full metadata including poster, backdrop, isAnime, and detectedType.
 router.post('/fetch-meta', auth, async (req, res) => {
-  const { title, year, messageYear, yearCandidates = [], isSeries, autoDetect, season, filename, fileYear } = req.body;
+  const { title, rawTitle, packTitle, year, messageYear, yearCandidates = [], isSeries, autoDetect, season, filename, fileYear } = req.body;
   const explicitSeries = Boolean(isSeries || season != null);
   const { tmdbKey, omdbKey } = resolveKeys(req);
   if (!title) return res.status(400).json({ message: 'Title required' });
 
   const makeParsed = (seriesFlag) => ({
     title,
+    rawTitle: packTitle || rawTitle || title,
+    packTitle: packTitle || null,
     year: year ? parseInt(year, 10) : null,
     messageYear: messageYear ? parseInt(messageYear, 10) : (seriesFlag && year ? parseInt(year, 10) : null),
     yearCandidates: [...new Set([...(yearCandidates || []), year, fileYear]
