@@ -58,3 +58,19 @@ test('builds episode-specific Mongo import rows using the parent season and titl
   assert.ok(entries.every(row => row.links === undefined));
   assert.equal(entries[0].size, '1.4GB');
 });
+
+test('inherits the parent season when pack rows only show Episode N labels', () => {
+  const entries = buildEpisodeEntries([
+    { url: 'https://gdflix.dev/file/episode-11', descriptor: 'Episode 11 - 1.4 GB 1080p WEB-DL' },
+  ], {
+    url: 'https://gdflix.dev/pack/parent',
+    title: 'UNSTOPPABLE',
+    rawTitle: 'UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]',
+    type: 'series',
+    contentType: 'series',
+    isSeries: true,
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].season, 4);
+  assert.equal(entries[0].episode, 11);
+});
