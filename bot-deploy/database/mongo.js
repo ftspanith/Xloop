@@ -18,7 +18,14 @@ function sameIndexKeys(actual, expected) {
 
 async function ensureCollectionIndexes(db, collectionName, definitions) {
   const collection = db.collection(collectionName);
-  const existing = await collection.listIndexes().toArray();
+  let existing = [];
+  try {
+    existing = await collection.listIndexes().toArray();
+  } catch (error) {
+    // listIndexes on a collection that has not been created yet returns
+    // NamespaceNotFound. createIndex below will create that collection.
+    if (error?.code !== 26 && error?.codeName !== 'NamespaceNotFound') throw error;
+  }
 
   for (const keys of definitions) {
     // Reuse any existing index with the same ordered key pattern. Atlas may

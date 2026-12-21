@@ -71,3 +71,25 @@ test('ensureBotIndexes creates only genuinely missing key patterns', async () =>
   assert.equal(db.calls.some(call => call.collection === 'queue' && Object.keys(call.keys).join(',') === 'jobId'), false);
   assert.equal(db.calls.some(call => call.collection === 'jobs' && Object.keys(call.keys).join(',') === 'jobId'), false);
 });
+
+test('ensureBotIndexes creates indexes when collections do not exist yet', async () => {
+  const calls = [];
+  const db = {
+    collection(name) {
+      return {
+        async listIndexes() {
+          const error = new Error('ns not found');
+          error.code = 26;
+          throw error;
+        },
+        async createIndex(keys) {
+          calls.push({ collection: name, keys });
+          return 'created';
+        },
+      };
+    },
+  };
+
+  await ensureBotIndexes(db);
+  assert.equal(calls.length, Object.values(definitions).reduce((sum, list) => sum + list.length, 0));
+});
