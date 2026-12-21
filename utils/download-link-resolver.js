@@ -229,19 +229,43 @@ function extractPageMediaMeta(html) {
   const source = String(html || '').slice(0, 500_000);
   if (!source) return { title: '', pageSize: '' };
   const $ = cheerio.load(source);
+  const stripSiteAffixes = raw => String(raw || '')
+    .replace(/^\s*(?:GDFlix|HubCloud|DriveNext)\s*[-|:]\s*/i, '')
+    .replace(/\s*[-|]\s*(?:GDFlix|HubCloud|DriveNext).*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const listNameItem = $('li.list-group-item')
+    .filter((_, el) => /^name\s*:/i.test($(el).text().trim()))
+    .first()
+    .text()
+    .replace(/^name\s*:\s*/i, '');
+  const cardHeader = $('.card-header')
+    .filter((_, el) => {
+      if ($(el).find('.card-body, ul, .list-group').length) return false;
+      const t = $(el).text().replace(/\s+/g, ' ').trim();
+      return Boolean(t && !/^(?:file\s*info(?:rmation)?|about\s*us.*)$/i.test(t));
+    })
+    .first()
+    .text();
+  const cleanHeading = $('h1, h2, h3')
+    .filter((_, el) => !$(el).find('.card-body, ul, .list-group').length)
+    .first()
+    .text();
   const titleCandidates = [
     $('.file-name, .filename, #file-name, #filename').first().text(),
+    listNameItem,
+    cardHeader,
     $('meta[property="og:title"]').attr('content'),
-    $('h1, h2, h3').first().text(),
+    cleanHeading,
     $('title').first().text(),
-  ].map(v => String(v || '').replace(/\s+/g, ' ').trim());
+  ].map(stripSiteAffixes);
   const rawTitle = titleCandidates.find(v =>
-    v && v.length > 2 && !/^(?:gdflix|hubcloud|drivenext|download|error|404|just a moment|cloudflare|file\s*info(?:rmation)?|download\s*(?:file|link|links)|mirror\s*links?)/i.test(v)
+    v && v.length > 2 && !/^(?:gdflix|hubcloud|drivenext|download|error|302\s*found|404|just a moment|cloudflare|file\s*info(?:rmation)?|download\s*(?:file|link|links)|mirror\s*links?)/i.test(v)
   ) || '';
   const visible = $('body').text().replace(/\s+/g, ' ').trim();
   const sizeMatch = visible.match(/(?:file\s*size|total\s*size|size)\s*[:=\-]?\s*(\d+(?:[.,]\d+)?\s*(?:TB|GB|MB|KB))/i);
   return {
-    title: rawTitle.replace(/\s*[-|]\s*(?:GDFlix|HubCloud|DriveNext).*$/i, '').slice(0, 220),
+    title: rawTitle.slice(0, 220),
     pageSize: sizeMatch ? sizeMatch[1].replace(/\s+/g, '').toUpperCase() : '',
   };
 }
@@ -436,7 +460,7 @@ function extractIndexCandidates(html, currentUrl) {
     }
     if (target.href === currentUrl || seen.has(target.href)) return;
 
-    const label = [
+    const matchText = [
       node.text(),
       node.attr('aria-label'),
       node.attr('title'),
@@ -445,10 +469,26 @@ function extractIndexCandidates(html, currentUrl) {
       node.attr('download'),
       target.pathname,
     ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-    if (!fileExtension.test(target.href) && !/\b(?:download|direct|mirror|file|server|r2|worker|cf|fsl|fast|instant|index)\b/i.test(label)) return;
+    if (IGNORED_DOWNLOAD_CONTROL_RE.test(matchText)) return;
+    if (!fileExtension.test(target.href) && !/\b(?:download|direct|mirror|file|server|r2|worker|cf|fsl|fast|instant|index)\b/i.test(matchText)) return;
+
+    const rawButtonLabel = [
+      node.text(),
+      node.attr('aria-label'),
+      node.attr('title'),
+      node.attr('data-server'),
+      node.attr('data-name'),
+    ].map(v => String(v || '').replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+
+    let cleanLabel = rawButtonLabel;
+    if (!cleanLabel || /^(?:download|get\s*link|click\s*here)$/i.test(cleanLabel)) {
+      if (/(?:^|\.)workers\.dev$/i.test(target.hostname)) cleanLabel = 'CF Worker';
+      else if (/(?:^|\.)(?:r2\.dev|r2\.cloudflarestorage\.com)$/i.test(target.hostname)) cleanLabel = 'Cloudflare R2';
+      else cleanLabel = cleanLabel || target.hostname;
+    }
 
     seen.add(target.href);
-    candidates.push({ href: target.href, label: String(label).slice(0, 160) });
+    candidates.push({ href: target.href, label: String(cleanLabel).slice(0, 120) });
   });
 
   return candidates;
@@ -604,7 +644,7 @@ function extractHubCloudServerLinks(html, currentUrl, domains = DEFAULT_INTERMED
     else if (isHubCloudHost(host, domains) && target.searchParams.has('id')) optionType = 'hubcloud-redirect';
     else if (/\bindex\b|\bfile\s+list\b|\blisting\b/.test(text) || /\/(?:index|wfile|list)\//i.test(target.pathname)) optionType = 'index';
     const isProviderPage = isHubCloudHost(host, domains) && (
-      optionType === 'hubcloud-redirect' || node.attr('id') === 'download' || /\/(?:drive|links?|download|hubcloud\.php|vcloud)\//i.test(target.pathname)
+      optionType === 'hubcloud-redirect' || node.attr('id') === 'download' || /\/(?:drive|video|links?|download|hubcloud\.php|vcloud)\//i.test(target.pathname)
     );
     const looksFileLike = fileExt.test(target.href)
       || isHubCloudRelatedMirrorHost(host)
@@ -1110,6 +1150,30 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
           let retryAfterMs = 0;
           if (/^\d+(?:\.\d+)?$/.test(retryAfter)) retryAfterMs = Math.max(0, Math.round(Number(retryAfter) * 1000));
           else if (retryAfter) { const retryAt = Date.parse(retryAfter); if (Number.isFinite(retryAt)) retryAfterMs = Math.max(0, retryAt - Date.now()); }
+          if (statusCode === 403) {
+            const errChunks = [];
+            let errBytes = 0;
+            response.on('data', chunk => {
+              if (errBytes < 1024) {
+                errChunks.push(chunk.subarray(0, 1024 - errBytes));
+                errBytes += chunk.length;
+              }
+            });
+            response.on('end', () => {
+              const errText = Buffer.concat(errChunks).toString('utf8');
+              const quotaExceeded = /downloadQuotaExceeded|download quota for this file has been exceeded/i.test(errText);
+              finish(null, {
+                ok: false,
+                statusCode,
+                reason: quotaExceeded ? 'download-quota-exceeded' : 'http-status',
+                retryAfterMs,
+              });
+            });
+            response.on('error', () => {
+              finish(null, { ok: false, statusCode, reason: 'http-status', retryAfterMs });
+            });
+            return;
+          }
           response.resume();
           finish(null, { ok: false, statusCode, reason: 'http-status', retryAfterMs });
           return;
@@ -1665,9 +1729,12 @@ async function withHubCloudProbeLock(rawUrl, task) {
       if (pageMeta.pageSize) winner.pageSize = pageMeta.pageSize;
       return winner;
     }
-    const error = new Error(candidates.length
-      ? 'HubCloud servers were checked, but none returned a verified direct download'
-      : 'No HubCloud Download page or server links were found');
+    const quotaBlocked = failedProbes.some(item => item.reason === 'download-quota-exceeded');
+    const error = new Error(quotaBlocked
+      ? 'HubCloud server download quota exceeded on provider backend (HTTP 403: Google Drive downloadQuotaExceeded).'
+      : candidates.length
+        ? 'HubCloud servers were checked, but none returned a verified direct download'
+        : 'No HubCloud Download page or server links were found');
     error.code = 'NO_WORKING_DOWNLOAD_LINK';
     error.probeDiagnostics = failedProbes.slice(0, 12);
     throw error;
@@ -2044,21 +2111,42 @@ async function withHubCloudProbeLock(rawUrl, task) {
         return probeCandidate(candidate.href, 'cloud', candidate.label);
       }
 
-      // Index links are listing pages, not files. Read the listing once and
-      // verify file-like, worker, and server anchors found on that page.
+      // Index links (/wfile/, /zfile/, ?type=1, ...) are listing pages, not files.
+      // Expand nested tabs cleanly and probe discovered worker/server/file links.
       async function tryIndexCandidate(candidate) {
         const parsed = new URL(candidate.href);
         if (isHostWithinAnyDomain(parsed.hostname, baseDomains)
             && /\/(?:wfile|zfile|index|list)\//i.test(parsed.pathname)) {
           try {
-            const indexPage = await fetchProviderPage(candidate.href);
+            const indexQueue = [candidate.href];
+            const visitedIndexPages = new Set();
             const mergedMap = new Map();
-            for (const item of extractIndexCandidates(indexPage.response.body, indexPage.url)) {
-              mergedMap.set(item.href, { ...item, optionType: 'index' });
+
+            while (indexQueue.length && visitedIndexPages.size < 3) {
+              const nextIndexUrl = indexQueue.shift();
+              if (visitedIndexPages.has(nextIndexUrl)) continue;
+              visitedIndexPages.add(nextIndexUrl);
+
+              const indexPage = await fetchProviderPage(nextIndexUrl);
+              const collected = [
+                ...extractIndexCandidates(indexPage.response.body, indexPage.url).map(item => ({ ...item, optionType: 'index' })),
+                ...extractDownloadOptions(indexPage.response.body, indexPage.url),
+              ];
+              for (const item of collected) {
+                let itemUrl;
+                try { itemUrl = new URL(item.href); } catch (_) { continue; }
+                const isNestedIndexPage = isHostWithinAnyDomain(itemUrl.hostname, baseDomains)
+                  && /\/(?:wfile|zfile|index|list)\//i.test(itemUrl.pathname);
+                if (isNestedIndexPage) {
+                  if (!visitedIndexPages.has(item.href) && indexQueue.length < 4) {
+                    indexQueue.push(item.href);
+                  }
+                  continue;
+                }
+                if (!mergedMap.has(item.href)) mergedMap.set(item.href, item);
+              }
             }
-            for (const item of extractDownloadOptions(indexPage.response.body, indexPage.url)) {
-              if (!mergedMap.has(item.href)) mergedMap.set(item.href, item);
-            }
+
             const indexCandidates = [...mergedMap.values()];
             const indexResults = await Promise.all(indexCandidates.slice(0, MAX_PARALLEL_CANDIDATES).map(async item => {
               try {

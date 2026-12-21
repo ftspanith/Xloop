@@ -1565,3 +1565,70 @@ test('GDFlix 302 into rotated HubCloud delegates cleanly and HubCloud force-scra
   assert.equal(result.resolvedUrl, finalWorker);
   assert.equal(result.filename, 'Forced.Movie.2026.1080p.mkv');
 });
+
+test('GDFlix /wfile/ index expands ?type=1 subtabs with clean CF Worker labels and strips GDFlix | / HubCloud wrapper titles', async () => {
+  const pageUrl = 'https://new12.gdflix.io/file/wfile-subtab';
+  const wfileUrl = 'https://new12.gdflix.io/wfile/wfile-subtab';
+  const type1Url = 'https://new12.gdflix.io/wfile/wfile-subtab?type=1';
+  const deadWorker = 'https://dead-w.sample.workers.dev/hash/new12.gdflix.io/Movie.mkv';
+  const liveWorker = 'https://live-w.sample.workers.dev/hash/new12.gdflix.io/Movie.mkv';
+
+  const gdMeta = extractPageMediaMeta(
+    '<html><head><title>GDFlix | Clean.Film.2026.mkv</title></head><body><h3>File Information</h3></body></html>'
+  );
+  assert.equal(gdMeta.title, 'Clean.Film.2026.mkv');
+
+  const hubMeta = extractPageMediaMeta(
+    '<h2><div class="card"><div class="card-header">Clean.Hub.2026.mkv</div><div class="card-body">File Size 12.5 GB</div></div></h2>'
+  );
+  assert.equal(hubMeta.title, 'Clean.Hub.2026.mkv');
+  assert.equal(hubMeta.pageSize, '12.5GB');
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) return htmlPage(`<a href="${wfileUrl}">GD Index Links</a>`);
+      if (url === wfileUrl) {
+        return htmlPage([
+          `<a class="btn btn-outline-info" href="${type1Url}">Server 1</a>`,
+          `<a class="btn btn-success" href="${deadWorker}">Download</a>`,
+        ].join(''));
+      }
+      if (url === type1Url) {
+        return htmlPage(`<a class="btn btn-success" href="${liveWorker}">Download</a>`);
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === liveWorker) {
+        return { ok: true, resolvedUrl: url, host: 'live-w.sample.workers.dev', redirects: 0, speedMbps: 50.5 };
+      }
+      return { ok: false, statusCode: 403, reason: 'http-status' };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, liveWorker);
+  assert.equal(result.optionLabel, 'CF Worker');
+});
+
+test('HubCloud reports downloadQuotaExceeded explicitly when direct workers return HTTP 403 quota limit', async () => {
+  const hubUrl = 'https://hubcloud.mov/video/quota123';
+  const genUrl = 'https://gamerxyt.com/hubcloud.php?host=hubvid&id=quota123';
+  const workerUrl = 'https://quota.sample.workers.dev/hash/Film.mkv';
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === hubUrl) return htmlPage(`<a href="${genUrl}">Generate Direct Download Link</a>`);
+      if (url === genUrl) return htmlPage(`<a href="${workerUrl}">Download File [10 GB]</a>`);
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, statusCode: 403, reason: 'download-quota-exceeded' }),
+  });
+
+  await assert.rejects(
+    resolver.resolve(hubUrl),
+    err => err && err.code === 'NO_WORKING_DOWNLOAD_LINK' && /quota exceeded/i.test(err.message)
+  );
+});

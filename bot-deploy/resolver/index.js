@@ -66,7 +66,10 @@ function formatResolverError(error) {
   const code = String(error?.code || 'RESOLVER_ERROR');
   const status = code === 'PROVIDER_INTERACTION_REQUIRED' ? 'INTERACTION_REQUIRED' : 'FAILED';
   const httpStatus = Number(error?.statusCode) || 0;
-  const baseMessage = ERROR_MESSAGES[code] || String(error?.message || 'The resolver could not verify a download link for this request.');
+  const specificQuota = code === 'NO_WORKING_DOWNLOAD_LINK' && /quota exceeded/i.test(String(error?.message || ''))
+    ? String(error.message)
+    : '';
+  const baseMessage = specificQuota || ERROR_MESSAGES[code] || String(error?.message || 'The resolver could not verify a download link for this request.');
   return {
     status,
     code,
@@ -231,7 +234,10 @@ async function resolveUrl(input, options = {}) {
         || error?.code === 'NO_WORKING_DOWNLOAD_LINK'
         || error?.code === 'UPSTREAM_STATUS') {
       const local = await resolveLocally(parsed.href, options, 'resolve');
-      if (local.status === 'SUCCESS' || local.status === 'INTERACTION_REQUIRED') return local;
+      if (local.status === 'SUCCESS' || local.status === 'INTERACTION_REQUIRED'
+          || (local.code === 'NO_WORKING_DOWNLOAD_LINK' && /quota exceeded/i.test(String(local.message || '')))) {
+        return local;
+      }
     }
     return formatResolverError(error);
   }
