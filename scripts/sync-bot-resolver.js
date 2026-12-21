@@ -14,6 +14,10 @@ const PAIRS = [
     path.join(ROOT, 'utils', 'download-adapters', 'drivenext.js'),
     path.join(ROOT, 'bot-deploy', 'resolver', 'core', 'utils', 'download-adapters', 'drivenext.js'),
   ],
+  [
+    path.join(ROOT, 'utils', 'download-adapters', 'gdflix.js'),
+    path.join(ROOT, 'bot-deploy', 'resolver', 'core', 'utils', 'download-adapters', 'gdflix.js'),
+  ],
 ];
 
 const CHECK_ONLY = process.argv.includes('--check');

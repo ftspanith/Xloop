@@ -16,6 +16,12 @@ const {
   hasGatedDriveNextAction,
   collectVerifiedMirrors,
 } = require('./download-adapters/drivenext');
+const {
+  extractGdflixPageScriptUrls,
+  extractGdflixScriptCandidates,
+  extractGdflixInlineScriptCandidates,
+  dedupeGdflixScriptCandidates,
+} = require('./download-adapters/gdflix');
 
 const DEFAULT_BASE_DOMAINS = [
   'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
@@ -1353,6 +1359,43 @@ function createDownloadLinkResolver(options = {}) {
   const probeDriveNextDownload = options.probeDriveNextDownload || options.probeDownload || ((url, probeOptions) =>
     probeFinalDownloadUrl(url, { ...probeOptions, lookupAddresses }));
 
+  async function collectGdflixScriptCandidates(html, pageUrl, { deadline, signal } = {}) {
+    const candidates = extractGdflixInlineScriptCandidates(html, pageUrl);
+    const scriptUrls = extractGdflixPageScriptUrls(html, pageUrl);
+    for (const scriptUrl of scriptUrls) {
+      if (signal && signal.aborted) {
+        const error = new Error('Resolution was cancelled');
+        error.code = 'REQUEST_ABORTED';
+        throw error;
+      }
+      const remaining = Number(deadline) - Date.now();
+      if (remaining <= 0) {
+        const error = new Error('The overall resolution time limit was reached');
+        error.code = 'REQUEST_TIMEOUT';
+        throw error;
+      }
+      try {
+        const scriptPage = await requestPage(scriptUrl, {
+          timeoutMs: Math.min(7000, remaining),
+          deadline,
+          maxBytes: 250_000,
+          headers: { referer: pageUrl },
+          signal,
+        });
+        const status = Number(scriptPage && scriptPage.statusCode) || 0;
+        const headers = scriptPage && scriptPage.headers || {};
+        const contentType = String(headers['content-type'] || headers['Content-Type'] || '').toLowerCase();
+        if (status >= 200 && status < 300
+            && (!contentType || /javascript|ecmascript|text\/plain/i.test(contentType))) {
+          candidates.push(...extractGdflixScriptCandidates(scriptPage.body, pageUrl));
+        }
+      } catch (error) {
+        if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+      }
+    }
+    return dedupeGdflixScriptCandidates(candidates);
+  }
+
   // DriveNext has its own page contract and is kept outside the GDFlix/HubCloud parsers.
   const resolveDriveNext = createDriveNextAdapter({
     requestPage,
@@ -1875,7 +1918,17 @@ async function withHubCloudProbeLock(rawUrl, task) {
       }
 
       const pageMeta = extractPageMediaMeta(response.body);
-      const candidates = extractDownloadOptions(response.body, current.href);
+      const scriptCandidates = await collectGdflixScriptCandidates(response.body, current.href, { deadline, signal });
+      const candidateMap = new Map();
+      for (const candidate of [
+        ...extractDownloadOptions(response.body, current.href),
+        ...scriptCandidates,
+      ]) {
+        if (candidate && candidate.href && !candidateMap.has(candidate.href)) {
+          candidateMap.set(candidate.href, candidate);
+        }
+      }
+      const candidates = [...candidateMap.values()].slice(0, MAX_PARALLEL_CANDIDATES);
       candidateCount += candidates.length;
       const byType = new Map();
       for (const candidate of candidates) {
@@ -2165,6 +2218,55 @@ async function withHubCloudProbeLock(rawUrl, task) {
         return probeCandidate(candidate.href, 'index', candidate.label);
       }
 
+      async function tryPublishedOptionPage(candidate) {
+        const target = normalizeHttpsUrl(candidate.href, current.href);
+        const isProviderPage = isHostWithinAnyDomain(target.hostname, baseDomains)
+          && /\/(?:cloud|fsl|direct|server|mgt|download|dl|resume|r2)(?:\/|$)/i.test(target.pathname);
+        if (!isProviderPage || target.href === current.href) {
+          return probeCandidate(candidate.href, candidate.optionType, candidate.label);
+        }
+
+        try {
+          const optionPage = await fetchProviderPage(target.href);
+          const nestedCandidates = await collectGdflixScriptCandidates(
+            optionPage.response.body,
+            optionPage.url,
+            { deadline, signal }
+          );
+          const byHref = new Map();
+          for (const item of [
+            ...extractDownloadOptions(optionPage.response.body, optionPage.url),
+            ...nestedCandidates,
+          ]) {
+            if (item && item.href && item.href !== target.href && !byHref.has(item.href)) {
+              byHref.set(item.href, item);
+            }
+          }
+
+          const published = [...byHref.values()].slice(0, 8);
+          if (published.length) {
+            const results = await Promise.all(published.map(async item => {
+              try {
+                return await probeCandidate(
+                  item.href,
+                  item.optionType || candidate.optionType,
+                  item.label || candidate.label
+                );
+              } catch (error) {
+                if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+                return null;
+              }
+            }));
+            const fastest = fastestVerified(results);
+            if (fastest) return fastest;
+          }
+        } catch (error) {
+          if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+        }
+
+        return probeCandidate(candidate.href, candidate.optionType, candidate.label);
+      }
+
       // Check all discovered direct options concurrently. Each check requests only
       // a bounded 64 KiB range. If an Index option exists, a verified Instant DL
       // result is preferred; otherwise the fastest successful file response wins.
@@ -2176,6 +2278,9 @@ async function withHubCloudProbeLock(rawUrl, task) {
             ensureActive();
             if (optionType === 'cloud') return tryCloudCandidate(candidate);
             if (optionType === 'index') return tryIndexCandidate(candidate);
+            if (['cloud-r2', 'fsl-v2-r2', 'direct-server-mgt'].includes(optionType)) {
+              return tryPublishedOptionPage(candidate);
+            }
             return probeCandidate(candidate.href, optionType, candidate.label);
           });
         }
