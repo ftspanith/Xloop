@@ -26,7 +26,7 @@ function makeDb(existing = {}) {
   const collections = {};
   for (const [name, indexes] of Object.entries(definitions)) {
     collections[name] = {
-      async listIndexes() {
+      listIndexes() {
         return { async toArray() { return existing[name] || [{ name: '_id_', key: { _id: 1 } }]; } };
       },
       async createIndex(keys) {
@@ -77,10 +77,12 @@ test('ensureBotIndexes creates indexes when collections do not exist yet', async
   const db = {
     collection(name) {
       return {
-        async listIndexes() {
-          const error = new Error('ns not found');
-          error.code = 26;
-          throw error;
+        listIndexes() {
+          return { async toArray() {
+            const error = new Error('ns not found');
+            error.code = 26;
+            throw error;
+          } };
         },
         async createIndex(keys) {
           calls.push({ collection: name, keys });
