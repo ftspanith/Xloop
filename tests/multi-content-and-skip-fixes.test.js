@@ -349,14 +349,6 @@ test('/api/import/bulk splits mixed movie/series/anime paste into separate typed
 
   assert.equal(statusCode, 200);
   assert.equal(existingDoc.downloads.length, 1, 'targetMovieId updates ONLY matching movie item');
-  console.log('[gdflix-bulk-debug]', JSON.stringify({
-    created: createdDocs.map(doc => ({ title: doc.title, type: doc.type, downloads: doc.downloads?.length })),
-    packStats: body?.packStats,
-    errors: body?.errors,
-    successCount: body?.successCount,
-    updatedCount: body?.updatedCount,
-    skippedCount: body?.skippedCount,
-  }));
   assert.equal(createdDocs.length, 2, 'remaining series & anime items become separate typed docs');
   assert.deepEqual(
     createdDocs.map(d => ({ title: d.title, type: d.type })),
