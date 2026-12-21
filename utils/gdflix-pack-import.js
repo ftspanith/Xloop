@@ -256,13 +256,13 @@ async function fetchPackHtml(packUrl, options = {}) {
 }
 
 function derivePackTitle(value, fallback = '') {
-  const source = String(value || fallback || '').replace(/\\s+/g, ' ').trim();
+  const source = String(value || fallback || '').replace(/\s+/g, ' ').trim();
   if (!source) return '';
   // Aha's catalogue title is simply "Unstoppable"; TMDB's matching series is
   // "Unstoppable with NBK". Keep the provider-facing title for XLOOP.
-  if (/\\bunstoppable\\b/i.test(source)) return 'Unstoppable';
+  if (/\bunstoppable\b/i.test(source)) return 'Unstoppable';
 
-  const marker = source.search(/\\b(?:S\\s*\\d{1,2}|Season\\s*\\d{1,2}|E(?:P(?:ISODE)?)?\\s*\\d{1,4})\\b/i);
+  const marker = source.search(/\b(?:S\s*\d{1,2}|Season\s*\d{1,2}|E(?:P(?:ISODE)?)?\s*\d{1,4})\b/i);
   const prefix = marker > 0 ? source.slice(0, marker) : source;
   const cleaned = cleanTitleForApi(prefix) || cleanTitleForApi(source);
   return cleaned && !isGenericTitleCandidate(cleaned) ? cleaned : '';
@@ -289,8 +289,8 @@ async function expandGdflixPackLink(packEntry, options = {}) {
     const inferredSignals = extractEpisodeNumbers(context);
     const inferredPack = detectSeasonPack(context);
     const season = Number(packEntry.season || inferredSignals.season || inferredPack.seasonStart) || null;
-    const titleSource = pageCandidates.find(value => /\\b(?:S\\s*\\d{1,2}|Season\\s*\\d{1,2}|E(?:P(?:ISODE)?)?\\s*\\d{1,4})\\b/i.test(value))
-      || pageCandidates.find(value => /\\b[a-z]{3,}\\b/i.test(value))
+    const titleSource = pageCandidates.find(value => /\b(?:S\s*\d{1,2}|Season\s*\d{1,2}|E(?:P(?:ISODE)?)?\s*\d{1,4})\b/i.test(value))
+      || pageCandidates.find(value => /\b[a-z]{3,}\b/i.test(value))
       || firstDescriptor;
     const title = String(packEntry.title || derivePackTitle(titleSource, firstDescriptor)).trim();
     const rawTitle = String(packEntry.rawTitle || titleSource || (title && season ? title + ' S' + String(season).padStart(2, '0') : title)).trim();
