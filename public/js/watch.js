@@ -1,3 +1,38 @@
+function inferSeasonPackEpisodeCount(download) {
+  const explicitStart = Number(download?.seasonStart) || 0;
+  const explicitEnd = Number(download?.seasonEnd) || 0;
+  if (explicitStart > 0 && explicitEnd >= explicitStart) return explicitEnd - explicitStart + 1;
+
+  const source = [download?.filename, download?.title, download?.name].filter(Boolean).join(' ');
+  const range = source.match(/\bE0*(\d+)\s*[-–]\s*E?0*(\d+)\b/i)
+    || source.match(/\bEP(?:ISODE)?\s*0*(\d+)\s*[-–]\s*(?:EP(?:ISODE)?\s*)?0*(\d+)\b/i);
+  if (range) {
+    const start = Number(range[1]);
+    const end = Number(range[2]);
+    if (start > 0 && end >= start && end - start < 500) return end - start + 1;
+  }
+  return Math.max(0, Number(download?.episodeCount || download?.packEpisodeCount) || 0);
+}
+
+function getSeasonEpisodeAvailability(season) {
+  const eps = season?.eps || {};
+  const packs = season?.packs || [];
+  const episodeNumbers = Object.keys(eps).map(Number).filter(n => Number.isFinite(n) && n > 0);
+  const individualCount = episodeNumbers.length;
+  const packEpisodeCount = packs.reduce((max, pack) => Math.max(max, inferSeasonPackEpisodeCount(pack)), 0);
+  const highestIndividualEpisode = episodeNumbers.length ? Math.max(...episodeNumbers) : 0;
+  const availableCount = Math.max(individualCount, highestIndividualEpisode, packEpisodeCount);
+  const totalCount = Math.max(Number(season?.tmdbCount) || 0, highestIndividualEpisode, packEpisodeCount);
+  return {
+    individualCount,
+    packEpisodeCount,
+    availableCount,
+    totalCount,
+    hasPack: packs.length > 0,
+    packCount: packs.length,
+  };
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   const params = new URLSearchParams(window.location.search);
   const id   = params.get('id');
@@ -1272,8 +1307,8 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
       if (!seasons[s]) seasons[s] = { tmdbCount: 0, name: `Season ${s}`, year: downloadYear, eps: {}, packs: [] };
       else if (!seasons[s].year && downloadYear) seasons[s].year = downloadYear;
       
-      // If episode is null/undefined, it's a SEASON PACK (full-season zip)
-      if (!dl.episode) {
+      // A row explicitly marked as a pack, or without an episode number, is a pack.
+      if (dl.isSeasonPack === true || dl.episode == null) {
         seasons[s].packs.push(dl);
       } else {
         const e = dl.episode;
@@ -1294,11 +1329,21 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
   const seasonTabs  = document.getElementById('seasonTabs');
   const episodeGrid = document.getElementById('episodeGrid');
   const sortedSeasons = Object.keys(seasons).sort((a, b) => a - b);
-  let currentSeason = sortedSeasons[0];
-  for (const s of sortedSeasons) {
-    if (Object.keys(seasons[s].eps).length > 0 || seasons[s].packs.length > 0) {
+  // Open on the newest season with individual episode links. If none exist,
+  // fall back to the newest season-pack season rather than the oldest archive.
+  let currentSeason = sortedSeasons[sortedSeasons.length - 1];
+  for (const s of [...sortedSeasons].reverse()) {
+    if (Object.keys(seasons[s].eps).length > 0) {
       currentSeason = s;
       break;
+    }
+  }
+  if (!Object.keys(seasons[currentSeason].eps).length) {
+    for (const s of [...sortedSeasons].reverse()) {
+      if (seasons[s].packs.length > 0) {
+        currentSeason = s;
+        break;
+      }
     }
   }
   let activeEpKey   = null;
@@ -1307,13 +1352,18 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     const badge = document.getElementById('seasonEpCountBadge');
     if (!badge) return;
     const sd = seasons[currentSeason];
-    const haveCount = Object.keys(sd.eps).length;
-    const totalCount = sd.tmdbCount || haveCount;
-    if (haveCount === 0 && sd.packs && sd.packs.length > 0) {
-      badge.innerHTML = '<span style="color:#79c98a;">Season Pack available</span>';
-    } else if (totalCount > 0) {
-      const color = haveCount >= totalCount ? '#4caf50' : 'var(--accent)';
-      badge.innerHTML = `<span style="color:${color};">${haveCount}/${totalCount} episodes available</span>`;
+    const availability = getSeasonEpisodeAvailability(sd);
+    if (availability.individualCount === 0 && availability.hasPack) {
+      const packText = availability.packEpisodeCount
+        ? `Full season pack · ${availability.packEpisodeCount} episodes`
+        : 'Full season pack available';
+      badge.innerHTML = `<span class="wp-season-status-pack">${packText}</span>`;
+    } else if (availability.individualCount > 0) {
+      const color = availability.individualCount >= availability.totalCount ? '#79c98a' : 'var(--accent)';
+      const packText = availability.hasPack
+        ? ` · ${availability.packCount} pack${availability.packCount > 1 ? 's' : ''}`
+        : '';
+      badge.innerHTML = `<span style="color:${color};">${availability.individualCount}/${availability.totalCount} episodes available${packText}</span>`;
     } else {
       badge.innerHTML = '';
     }
@@ -1325,14 +1375,24 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
       const delay = (idx * 0.04).toFixed(2);
       const isActive = s == currentSeason ? 'active' : '';
       const sd = seasons[s];
-      const haveEps = Object.keys(sd.eps).length;
-      const totalEps = sd.tmdbCount || haveEps;
-      // Color the badge green if complete, red if partial
-      const badgeColor = haveEps > 0 && haveEps >= totalEps ? '#4caf50' : (haveEps > 0 ? 'var(--accent)' : '#555');
-      const epBadge = totalEps > 0 ? `<span style="font-size:0.68em; background:${badgeColor}; color:#fff; border-radius:4px; padding:1px 5px; margin-left:4px;">${haveEps}/${totalEps}</span>` : '';
+      const availability = getSeasonEpisodeAvailability(sd);
+      const hasEpisodes = availability.individualCount > 0;
+      const countLabel = hasEpisodes
+        ? `${availability.individualCount}/${availability.totalCount}`
+        : (availability.packEpisodeCount ? `${availability.packEpisodeCount} EP` : '');
+      const countColor = hasEpisodes && availability.individualCount >= availability.totalCount
+        ? 'is-complete'
+        : (hasEpisodes ? 'is-partial' : 'is-pack');
+      const packLabel = availability.hasPack
+        ? `<span class="season-pack-badge">${hasEpisodes ? (availability.packEpisodeCount ? 'PACK ' + availability.packEpisodeCount : 'PACK') : 'PACK'}</span>`
+        : '';
+      const countBadge = countLabel
+        ? `<span class="season-count-badge ${countColor}">${countLabel}</span>`
+        : '';
       return `
-        <button class="season-btn ${isActive}" style="animation-delay:${delay}s" onclick="selectSeason(${s})">
-          Season ${s}${sd.year ? ' · ' + sd.year : ''} ${epBadge}
+        <button class="season-btn ${isActive}" style="animation-delay:${delay}s" onclick="selectSeason(${s})" aria-pressed="${isActive ? 'true' : 'false'}">
+          <span class="season-btn-label">Season ${s}${sd.year ? ' · ' + sd.year : ''}</span>
+          <span class="season-btn-badges">${countBadge}${packLabel}</span>
         </button>
       `;
     }).join('');
@@ -1351,8 +1411,8 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     if (sd.packs && sd.packs.length > 0) {
       html += `
         <button class="ep-btn pack-btn" onclick="selectSeasonPack(${currentSeason})" title="Full Season Pack Download">
-           Season Pack
-          <span style="font-size:0.72em; opacity:0.75; display:block;">${sd.packs.length} file${sd.packs.length > 1 ? 's' : ''}</span>
+          <span>Full Season Pack</span>
+          <span class="ep-pack-subline">${sd.packs.length} file${sd.packs.length > 1 ? 's' : ''}${getSeasonEpisodeAvailability(sd).packEpisodeCount ? ' · ' + getSeasonEpisodeAvailability(sd).packEpisodeCount + ' episodes' : ''}</span>
         </button>`;
     }
 
@@ -1384,7 +1444,8 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
   window.selectSeason = (s) => { 
     currentSeason = s; 
     activeEpKey = null;
-    document.getElementById('downloadSection').style.display = 'none';
+    const previousDownloadSection = document.getElementById('downloadSection');
+    if (previousDownloadSection) previousDownloadSection.style.display = 'none';
     renderSeasons(); 
     renderEpisodes(); 
   };
