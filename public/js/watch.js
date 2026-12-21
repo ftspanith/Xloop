@@ -4,8 +4,8 @@ function inferSeasonPackEpisodeCount(download) {
   if (explicitStart > 0 && explicitEnd >= explicitStart) return explicitEnd - explicitStart + 1;
 
   const source = [download?.filename, download?.title, download?.name].filter(Boolean).join(' ');
-  const range = source.match(/\\bE0*(\\d+)\\s*[-–]\\s*E?0*(\\d+)\\b/i)
-    || source.match(/\\bEP(?:ISODE)?\\s*0*(\\d+)\\s*[-–]\\s*(?:EP(?:ISODE)?\\s*)?0*(\\d+)\\b/i);
+  const range = source.match(/\bE0*(\d+)\s*[-–]\s*E?0*(\d+)\b/i)
+    || source.match(/\bEP(?:ISODE)?\s*0*(\d+)\s*[-–]\s*(?:EP(?:ISODE)?\s*)?0*(\d+)\b/i);
   if (range) {
     const start = Number(range[1]);
     const end = Number(range[2]);
