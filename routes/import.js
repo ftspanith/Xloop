@@ -419,7 +419,7 @@ router.post('/bulk', auth, async (req, res) => {
       // parseMessageBlock intentionally filters non-file provider routes. Pack
       // folders are control URLs, so detect them directly from message text too.
       const rawPackLinks = String(block)
-        .split('\\n')
+        .split(String.fromCharCode(10))
         .flatMap(line => line.split(' '))
         .map(value => value.trim().replace(/[),.;]+$/, ''))
         .filter(value => value.startsWith('https://') || value.startsWith('http://'))
