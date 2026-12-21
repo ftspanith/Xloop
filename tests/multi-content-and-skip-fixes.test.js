@@ -324,7 +324,7 @@ test('/api/import/bulk splits mixed movie/series/anime paste into separate typed
     'https://gdflix.dev/file/darks01mix',
     '',
     'Vinland Saga (2019) S01 1080p BluRay REMUX.mkv [150.12 GB]',
-    'https://gdflix.dev/pack/vinlandmix',
+    'https://gdflix.dev/file/vinlandmix',
   ].join('\n');
 
   let statusCode = 200;
