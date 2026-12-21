@@ -622,6 +622,16 @@ router.post('/import-batch', auth, async (req, res) => {
                   $set: { [`downloads.${duplicateDownloadIndex}.audioTracks`]: audioTracks }
                 });
               }
+              const duplicatePackSet = {};
+              for (const field of ['isSeasonPack', 'seasonStart', 'seasonEnd']) {
+                const saved = dbRec.downloads[duplicateDownloadIndex] || {};
+                if (newDl[field] != null && newDl[field] !== false && !saved[field]) {
+                  duplicatePackSet[`downloads.${duplicateDownloadIndex}.${field}`] = newDl[field];
+                }
+              }
+              if (Object.keys(duplicatePackSet).length) {
+                await Movie.findByIdAndUpdate(dbRec._id, { $set: duplicatePackSet });
+              }
               skipped++;
               continue;
             }
