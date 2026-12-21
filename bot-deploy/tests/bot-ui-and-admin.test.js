@@ -14,6 +14,7 @@ const {
 const {
   MAX_COPY_TEXT_LENGTH,
   renderProgressBar,
+  renderAnimatedProgressBar,
   buildProgressText,
   buildVanishFrames,
   formatHeadlineLine,
@@ -273,9 +274,14 @@ function createFakeBot() {
   return bot;
 }
 
-test('ui-progress renders single-line headline, blue copy button, green download button, and @Janigaduu footer', () => {
+test('ui-progress renders single-line headline, animated scan bar, blue copy button, green download button, and @Janigaduu footer', () => {
   assert.equal(FOOTER, 'Powered by @Janigaduu');
   assert.equal(renderProgressBar(55, 10), '[▓▓▓▓▓▓░░░░] 55%');
+  const scanFrameA = renderAnimatedProgressBar(55, 0);
+  const scanFrameB = renderAnimatedProgressBar(55, 1);
+  assert.notEqual(scanFrameA, scanFrameB);
+  assert.ok(scanFrameA.includes('55%'));
+  assert.ok(scanFrameB.includes('55%'));
 
   const progress = buildProgressText({
     mode: 'resolve',
@@ -330,6 +336,38 @@ test('ui-progress renders single-line headline, blue copy button, green download
   assert.ok(longCardText.includes('<b>┌ Filename :</b> <code>Big.mkv [4 GB]</code>\n<b>│</b>\n<b>└ Download Link :</b>\n'));
   assert.ok(longCardText.includes(`<b><a href="${longUrl}">Link</a></b>`));
   assert.equal(stripHtmlTags(longCardText).includes(longUrl), false);
+});
+
+test('/ls shows compact base-domain families and distinguishes wildcard subdomains from exact wrapper hosts', async () => {
+  const db = createInMemoryDb({
+    sites: [{ name: 'Custom mirror', domain: 'custom.example', enabled: true }],
+  });
+  const bot = createFakeBot();
+  registerUserCommands(bot, db);
+
+  const ctx = await bot.dispatchCommand('ls', {
+    from: { id: 7070 },
+    message: { text: '/ls', message_id: 1 },
+  });
+  assert.equal(ctx.replies.length, 1);
+
+  const output = ctx.replies[0].text;
+  assert.ok(output.includes('GDFlix — Download source'));
+  assert.ok(output.includes('gdflix.* (20)'));
+  assert.ok(output.includes('*.gdflix.*'));
+  assert.ok(output.includes('gdlink.dev'));
+  assert.ok(output.includes('hubcloud.* (23)'));
+  assert.ok(output.includes('drivehub.* (6)'));
+  assert.ok(output.includes('*.drivenext.*'));
+  assert.ok(output.includes('itsfriday.apexes.workers.dev'));
+  assert.ok(output.includes('busycdn.instadl.rest'));
+  assert.ok(output.includes('fastdl-one.pages.dev'));
+  assert.ok(output.includes('Exact host only'));
+  assert.ok(output.includes('Cloudflare/R2/S3'));
+  assert.ok(output.includes('Custom site entries: 1'));
+  assert.ok(output.includes('Powered by @Janigaduu'));
+  assert.equal(output.includes('Hosts: gdflix.vip, gdflix.io'), false);
+  assert.equal(output.includes('tmbcloud.'), false);
 });
 
 test('worker updates statusMessageId in-place with animated completion card', async () => {
