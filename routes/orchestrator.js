@@ -606,6 +606,9 @@ router.post('/import-batch', auth, async (req, res) => {
             isRepack, releaseType, isIMAX, aspectRatio, languageType, languageCount,
             sourceDate: item.date || '',
             season: correctSeason, episode: correctEpisode,
+            isSeasonPack: !!(item.isSeasonPack || rep.isSeasonPack),
+            seasonStart: item.seasonStart ?? rep.seasonStart ?? null,
+            seasonEnd: item.seasonEnd ?? rep.seasonEnd ?? null,
             fileYear: item.fileYear || extractYear([filename]) || null,
             links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(finalUrl) }],
           };
@@ -618,6 +621,16 @@ router.post('/import-batch', auth, async (req, res) => {
                 await Movie.findByIdAndUpdate(dbRec._id, {
                   $set: { [`downloads.${duplicateDownloadIndex}.audioTracks`]: audioTracks }
                 });
+              }
+              const duplicatePackSet = {};
+              for (const field of ['isSeasonPack', 'seasonStart', 'seasonEnd']) {
+                const saved = dbRec.downloads[duplicateDownloadIndex] || {};
+                if (newDl[field] != null && newDl[field] !== false && !saved[field]) {
+                  duplicatePackSet[`downloads.${duplicateDownloadIndex}.${field}`] = newDl[field];
+                }
+              }
+              if (Object.keys(duplicatePackSet).length) {
+                await Movie.findByIdAndUpdate(dbRec._id, { $set: duplicatePackSet });
               }
               skipped++;
               continue;
@@ -688,7 +701,7 @@ router.post('/import-batch', auth, async (req, res) => {
 
             if (matchedIdx >= 0) {
               const matchedDownload = dbRec.downloads[matchedIdx] || {};
-              for (const field of ['source', 'container', 'bitDepth', 'audioChannels', 'codec', 'hdr', 'audio', 'filename', 'fileYear', 'isIMAX', 'aspectRatio', 'languageType', 'languageCount', 'releaseType', 'sourceDate']) {
+              for (const field of ['source', 'container', 'bitDepth', 'audioChannels', 'codec', 'hdr', 'audio', 'filename', 'fileYear', 'isIMAX', 'aspectRatio', 'languageType', 'languageCount', 'releaseType', 'sourceDate', 'isSeasonPack', 'seasonStart', 'seasonEnd']) {
                 if (!matchedDownload[field] && newDl[field]) {
                   metaSet[`downloads.${matchedIdx}.${field}`] = newDl[field];
                 }

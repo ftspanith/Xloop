@@ -23,6 +23,7 @@ const {
 } = require('../utils/telegram-ingestion');
 const { buildMissingMetadataUpdate } = require('../utils/extractedLinkMerge');
 const { normalizeDownloadUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
+const { isGdflixPackUrl, expandGdflixPackLink } = require('../utils/gdflix-pack-import');
 const { cleanEntries, cleanRawText } = require('../utils/filenameCleaner');
 const {
   classifyUrl,
@@ -42,6 +43,7 @@ const {
   extractMediaMetadata,
   extractYear,
   extractSeasonEpisode,
+  detectSeasonPack,
   parseMessageBlock,
   splitMultiTitleMessage,
   isJunkTitle,
@@ -72,6 +74,7 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
   const contextText = [filename, rawTitle, title].filter(Boolean).join(' ');
 
   const se = filename ? extractSeasonEpisode(filename) : { season: null, episode: null };
+  const seasonPackMeta = detectSeasonPack(contextText);
   const releaseMeta = contextText ? detectReleaseMetadata(contextText) : { isRepack: false, releaseType: 'Original' };
   const mediaMeta = contextText ? extractMediaMetadata(contextText) : {};
 
@@ -102,9 +105,10 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     : [];
 
   const fileYear = safeNum(rawEntry.fileYear) ?? (filename ? extractYear([filename]) : null);
-  const season = safeNum(rawEntry.season) ?? se.season ?? null;
+  const season = safeNum(rawEntry.season) ?? se.season ?? seasonPackMeta.seasonStart ?? null;
   const episode = safeNum(rawEntry.episode) ?? se.episode ?? null;
-  const isSeries = !!(rawEntry.isSeries || rawEntry.contentType === 'series' || rawEntry.contentType === 'anime' || season != null);
+  const isSeasonPack = !!rawEntry.isSeasonPack || !!seasonPackMeta.isSeasonPack;
+  const isSeries = !!(rawEntry.isSeries || rawEntry.contentType === 'series' || rawEntry.contentType === 'anime' || season != null || isSeasonPack);
   const resolvedSourceAccount = sourceAccountOverride
     || (['1', '2'].includes(String(rawEntry.sourceAccount)) ? String(rawEntry.sourceAccount) : '');
 
@@ -126,6 +130,9 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     languageCount: safeNum(rawEntry.languageCount) ?? langInfo.languageCount ?? 0,
     season,
     episode,
+    isSeasonPack,
+    seasonStart: safeNum(rawEntry.seasonStart) ?? seasonPackMeta.seasonStart ?? (isSeasonPack ? season : null),
+    seasonEnd: safeNum(rawEntry.seasonEnd) ?? seasonPackMeta.seasonEnd ?? (isSeasonPack ? season : null),
     fileYear,
     type: rawEntry.type || (rawEntry.contentType === 'anime' ? 'anime' : isSeries ? 'series' : 'movie'),
     contentType: rawEntry.contentType || (isSeries ? 'series' : 'movie'),
@@ -954,6 +961,32 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
       ? String(incomingSourceAccount)
       : '';
 
+    // Expand GDFlix pack folders before applying the normal provider validation and
+    // MongoDB deduplication path. The /pack URL itself is never saved as a media file.
+    const packStats = { packs: 0, expanded: 0, found: 0, skipped: 0, errors: [] };
+    const expandedInputLinks = [];
+    for (const entry of links) {
+      if (!entry || !isGdflixPackUrl(entry.url)) {
+        expandedInputLinks.push(entry);
+        continue;
+      }
+      packStats.packs++;
+      const expanded = await expandGdflixPackLink(entry);
+      packStats.expanded += expanded.links.length;
+      packStats.found += expanded.found || 0;
+      packStats.skipped += expanded.skipped || 0;
+      if (expanded.error) {
+        packStats.errors.push({ url: entry.url, message: expanded.error });
+        console.warn('[gdflix-pack] ' + entry.url + ': ' + expanded.error);
+      }
+      expandedInputLinks.push(...expanded.links);
+      if (await rejectIfAborted()) return;
+    }
+    links.splice(0, links.length, ...expandedInputLinks);
+    if (packStats.packs) {
+      console.log('[gdflix-pack] Expanded ' + packStats.expanded + ' episode links from ' + packStats.packs + ' pack page(s).');
+    }
+
     const incomingCount = links.length;
     const incomingUrls = new Set();
     const validLinks = [];
@@ -1037,6 +1070,7 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
           return res.status(422).json({
             message: 'No approved GDFlix, HubCloud or TMBCloud links found; existing extracted links were preserved.',
             rejectedLinks,
+            packStats,
           });
         }
         // Replace mode: delete all other batches (fresh start)
@@ -1057,14 +1091,17 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
       try { fs.unlinkSync(path.join(os.tmpdir(), 'shortlinks_report.json')); } catch(_) {}
       const modeNote = mergeMode ? ` [MERGE — total across all accounts: ${totalCount}]` : '';
       const filterNote = rejectedLinks ? ` Rejected ${rejectedLinks} unsupported website/provider links in this chunk.` : '';
+      const packNote = packStats.packs
+        ? ` Expanded ${packStats.expanded} episode links from ${packStats.packs} GDFlix pack(s); ${packStats.skipped} unclassified file link(s).`
+        : '';
       return res.json({
-        message: `[DONE] Extracted ${totalCount} links from ${messageCount || '?'} messages (${skipped || 0} skipped)${modeNote}.${filterNote} Saved to MongoDB. Run Full Pipeline now.`,
-        count: totalCount, batchId, mergeMode, rejectedLinks,
+        message: `[DONE] Extracted ${totalCount} links from ${messageCount || '?'} messages (${skipped || 0} skipped)${modeNote}.${packNote}${filterNote} Saved to MongoDB. Run Full Pipeline now.`,
+        count: totalCount, batchId, mergeMode, rejectedLinks, packStats,
       });
     }
 
     // Intermediate chunk — return batchId so client reuses it
-    return res.json({ batchId, uploadGeneration: Number(incomingUploadGeneration), inserted: insertedThisRequest, enriched: enrichedThisRequest });
+    return res.json({ batchId, uploadGeneration: Number(incomingUploadGeneration), inserted: insertedThisRequest, enriched: enrichedThisRequest, packStats });
   } catch (err) {
     res.status(500).json({ message: `Save failed: ${err.message}` });
   }
@@ -1109,7 +1146,7 @@ async function getJsonMessages() {
 const SHORTENER_FILTER_RE = /gdtot\.|extralink\.|neolinks\.|gtlinks\.|bit\.ly|tinyurl\.com|gplinks\.co|vplink\.in|dtflix\.ink|dd-stream\.vercel\.app|driveleech\.|linkshost\.|shareus\.|ouo\.io|adf\.ly|youtu\.be|youtube\.com|t\.me|instafily\.|link\.sharechat/i;
 const SHORTENER_RE = SHORTENER_FILTER_RE;
 
-const COLLECTION_LINK_SELECT = 'title rawTitle year messageYear yearCandidates quality size filename fileYear language languageType languageCount host url bypassedUrl isSeries season episode contentType codec hdr audio source container bitDepth audioChannels audioTracks isRepack releaseType isIMAX aspectRatio runtimeMinutes duration certification sourceAccount';
+const COLLECTION_LINK_SELECT = 'title rawTitle year messageYear yearCandidates quality size filename fileYear language languageType languageCount host url bypassedUrl isSeries isSeasonPack seasonStart seasonEnd season episode contentType codec hdr audio source container bitDepth audioChannels audioTracks isRepack releaseType isIMAX aspectRatio runtimeMinutes duration certification sourceAccount';
 
 // ── GET /api/scrape/collection-search — search ExtractedLink by title (from uploaded JSON) ──
 router.get('/collection-search', auth, async (req, res) => {

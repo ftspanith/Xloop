@@ -15,7 +15,7 @@ function buildMissingMetadataUpdate(existing = {}, incoming = {}) {
   const set = {};
   const fillOnlyWhenBlank = [
     'title', 'rawTitle', 'messageId', 'messageYear', 'fileYear', 'year',
-    'size', 'language', 'season', 'episode', 'filename', 'codec', 'hdr',
+    'size', 'language', 'season', 'episode', 'seasonStart', 'seasonEnd', 'filename', 'codec', 'hdr',
     'audio', 'source', 'container', 'bitDepth', 'audioChannels',
     'runtimeMinutes', 'duration', 'certification', 'aspectRatio',
     'bypassedUrl', 'contentType', 'imdbId', 'tmdbIdHint', 'date',
@@ -61,6 +61,7 @@ function buildMissingMetadataUpdate(existing = {}, incoming = {}) {
   if (incoming.isRepack === true && existing.isRepack !== true) set.isRepack = true;
   if (incoming.isIMAX === true && existing.isIMAX !== true) set.isIMAX = true;
   if (incoming.isSeries === true && existing.isSeries !== true) set.isSeries = true;
+  if (incoming.isSeasonPack === true && existing.isSeasonPack !== true) set.isSeasonPack = true;
 
   if (incoming.releaseType === 'Repack' && existing.releaseType !== 'Repack') {
     set.releaseType = 'Repack';

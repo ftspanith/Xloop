@@ -1,0 +1,60 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  isGdflixPackUrl,
+  extractEpisodeNumbers,
+  collectPackAnchors,
+  buildEpisodeEntries,
+} = require('../utils/gdflix-pack-import');
+
+test('recognizes only approved GDFlix pack routes', () => {
+  assert.equal(isGdflixPackUrl('https://gdflix.dev/pack/YkDRvPTGJT'), true);
+  assert.equal(isGdflixPackUrl('https://new5.gdflix.io/pack/abc_123'), true);
+  assert.equal(isGdflixPackUrl('https://example.com/pack/abc'), false);
+  assert.equal(isGdflixPackUrl('https://gdflix.dev/file/abc'), false);
+});
+
+test('extracts season and episode numbers from common pack row labels', () => {
+  assert.deepEqual(extractEpisodeNumbers('UNSTOPPABLE.S04E01.1080p.WEB-DL.mkv'), { season: 4, episode: 1 });
+  assert.deepEqual(extractEpisodeNumbers('Episode 11 - 1.4 GB'), { season: null, episode: 11 });
+  assert.deepEqual(extractEpisodeNumbers('E02 [1.2GB]'), { season: null, episode: 2 });
+});
+
+test('extracts only GDFlix individual file URLs from pack HTML and keeps row labels', () => {
+  const html = '<html><title>UNSTOPPABLE S04</title><body><table>' +
+    '<tr><td>UNSTOPPABLE.S04E01.1080p.WEB-DL.1.4GB.mkv</td><td><a href="/file/episode-01">Download</a></td></tr>' +
+    '<tr><td>UNSTOPPABLE.S04E02.1080p.WEB-DL.1.3GB.mkv</td><td><a href="/file/episode-02">Download</a></td></tr>' +
+    '<tr><td><a href="https://example.com/file/nope">E03 Download</a></td></tr>' +
+    '<tr><td><a href="/pack/nested">Nested Pack</a></td></tr>' +
+    '</table></body></html>';
+  const records = collectPackAnchors(html, 'https://gdflix.dev/pack/parent');
+  assert.equal(records.length, 2);
+  assert.match(records[0].descriptor, /S04E01/);
+  assert.match(records[1].descriptor, /S04E02/);
+});
+
+test('builds episode-specific Mongo import rows using the parent season and title', () => {
+  const html = '<table>' +
+    '<tr><td>UNSTOPPABLE.S04E01.1080p.WEB-DL.1.4GB.mkv</td><td><a href="/file/episode-01">Download</a></td></tr>' +
+    '<tr><td>UNSTOPPABLE.S04E02.1080p.WEB-DL.1.3GB.mkv</td><td><a href="/file/episode-02">Download</a></td></tr>' +
+    '</table>';
+  const records = collectPackAnchors(html, 'https://gdflix.dev/pack/parent');
+  const entries = buildEpisodeEntries(records, {
+    url: 'https://gdflix.dev/pack/parent',
+    title: 'UNSTOPPABLE',
+    rawTitle: 'UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]',
+    type: 'series',
+    contentType: 'series',
+    isSeries: true,
+    year: 2024,
+    messageYear: 2024,
+  });
+  assert.equal(entries.length, 2);
+  assert.deepEqual(entries.map(row => [row.season, row.episode]), [[4, 1], [4, 2]]);
+  assert.ok(entries.every(row => row.title === 'UNSTOPPABLE'));
+  assert.ok(entries.every(row => row.isSeasonPack === true));
+  assert.ok(entries.every(row => row.links === undefined));
+  assert.equal(entries[0].size, '1.4GB');
+});

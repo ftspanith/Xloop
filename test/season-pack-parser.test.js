@@ -16,6 +16,12 @@ test('detects explicit season ranges in Season and Sxx-Syy forms', () => {
   });
 });
 
+test('detects a single-season episode-range pack such as S04 [E01 - 11]', () => {
+  assert.deepEqual(detectSeasonPack('UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]'), {
+    isSeasonPack: true, seasonStart: 4, seasonEnd: 4,
+  });
+});
+
 test('detects complete series and explicit season packs without inventing a range', () => {
   assert.deepEqual(detectSeasonPack('The Complete Series 1080p'), {
     isSeasonPack: true, seasonStart: null, seasonEnd: null,

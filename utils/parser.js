@@ -1045,8 +1045,17 @@ function detectSeasonPack(text) {
   const value = String(text || '');
   const range = value.match(/\bseason\s*(\d{1,2})\s*(?:-|–|to)\s*(?:season\s*)?(\d{1,2})\b/i)
     || value.match(/\bS(\d{1,2})\s*(?:-|–|to)\s*S?(\d{1,2})\b/i);
+  // A single-season episode bundle is also a season pack:
+  // "Show S04 [E01 - 11]", "Show S04 E01-E11", and "Season 4 Episodes 1-11".
+  const episodeRange = value.match(/\bS(\d{1,2})\b[\s._-]*[\[({]?\s*E(?:P(?:ISODE)?)?[\s._-]*(\d{1,4})\s*(?:-|–|to)\s*(?:E(?:P(?:ISODE)?)?[\s._-]*)?(\d{1,4})\b/i)
+    || value.match(/\bseason\s*(\d{1,2})\s*(?:episodes?|eps?)\s*(\d{1,4})\s*(?:-|–|to)\s*(\d{1,4})\b/i);
   const explicitPack = /\b(?:complete\s+(?:tv\s+)?(?:series|season)|full\s+(?:tv\s+)?(?:series|season)|all\s+seasons?|season\s*\d+\s*(?:complete|pack|collection|boxset)|S\d{1,2}\s*(?:complete|pack|collection|boxset)|(?:series|season)\s+(?:pack|collection|boxset))\b/i.test(value);
-  return { isSeasonPack: !!(range || explicitPack), seasonStart: range ? Number(range[1]) : null, seasonEnd: range ? Number(range[2]) : null };
+  const singleSeason = episodeRange ? Number(episodeRange[1]) : null;
+  return {
+    isSeasonPack: !!(range || episodeRange || explicitPack),
+    seasonStart: range ? Number(range[1]) : singleSeason,
+    seasonEnd: range ? Number(range[2]) : singleSeason,
+  };
 }
 
 function detectContentType(text) {
