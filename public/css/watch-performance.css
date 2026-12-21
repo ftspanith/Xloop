@@ -104,3 +104,241 @@ body.watch-body .dl-file-card {
     transition-duration: .01ms !important;
   }
 }
+
+
+/* ── Series seasons: explicit pack coverage and stable mobile controls ── */
+body.watch-body .season-tabs-wrap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 10px;
+  padding: 5px 0 12px;
+}
+body.watch-body .season-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 13px;
+  text-align: left;
+}
+body.watch-body .season-btn-label {
+  min-width: 0;
+  font-size: .92rem;
+  line-height: 1.25;
+}
+body.watch-body .season-btn-badges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+body.watch-body .season-count-badge,
+body.watch-body .season-pack-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 21px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255,255,255,.12);
+  color: #e8edf5;
+  font-size: .68rem;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+body.watch-body .season-count-badge.is-complete {
+  background: #278747;
+  color: #fff;
+}
+body.watch-body .season-count-badge.is-partial {
+  background: #8f343d;
+  color: #fff;
+}
+body.watch-body .season-count-badge.is-pack,
+body.watch-body .season-pack-badge {
+  background: rgba(215,155,28,.19);
+  border: 1px solid rgba(234,179,54,.25);
+  color: #f2c65e;
+}
+body.watch-body .wp-seasons-header,
+body.watch-body .wp-episodes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-left: 0 !important;
+}
+body.watch-body .wp-episodes-header {
+  padding-top: 18px !important;
+  padding-bottom: 10px !important;
+}
+body.watch-body .wp-episodes-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+body.watch-body .wp-episodes-heading .section-title,
+body.watch-body .wp-seasons-header .section-title {
+  margin: 0;
+}
+body.watch-body .wp-season-episode-status {
+  min-width: 0;
+  color: #79c98a;
+  font-size: .82rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+body.watch-body .wp-season-status-pack {
+  color: #79c98a;
+}
+body.watch-body .wp-episodes-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+body.watch-body .wp-copy-all-btn {
+  min-height: 42px;
+  padding: 9px 16px;
+  white-space: nowrap;
+}
+body.watch-body .ep-button-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+  gap: 10px;
+  padding: 8px 0 24px;
+}
+body.watch-body .ep-btn {
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 12px;
+}
+body.watch-body .ep-btn.pack-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 64px;
+  padding: 10px 16px;
+}
+body.watch-body .ep-pack-subline {
+  display: block;
+  color: rgba(255,224,155,.82);
+  font-size: .72rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+body.watch-body #downloadSection {
+  scroll-margin-top: 84px;
+}
+
+/* Tighten the phone hero: let the title and data determine its height instead
+   of reserving almost a full screen before the season list starts. */
+@media (max-width: 680px) {
+  body.watch-body .wp-hero {
+    min-height: 0;
+    padding-top: calc(var(--nav-h, 64px) + 8px);
+  }
+  body.watch-body .wp-hero-content {
+    padding: 0 15px 24px !important;
+  }
+  body.watch-body .wp-cinema {
+    gap: 13px;
+  }
+  body.watch-body .wp-side-panel {
+    margin: 2px 0 0;
+    padding: 10px 12px;
+    border-radius: 14px;
+  }
+  body.watch-body .wp-below {
+    padding-left: 15px;
+    padding-right: 15px;
+    padding-bottom: calc(118px + env(safe-area-inset-bottom)) !important;
+  }
+  body.watch-body #episodeSection {
+    padding: 20px 0 14px !important;
+  }
+  body.watch-body .wp-seasons-header {
+    padding-bottom: 10px !important;
+  }
+  body.watch-body .wp-episodes-header {
+    align-items: flex-start;
+    gap: 9px;
+    padding-top: 18px !important;
+  }
+  body.watch-body .wp-episodes-heading {
+    width: 100%;
+    align-items: center;
+    gap: 6px 9px;
+  }
+  body.watch-body .wp-episodes-heading .section-title,
+  body.watch-body .wp-seasons-header .section-title {
+    font-size: 1.2rem;
+  }
+  body.watch-body .wp-season-episode-status {
+    font-size: .76rem;
+  }
+  body.watch-body .wp-episodes-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+  body.watch-body .wp-copy-all-btn {
+    min-height: 40px;
+    padding: 8px 13px;
+    font-size: .82rem;
+  }
+  body.watch-body .season-tabs-wrap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 4px 0 9px;
+  }
+  body.watch-body .season-btn {
+    min-height: 48px;
+    padding: 9px 10px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+  body.watch-body .season-btn-label {
+    font-size: .82rem;
+  }
+  body.watch-body .season-btn-badges {
+    gap: 4px;
+  }
+  body.watch-body .season-count-badge,
+  body.watch-body .season-pack-badge {
+    min-height: 20px;
+    padding: 2px 5px;
+    font-size: .63rem;
+  }
+  body.watch-body .ep-button-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    padding: 8px 0 22px;
+  }
+  body.watch-body .ep-btn {
+    min-height: 45px;
+    font-size: .84rem;
+  }
+  body.watch-body .ep-btn.pack-btn {
+    grid-column: 1 / -1;
+    min-height: 62px;
+  }
+}
+@media (max-width: 360px) {
+  body.watch-body .season-tabs-wrap {
+    grid-template-columns: 1fr;
+  }
+  body.watch-body .wp-side-panel {
+    grid-template-columns: 1fr;
+  }
+}
