@@ -57,14 +57,30 @@ test('season availability counts pack-only episodes without presenting them as i
   assert.equal(s4.totalCount, 11);
 });
 
-test('watch page defaults to the newest season with individual episode links', () => {
-  const start = watch.indexOf('let currentSeason = sortedSeasons[sortedSeasons.length - 1]');
-  const end = watch.indexOf('let activeEpKey', start);
-  assert.ok(start >= 0 && end > start);
-  const selection = watch.slice(start, end);
-  assert.ok(selection.includes('[...sortedSeasons].reverse()'));
-  assert.ok(selection.includes('Object.keys(seasons[s].eps).length > 0'));
-  assert.ok(selection.includes('seasons[s].packs.length > 0'));
+test('watch page shows seasons first and only renders episode buttons after a season tap', () => {
+  assert.ok(watch.includes('let currentSeason = null'));
+  const initialRender = watch.slice(watch.indexOf('// Initial page load intentionally shows seasons only'));
+  assert.ok(initialRender.includes('renderSeasons()'));
+  assert.ok(initialRender.includes('episodeGrid.innerHTML ='));
+  assert.equal(initialRender.includes('renderEpisodes()'), false);
+
+  const selectStart = watch.indexOf('window.selectSeason = (s)');
+  const selectEnd = watch.indexOf('window.selectSeasonPack', selectStart);
+  const selectSeason = watch.slice(selectStart, selectEnd);
+  assert.ok(selectSeason.includes("classList.add('season-selected')"));
+  assert.ok(selectSeason.includes('renderEpisodes()'));
+});
+
+test('episode heading, pack and episode buttons stay hidden before season selection', () => {
+  assert.ok(css.includes('#episodeSection:not(.season-selected) .wp-episodes-header'));
+  assert.ok(css.includes('#episodeSection:not(.season-selected) #episodeGrid'));
+  assert.ok(css.includes('episodeSection.season-selected'));
+});
+
+test('mobile cinematic hero retains its original height and metadata area', () => {
+  assert.ok(css.includes('min-height: 82svh'));
+  assert.equal(css.includes('min-height: 0;'), false);
+  assert.ok(css.includes('padding: 0 18px 30px !important'));
 });
 
 test('mobile watch layout has separated episode header actions, compact season grid and bottom safe area', () => {
@@ -73,6 +89,6 @@ test('mobile watch layout has separated episode header actions, compact season g
   assert.ok(html.includes('wp-season-episode-status'));
   assert.ok(css.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
   assert.ok(css.includes('padding-bottom: calc(118px + env(safe-area-inset-bottom))'));
-  assert.ok(css.includes('min-height: 0'));
+  assert.ok(css.includes('min-height: 82svh'));
   assert.ok(css.includes('season-pack-badge'));
 });
