@@ -86,7 +86,7 @@ function collectPackAnchors(html, pageUrl) {
     const url = candidateFileUrls(value, pageUrl);
     if (!url || seen.has(url)) return;
     seen.add(url);
-    records.push({ url, descriptor: cleanDescriptor(descriptor || fallbackText) });
+    records.push({ url, descriptor: cleanDescriptor([descriptor, fallbackText].filter(Boolean).join(' ')) });
   };
 
   $('a[href], [data-href], [data-url], [data-download-url], [data-link]').each((_, element) => {
