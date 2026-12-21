@@ -5,7 +5,12 @@ require('./setup-env');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Telegram } = require('telegraf');
-const { FOOTER } = require('../bot/services/branding');
+const { FOOTER, ADMIN_BYLINE, formatAnnouncement } = require('../bot/services/branding');
+const {
+  formatMaintenanceUserNotice,
+  formatMaintenanceStartBroadcast,
+  formatMaintenanceEndBroadcast,
+} = require('../bot/services/maintenance');
 const {
   MAX_COPY_TEXT_LENGTH,
   renderProgressBar,
@@ -75,7 +80,7 @@ function applyUpdate(doc, update) {
 function createInMemoryDb(seed = {}) {
   let idSeq = 1;
   const stores = new Map();
-  for (const name of ['users', 'admins', 'bot_config', 'jobs', 'queue', 'sites', 'error_events', 'announcements']) {
+  for (const name of new Set(['users', 'admins', 'bot_config', 'jobs', 'queue', 'sites', 'error_events', 'announcements', 'bot_messages', 'message_expiry', ...Object.keys(seed)])) {
     stores.set(name, (seed[name] || []).map(item => ({ ...item })));
   }
 
@@ -158,12 +163,14 @@ function createFakeBot() {
   const sent = [];
   const copied = [];
   const edited = [];
+  const deleted = [];
   let nextMsgId = 100;
 
   const bot = {
     sent,
     copied,
     edited,
+    deleted,
     telegram: {
       async sendMessage(chatId, text, extra = {}) {
         const message_id = nextMsgId++;
@@ -181,6 +188,10 @@ function createFakeBot() {
       },
       async editMessageText(chatId, messageId, _inlineId, text, extra = {}) {
         edited.push({ chatId, messageId, text, extra });
+        return true;
+      },
+      async deleteMessage(chatId, messageId) {
+        deleted.push({ chatId, messageId });
         return true;
       },
       async setMyCommands() {},
@@ -475,9 +486,15 @@ test('admin post mode previews draft, broadcasts to all active users, deactivate
     message: { text: 'New FastCloud update! Check https://gdflix.vip/file/demo', message_id: 21 },
   });
   assert.equal(db.stores.get('jobs').length, 0);
-  const confirmData = draftReply.replies[0].extra.reply_markup.inline_keyboard[0][0].callback_data;
+  const draftRows = draftReply.replies[0].extra.reply_markup.inline_keyboard;
+  const templateData = draftRows[0][0].callback_data;
+  const confirmData = draftRows[1][0].callback_data;
+  assert.ok(templateData.startsWith('admin:broadcast_template:'));
+  assert.equal(draftRows[0][0].style, 'primary');
   assert.ok(confirmData.startsWith('admin:broadcast_confirm:'));
-  assert.equal(draftReply.replies[0].extra.reply_markup.inline_keyboard[0][0].style, 'success');
+  assert.equal(draftRows[1][0].style, 'success');
+  assert.ok(draftRows[2][0].callback_data.startsWith('admin:broadcast_cancel:'));
+  assert.equal(draftRows[2][0].style, 'danger');
 
   // Confirm broadcast.
   const confirmCtx = await bot.dispatchAction(confirmData, {
@@ -729,4 +746,105 @@ test('clearNonAdminUserChats clears non-admin user messages while sparing admins
   assert.equal(batchCalls.some(c => c.chatId === 9103776756), false);
   assert.ok(batchCalls.some(c => c.chatId === 2001 && c.ids.includes(11)));
   assert.ok(batchCalls.some(c => c.chatId === 2002 && c.ids.includes(12)));
+});
+
+test('announcement template, maintenance broadcasts, /chat clean, and role-separated /h commands work without duplicate branding', async () => {
+  assert.equal(ADMIN_BYLINE, 'From admin @Janigaduu');
+
+  const formatted = formatAnnouncement('Server speed upgraded!\n\nfrom admin @Janigaduu\n\nPowered by @Janigaduu');
+  assert.ok(formatted.includes('<b>Announcement</b>'));
+  assert.ok(formatted.includes('Server speed upgraded!'));
+  assert.ok(formatted.includes('<blockquote>From admin @Janigaduu</blockquote>'));
+  assert.equal(formatted.includes(FOOTER), false);
+  assert.equal((formatted.match(/Janigaduu/gi) || []).length, 1);
+
+  const mStart = formatMaintenanceStartBroadcast({ message: 'Upgrading scrapers' });
+  const mEnd = formatMaintenanceEndBroadcast('All systems live');
+  const mUser = formatMaintenanceUserNotice({ message: 'Upgrading scrapers' });
+  assert.ok(mStart.includes(ADMIN_BYLINE));
+  assert.equal(mStart.includes(FOOTER), false);
+  assert.ok(mEnd.includes(ADMIN_BYLINE));
+  assert.equal(mEnd.includes(FOOTER), false);
+  assert.ok(mUser.includes(FOOTER));
+  assert.equal(mUser.includes(ADMIN_BYLINE), false);
+
+  assert.ok(ADMIN_ONLY_COMMANDS.some(c => c.command === 'chat'));
+  assert.equal(PUBLIC_COMMANDS.some(c => c.command === 'chat'), false);
+
+  const db = createInMemoryDb({
+    admins: [{ telegramId: 1001, isActive: true }],
+    users: [
+      { telegramId: 1001, isActive: true },
+      { telegramId: 201, isActive: true },
+    ],
+    bot_messages: [
+      { chatId: 1001, messageId: 10, createdAt: new Date() },
+      { chatId: 201, messageId: 21, createdAt: new Date() },
+    ],
+  });
+  const bot = createFakeBot();
+  registerAdminCommands(bot, db);
+  registerUserCommands(bot, db);
+
+  await bot.dispatchCommand('broadcast', {
+    from: { id: 1001 },
+    message: { text: '/broadcast Server maintenance finished', message_id: 30 },
+  });
+  const sentToUser = bot.sent.find(m => m.chatId === 201);
+  assert.ok(sentToUser);
+  assert.ok(sentToUser.text.includes('<b>Announcement</b>'));
+  assert.ok(sentToUser.text.includes('From admin @Janigaduu'));
+  assert.equal(sentToUser.text.includes(FOOTER), false);
+
+  // /post template action delivers formatted Announcement HTML instead of copying raw text
+  await bot.dispatchCommand('post', {
+    from: { id: 1001 },
+    message: { text: '/post', message_id: 31 },
+  });
+  const draftCtx = await bot.dispatchMessage({
+    from: { id: 1001 },
+    message: { text: 'Direct template post check', message_id: 32 },
+  });
+  const templateAction = draftCtx.replies[0].extra.reply_markup.inline_keyboard[0][0].callback_data;
+  const beforeSentLen = bot.sent.length;
+  await bot.dispatchAction(templateAction, {
+    from: { id: 1001 },
+    callbackQuery: { message: { message_id: 33 } },
+  });
+  const templatedBroadcast = bot.sent.slice(beforeSentLen).find(m => m.chatId === 201);
+  assert.ok(templatedBroadcast);
+  assert.ok(templatedBroadcast.text.includes('<b>Announcement</b>'));
+  assert.ok(templatedBroadcast.text.includes('From admin @Janigaduu'));
+  assert.equal(templatedBroadcast.text.includes(FOOTER), false);
+
+  // /chat clean clears non-admin tracked messages and spares admin
+  const cleanCtx = await bot.dispatchCommand('chat', {
+    from: { id: 1001 },
+    message: { text: '/chat clean', message_id: 34 },
+  });
+  assert.ok(cleanCtx.replies[0].text.includes('Users cleared: 1'));
+  assert.equal(bot.deleted.some(d => d.chatId === 1001), false);
+  assert.ok(bot.deleted.some(d => d.chatId === 201 && d.messageId === 21));
+
+  // Non-admin /chat clean all is denied
+  const deniedChat = await bot.dispatchCommand('chat', {
+    from: { id: 201 },
+    message: { text: '/chat clean all', message_id: 35 },
+  });
+  assert.ok(deniedChat.replies[0].text.includes('This command is available to administrators only.'));
+
+  // /h role separation: admin sees admin + user commands; user sees only user commands
+  const adminHelp = await bot.dispatchCommand('h', {
+    from: { id: 1001 },
+    message: { text: '/h', message_id: 36 },
+  });
+  const userHelp = await bot.dispatchCommand('h', {
+    from: { id: 201 },
+    message: { text: '/h', message_id: 37 },
+  });
+  assert.ok(adminHelp.replies[0].text.includes('/chat clean all'));
+  assert.ok(adminHelp.replies[0].text.includes('/b URL - Resolve GDFlix'));
+  assert.equal(userHelp.replies[0].text.includes('/chat clean all'), false);
+  assert.equal(userHelp.replies[0].text.includes('/broadcast'), false);
+  assert.ok(userHelp.replies[0].text.includes('/b URL - Resolve GDFlix'));
 });

@@ -247,10 +247,12 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
     '/admin - Open admin dashboard\n' +
     '/post - Enter Admin Post Mode (broadcast any post)\n' +
     '/cancelpost - Exit Admin Post Mode\n' +
+    '/chat clean all - Clear all non-admin user chats (keep admins)\n' +
+    '/clearusers - Fast clear tracked user messages\n' +
     '/maintenance on|off [msg] - Toggle maintenance mode\n' +
-    '/broadcast msg - Send quick text announcement\n' +
+    '/broadcast msg - Send formatted announcement (From admin @Janigaduu)\n' +
     '/adminconfig - View full configuration\n' +
-    '/requeue, /addsite, /remsite, /setcontact, /setcommands, /errorstatus, /errorlog';
+    '/requeue, /addsite, /remsite, /setcontact, /setcommands, /setname, /setdescription, /setabout, /errorstatus, /errorlog';
 
   bot.start(ctx => safeReply(ctx, branded('Welcome to Xloop.\n\nPaste a link or use the menu below to resolve verified high-speed downloads.'), mainMenuRows()));
   bot.command('menu', ctx => safeReply(ctx, branded('Main menu'), mainMenuRows()));

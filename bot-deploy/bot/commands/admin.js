@@ -5,7 +5,7 @@ const {
   formatMaintenanceStartBroadcast,
   formatMaintenanceEndBroadcast,
 } = require('../services/maintenance');
-const { branded } = require('../services/branding');
+const { branded, formatAnnouncement } = require('../services/branding');
 const { safeReply, safeEditMessage, stripHtmlTags } = require('../services/ui-progress');
 const { clearNonAdminUserChats, trackChatMessage } = require('../services/message-expiry');
 const { ADMIN_IDS } = require('../../config/mongo-env');
@@ -233,8 +233,8 @@ module.exports = function registerAdminCommands(bot, db) {
       `${maintenance?.value?.message ? `\nMaintenance notice: ${maintenance.value.message}` : ''}\n` +
       `Admin contact: ${contact?.value || 'Not set'}\n\n` +
       'Profile commands: /setname, /setdescription, /setabout, /setcommands\n' +
-      'Broadcast & maintenance: /post, /cancelpost, /broadcast, /maintenance\n' +
-      'Other commands: /setcontact, /addsite, /remsite, /requeue, /errorstatus, /errorlog'
+      'Broadcast & maintenance: /post, /cancelpost, /broadcast, /maintenance, /chat clean all\n' +
+      'Other commands: /setcontact, /addsite, /remsite, /requeue, /clearusers, /errorstatus, /errorlog'
     ));
   });
 
@@ -267,7 +267,7 @@ module.exports = function registerAdminCommands(bot, db) {
       `Bot name: ${name?.value || 'Telegram default'}\n` +
       `Description: ${description?.value || 'Telegram default'}\n` +
       `About: ${about?.value || 'Telegram default'}\n\n` +
-      '/maintenance on [custom message]\n/maintenance off\n/post (Admin Post Mode)\n/cancelpost\n/broadcast Message\n/setname New bot name\n/setdescription Description\n/setabout Short bio\n/setcontact @username\n/setcommands\n/addsite Name | domain.com\n/remsite NameOrDomain\n/requeue\n/errorstatus\n/errorlog'
+      '/maintenance on [custom message]\n/maintenance off\n/post (Admin Post Mode)\n/cancelpost\n/broadcast Message\n/chat clean all\n/clearusers\n/setname New bot name\n/setdescription Description\n/setabout Short bio\n/setcontact @username\n/setcommands\n/addsite Name | domain.com\n/remsite NameOrDomain\n/requeue\n/errorstatus\n/errorlog'
     ));
   });
 
@@ -407,6 +407,72 @@ module.exports = function registerAdminCommands(bot, db) {
     return ctx.reply(branded(lines.join('\n\n') || 'No recorded errors.'));
   });
 
+  async function startChatCleanAll(ctx, maxSequentialId = 450) {
+    await ctx.reply(branded('Started clearing all non-admin user chats (admin chats kept intact). I will post the summary here when finished.'));
+    const run = clearNonAdminUserChats({
+      db,
+      bot,
+      adminIds: [...ADMIN_IDS, ctx.from.id],
+      maxSequentialId,
+    }).then(stats =>
+      bot.telegram.sendMessage(
+        ctx.chat?.id ?? ctx.from.id,
+        branded(
+          'All non-admin user chats cleared.\n\n' +
+          `Users cleared: ${stats.usersCleared}\n` +
+          `Admins skipped: ${stats.adminsSkipped}\n` +
+          `Messages deleted: ${stats.messagesDeleted}`
+        )
+      )
+    ).catch(err =>
+      bot.telegram.sendMessage(
+        ctx.chat?.id ?? ctx.from.id,
+        branded(`Chat cleanup finished with error: ${err?.message || 'Unknown error'}`)
+      ).catch(() => {})
+    );
+    return run;
+  }
+
+  bot.command('chat', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    const raw = valueAfterCommand(ctx).toLowerCase().replace(/\s+/g, ' ');
+    if (raw === 'clean all' || raw === 'wipe') {
+      void startChatCleanAll(ctx, 450);
+      return null;
+    }
+    if (raw === 'clean') {
+      const stats = await clearNonAdminUserChats({
+        db,
+        bot,
+        adminIds: [...ADMIN_IDS, ctx.from.id],
+        maxSequentialId: 0,
+      });
+      return ctx.reply(branded(
+        'Tracked non-admin user messages cleared.\n\n' +
+        `Users cleared: ${stats.usersCleared}\n` +
+        `Admins skipped: ${stats.adminsSkipped}\n` +
+        `Messages deleted: ${stats.messagesDeleted}`
+      ));
+    }
+    return safeReply(
+      ctx,
+      branded(
+        'Chat Management\n\n' +
+        '/chat clean all - Clear full non-admin user chat history (within 48h, admin chats spared)\n' +
+        '/chat clean - Fast clear tracked messages'
+      ),
+      [[{ text: 'Clean All User Chats', callback_data: 'admin:chat_clean_all', style: 'danger' }]]
+    );
+  });
+
+  bot.action('admin:chat_clean_all', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    await ctx.answerCbQuery('Starting chat cleanup...');
+    await safeEditMessage(ctx, branded('Starting full cleanup of non-admin user chats (admin chats spared)...'), []);
+    void startChatCleanAll(ctx, 450);
+    return null;
+  });
+
   bot.command('clearusers', async ctx => {
     if (!await checkAdmin(ctx)) return;
     const raw = valueAfterCommand(ctx);
@@ -466,9 +532,10 @@ module.exports = function registerAdminCommands(bot, db) {
     if (!await checkAdmin(ctx)) return;
     const message = valueAfterCommand(ctx);
     if (!message) return enterPostMode(ctx);
-    if (message.length > 4000) return ctx.reply(branded('Message is too long. Keep it under 4000 characters.'));
+    if (message.length > 3600) return ctx.reply(branded('Message is too long. Keep it under 3600 characters.'));
+    const htmlMessage = formatAnnouncement(message);
     const saved = await db.collection('announcements').insertOne({
-      message,
+      message: stripHtmlTags(htmlMessage),
       createdBy: ctx.from.id,
       createdAt: new Date(),
       status: 'sending',
@@ -476,21 +543,20 @@ module.exports = function registerAdminCommands(bot, db) {
       failed: 0,
       blocked: 0
     });
-    const { delivered, failed, blocked } = await broadcastToAllUsers({ textMessage: message });
+    const { delivered, failed, blocked } = await broadcastToAllUsers({ htmlMessage });
     await db.collection('announcements').updateOne(
       { _id: saved.insertedId },
       { $set: { delivered, failed, blocked, status: 'completed', completedAt: new Date() } }
     );
     return ctx.reply(branded(
-      'Broadcast completed.\n\n' +
+      'Announcement broadcast completed.\n\n' +
       `Delivered: ${delivered}\nFailed: ${failed}\nDeactivated (blocked): ${blocked}`
     ));
   });
 
-  bot.action(/^admin:broadcast_confirm:(.+)$/, async ctx => {
+  async function finalizeDraftBroadcast(ctx, draftId, { useTemplate = false } = {}) {
     if (!await checkAdmin(ctx)) return;
-    const rawId = ctx.match[1];
-    const queryId = ObjectId.isValid(rawId) ? new ObjectId(rawId) : rawId;
+    const queryId = ObjectId.isValid(draftId) ? new ObjectId(draftId) : draftId;
     const draft = await db.collection('announcements').findOne({ _id: queryId });
     if (!draft) {
       await ctx.answerCbQuery('Draft not found');
@@ -514,10 +580,11 @@ module.exports = function registerAdminCommands(bot, db) {
     await ctx.answerCbQuery('Broadcasting to all users...');
     await safeEditMessage(ctx, branded('Sending announcement to all active users...'), []);
 
-    const { delivered, failed, blocked } = await broadcastToAllUsers({
-      sourceChatId: draft.chatId,
-      sourceMessageId: draft.messageId
-    });
+    const payload = useTemplate && draft.rawText
+      ? { htmlMessage: formatAnnouncement(draft.rawText) }
+      : { sourceChatId: draft.chatId, sourceMessageId: draft.messageId };
+
+    const { delivered, failed, blocked } = await broadcastToAllUsers(payload);
 
     await db.collection('announcements').updateOne(
       { _id: queryId },
@@ -532,7 +599,10 @@ module.exports = function registerAdminCommands(bot, db) {
       ),
       []
     );
-  });
+  }
+
+  bot.action(/^admin:broadcast_template:(.+)$/, ctx => finalizeDraftBroadcast(ctx, ctx.match[1], { useTemplate: true }));
+  bot.action(/^admin:broadcast_confirm:(.+)$/, ctx => finalizeDraftBroadcast(ctx, ctx.match[1], { useTemplate: false }));
 
   bot.action(/^admin:broadcast_cancel:(.+)$/, async ctx => {
     if (!await checkAdmin(ctx)) return;
@@ -562,6 +632,7 @@ module.exports = function registerAdminCommands(bot, db) {
       kind: 'post_draft',
       chatId: ctx.chat.id,
       messageId: ctx.message.message_id,
+      rawText: text.slice(0, 3600),
       previewText: (text || ctx.message?.caption || '[Media / Attachment]').slice(0, 300),
       createdBy: ctx.from.id,
       createdAt: new Date(),
@@ -573,16 +644,23 @@ module.exports = function registerAdminCommands(bot, db) {
 
     const draftId = String(saved.insertedId);
     const activeCount = await db.collection('users').countDocuments({ isActive: { $ne: false } });
+    const rows = text
+      ? [
+          [{ text: 'Send Announcement Template (From admin @Janigaduu)', callback_data: `admin:broadcast_template:${draftId}`, style: 'primary' }],
+          [{ text: 'Send Exact Post', callback_data: `admin:broadcast_confirm:${draftId}`, style: 'success' }],
+          [{ text: 'Cancel Draft', callback_data: `admin:broadcast_cancel:${draftId}`, style: 'danger' }],
+        ]
+      : [
+          [{ text: 'Send to Everyone', callback_data: `admin:broadcast_confirm:${draftId}`, style: 'success' }],
+          [{ text: 'Cancel Draft', callback_data: `admin:broadcast_cancel:${draftId}`, style: 'danger' }],
+        ];
     return safeReply(
       ctx,
       branded(
         `Ready to broadcast this post to ${activeCount} active user(s).\n\n` +
         'Confirm below or cancel to exit Post Mode.'
       ),
-      [
-        [{ text: 'Send to Everyone', callback_data: `admin:broadcast_confirm:${draftId}`, style: 'success' }],
-        [{ text: 'Cancel Draft', callback_data: `admin:broadcast_cancel:${draftId}`, style: 'danger' }]
-      ],
+      rows,
       { reply_to_message_id: ctx.message.message_id }
     );
   });

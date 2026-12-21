@@ -1,6 +1,6 @@
 'use strict';
 
-const { FOOTER } = require('./branding');
+const { FOOTER, ADMIN_BYLINE } = require('./branding');
 const { escapeHtml } = require('./ui-progress');
 
 async function getMaintenanceState(db) {
@@ -33,7 +33,7 @@ function formatMaintenanceStartBroadcast(state = {}) {
     '',
     detail,
     '',
-    `<blockquote>We will send a notice here as soon as the bot is back online.\n${escapeHtml(FOOTER)}</blockquote>`,
+    `<blockquote>We will send a notice here as soon as the bot is back online.\n${escapeHtml(ADMIN_BYLINE)}</blockquote>`,
   ].join('\n');
 }
 
@@ -47,7 +47,7 @@ function formatMaintenanceEndBroadcast(customMessage = '') {
     '',
     detail,
     '',
-    `<blockquote>Send any supported link or use /b to resolve downloads.\n${escapeHtml(FOOTER)}</blockquote>`,
+    `<blockquote>Send any supported link or use /b to resolve downloads.\n${escapeHtml(ADMIN_BYLINE)}</blockquote>`,
   ].join('\n');
 }
 
