@@ -369,6 +369,7 @@ async function loadHomepage() {
       renderShelf('/api/search?q=Christmas&type=movie&limit=25', 'christmasSlider', 'movie'),
       renderShelf('/api/series/trending', 'trendingSeriesSlider', 'series'),
       renderShelf('/api/movies/latest', 'latestSlider', 'movie'),
+      renderShelf('/api/series/latest?type=series&limit=20', 'latestSeriesSlider', 'series'),
       renderShelf('/api/movies/top-rated', 'topRatedSlider', 'movie'),
       renderShelf('/api/movies?type=series&sort=rating&page=1&limit=15', 'topRatedSeriesSlider', 'series'),
       renderShelf('/api/movies/by-genre/Action', 'actionSlider', 'movie'),
