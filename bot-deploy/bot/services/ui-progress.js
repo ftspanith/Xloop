@@ -5,6 +5,8 @@ const { FOOTER, branded } = require('./branding');
 const MAX_COPY_TEXT_LENGTH = 256;
 const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
+const PROGRESS_PULSE_FRAMES = Object.freeze(['▸', '◆', '◇', '▹']);
+
 const QUOTES = Object.freeze([
   'Good things take a second, great speeds take two.',
   'Scanning every mirror so you only get the fastest lane.',
@@ -39,7 +41,7 @@ const VANISH_STAGES = Object.freeze([
 function buildVanishFrames({ headline = '', label = '' } = {}) {
   const displayHeadline = sanitizeSingleLine(headline || label);
   return VANISH_STAGES.map((stage, index) => {
-    const bar = renderProgressBar(stage.pct);
+    const bar = renderAnimatedProgressBar(stage.pct, frameIndex);
     if (index === VANISH_STAGES.length - 1) {
       return [
         `<code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}</b>`,
@@ -71,6 +73,23 @@ function renderProgressBar(percent, width = 10) {
   const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
   const filled = Math.round((clamped / 100) * width);
   return `[${'▓'.repeat(filled)}${'░'.repeat(Math.max(0, width - filled))}] ${clamped}%`;
+}
+
+function renderAnimatedProgressBar(percent, frameIndex = 0, width = 10) {
+  const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
+  const barWidth = Math.max(1, Math.min(40, Math.floor(Number(width) || 10));
+  const filled = Math.round((clamped / 100) * barWidth);
+  const cells = Array.from({ length: barWidth }, (_, index) => index < filled ? '▓' : '░');
+  const frame = Math.abs(Math.trunc(Number(frameIndex) || 0));
+
+  // Keep the numeric percentage truthful; only animate the active scan marker
+  // across the remaining track while the resolver works.
+  if (filled < barWidth) {
+    const remaining = barWidth - filled;
+    const markerIndex = filled + (frame % remaining);
+    cells[markerIndex] = PROGRESS_PULSE_FRAMES[frame % PROGRESS_PULSE_FRAMES.length];
+  }
+  return `[${cells.join('')}] ${clamped}%`;
 }
 
 function pickQuote(seed = 0) {
@@ -474,10 +493,12 @@ module.exports = {
   MAX_COPY_TEXT_LENGTH,
   QUOTES,
   SPINNER_FRAMES,
+  PROGRESS_PULSE_FRAMES,
   RESOLVE_STAGES,
   VERIFY_STAGES,
   VANISH_STAGES,
   renderProgressBar,
+  renderAnimatedProgressBar,
   pickQuote,
   buildProgressText,
   buildProgressReplyMarkup,
