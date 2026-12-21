@@ -1,7 +1,12 @@
 const { ObjectId } = require('mongodb');
 const { isAdmin } = require('../services/access');
+const {
+  getMaintenanceState,
+  formatMaintenanceStartBroadcast,
+  formatMaintenanceEndBroadcast,
+} = require('../services/maintenance');
 const { branded } = require('../services/branding');
-const { safeReply, safeEditMessage } = require('../services/ui-progress');
+const { safeReply, safeEditMessage, stripHtmlTags } = require('../services/ui-progress');
 const { recoverStaleQueueJobs } = require('../../database/mongo');
 const { syncCommandMenus } = require('./public-commands');
 
@@ -77,7 +82,7 @@ module.exports = function registerAdminCommands(bot, db) {
     return { text, inlineKeyboard };
   }
 
-  async function broadcastToAllUsers({ sourceChatId, sourceMessageId, textMessage }) {
+  async function broadcastToAllUsers({ sourceChatId, sourceMessageId, textMessage, htmlMessage }) {
     let delivered = 0;
     let failed = 0;
     let blocked = 0;
@@ -89,6 +94,20 @@ module.exports = function registerAdminCommands(bot, db) {
     const sendOne = async (id) => {
       if (sourceChatId && sourceMessageId) {
         return bot.telegram.copyMessage(id, sourceChatId, sourceMessageId);
+      }
+      if (htmlMessage) {
+        try {
+          return await bot.telegram.sendMessage(id, htmlMessage, {
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          });
+        } catch (htmlError) {
+          const msg = String(htmlError?.response?.description || htmlError?.message || '');
+          if (/can't parse entities/i.test(msg)) {
+            return bot.telegram.sendMessage(id, stripHtmlTags(htmlMessage), { disable_web_page_preview: true });
+          }
+          throw htmlError;
+        }
       }
       return bot.telegram.sendMessage(id, branded(textMessage));
     };
@@ -133,6 +152,38 @@ module.exports = function registerAdminCommands(bot, db) {
     return { delivered, failed, blocked };
   }
 
+  async function applyMaintenanceChange({ enabled, customMessage = '', ctx }) {
+    const prev = await getMaintenanceState(db);
+    const trimmed = String(customMessage || '').trim();
+    const storedMessage = enabled ? (trimmed || prev.message) : prev.message;
+    await saveConfig('maintenance', { enabled, message: storedMessage }, ctx);
+
+    const shouldNotify = prev.enabled !== enabled || Boolean(trimmed);
+    let summary = null;
+    if (shouldNotify) {
+      const htmlMessage = enabled
+        ? formatMaintenanceStartBroadcast({ enabled: true, message: storedMessage })
+        : formatMaintenanceEndBroadcast(trimmed);
+      const saved = await db.collection('announcements').insertOne({
+        kind: enabled ? 'maintenance_on' : 'maintenance_off',
+        message: stripHtmlTags(htmlMessage),
+        createdBy: ctx.from.id,
+        createdAt: new Date(),
+        status: 'sending',
+        delivered: 0,
+        failed: 0,
+        blocked: 0,
+      });
+      summary = await broadcastToAllUsers({ htmlMessage });
+      await db.collection('announcements').updateOne(
+        { _id: saved.insertedId },
+        { $set: { ...summary, status: 'completed', completedAt: new Date() } }
+      );
+    }
+
+    return { prev, storedMessage, summary };
+  }
+
   bot.command('admin', async ctx => {
     if (!await checkAdmin(ctx)) return;
     const { text, inlineKeyboard } = await renderAdminDashboard();
@@ -141,13 +192,19 @@ module.exports = function registerAdminCommands(bot, db) {
 
   bot.action('admin:toggle_maintenance', async ctx => {
     if (!await checkAdmin(ctx)) return;
-    const current = await db.collection('bot_config').findOne({ key: 'maintenance' });
-    const nextEnabled = !Boolean(current?.value?.enabled);
-    const existingMessage = current?.value?.message || '';
-    await saveConfig('maintenance', { enabled: nextEnabled, message: existingMessage }, ctx);
+    const current = await getMaintenanceState(db);
+    const nextEnabled = !current.enabled;
     await ctx.answerCbQuery(`Maintenance mode: ${nextEnabled ? 'ON' : 'OFF'}`);
+    const { summary } = await applyMaintenanceChange({ enabled: nextEnabled, ctx });
     const { text, inlineKeyboard } = await renderAdminDashboard();
-    return safeEditMessage(ctx, text, inlineKeyboard);
+    await safeEditMessage(ctx, text, inlineKeyboard);
+    if (summary) {
+      await ctx.reply(branded(
+        `Maintenance mode turned ${nextEnabled ? 'ON' : 'OFF'}.\n` +
+        `Notified users -> Delivered: ${summary.delivered} | Failed: ${summary.failed} | Blocked: ${summary.blocked}`
+      ));
+    }
+    return null;
   });
 
   bot.action('admin:requeue', async ctx => {
@@ -246,36 +303,38 @@ module.exports = function registerAdminCommands(bot, db) {
   bot.command('maintenance', async ctx => {
     if (!await checkAdmin(ctx)) return;
     const raw = valueAfterCommand(ctx);
-    const current = await db.collection('bot_config').findOne({ key: 'maintenance' });
+    const current = await getMaintenanceState(db);
     if (!raw) {
-      const enabled = Boolean(current?.value?.enabled);
       return safeReply(
         ctx,
         branded(
-          `Maintenance mode is currently ${enabled ? 'ON' : 'OFF'}.` +
-          `${current?.value?.message ? `\nCurrent message: ${current.value.message}` : ''}\n\n` +
-          'Usage:\n/maintenance on [optional custom message]\n/maintenance off'
+          `Maintenance mode is currently ${current.enabled ? 'ON' : 'OFF'}.` +
+          `${current.message ? `\nCurrent message: ${current.message}` : ''}\n\n` +
+          'Usage:\n/maintenance on [optional custom message]\n/maintenance off [optional back-online message]'
         ),
         [[{
-          text: enabled ? 'Turn Maintenance OFF' : 'Turn Maintenance ON',
+          text: current.enabled ? 'Turn Maintenance OFF' : 'Turn Maintenance ON',
           callback_data: 'admin:toggle_maintenance',
-          style: enabled ? 'success' : 'danger'
+          style: current.enabled ? 'success' : 'danger'
         }]]
       );
     }
 
     const match = raw.match(/^(on|off)(?:\s+([\s\S]+))?$/i);
     if (!match) {
-      return ctx.reply(branded('Usage: /maintenance on [optional message] OR /maintenance off'));
+      return ctx.reply(branded('Usage: /maintenance on [optional message] OR /maintenance off [optional message]'));
     }
 
     const enabled = match[1].toLowerCase() === 'on';
     const customMsg = (match[2] || '').trim();
-    const message = customMsg || current?.value?.message || '';
-    await saveConfig('maintenance', { enabled, message }, ctx);
+    const { storedMessage, summary } = await applyMaintenanceChange({ enabled, customMessage: customMsg, ctx });
+    const notifyLine = summary
+      ? `\nNotified users -> Delivered: ${summary.delivered} | Failed: ${summary.failed} | Blocked: ${summary.blocked}`
+      : '';
     return ctx.reply(branded(
       `Maintenance mode: ${enabled ? 'ON' : 'OFF'}` +
-      `${enabled && message ? `\nNotice shown to users: ${message}` : ''}`
+      `${enabled && storedMessage ? `\nNotice shown to users: ${storedMessage}` : ''}` +
+      notifyLine
     ));
   });
 

@@ -401,11 +401,14 @@ test('maintenance mode blocks non-admins with custom notice while allowing admin
   assert.equal(crossCancel.cbAnswers[0], 'Already processing or finished.');
   assert.equal(db.stores.get('jobs').find(j => j.jobId === u2Job.jobId).status, 'queued');
 
-  // Admin turns maintenance mode ON with custom reason.
-  await bot.dispatchCommand('maintenance', {
+  // Admin turns maintenance mode ON with custom reason -> notifies all active users.
+  const maintOnCtx = await bot.dispatchCommand('maintenance', {
     from: { id: 1001 },
     message: { text: '/maintenance on Upgrading servers for 10 mins', message_id: 12 },
   });
+  assert.ok(maintOnCtx.replies[0].text.includes('Delivered: 3'));
+  assert.ok(bot.sent.some(m => m.chatId === 2001 && m.text.includes('Maintenance Mode Activated') && m.text.includes('Upgrading servers for 10 mins')));
+  assert.ok(bot.sent.some(m => m.chatId === 2002 && m.text.includes('Maintenance Mode Activated')));
 
   // Non-admin 2001 is blocked with custom maintenance message.
   const blockedCtx = await bot.dispatchMessage({
@@ -422,6 +425,15 @@ test('maintenance mode blocks non-admins with custom notice while allowing admin
   });
   assert.equal(db.stores.get('jobs').length, 3);
   assert.equal(db.stores.get('jobs')[2].telegramId, 1001);
+
+  // Admin turns maintenance OFF -> broadcasts back-online message to all active users.
+  const maintOffCtx = await bot.dispatchCommand('maintenance', {
+    from: { id: 1001 },
+    message: { text: '/maintenance off', message_id: 15 },
+  });
+  assert.ok(maintOffCtx.replies[0].text.includes('Delivered: 3'));
+  assert.ok(bot.sent.some(m => m.chatId === 2001 && m.text.includes('Bot Is Back Online')));
+  assert.ok(bot.sent.some(m => m.chatId === 2002 && m.text.includes('Bot Is Back Online')));
 });
 
 test('admin post mode previews draft, broadcasts to all active users, deactivates blocked users, and exits post mode', async () => {
@@ -586,4 +598,86 @@ test('public commands exclude admin commands while syncCommandMenus scopes admin
   assert.ok(adminHelp.replies[0].text.includes('/admin'));
   assert.ok(adminHelp.replies[0].text.includes('/post'));
   assert.ok(adminHelp.replies[0].text.includes('/maintenance'));
+});
+
+test('real Telegraf global maintenance gate blocks ALL non-admin commands, messages, and buttons while admin keeps full access', async () => {
+  const db = createInMemoryDb({
+    admins: [{ telegramId: 9103776756, active: true }],
+    users: [
+      { telegramId: 9103776756, isActive: true },
+      { telegramId: 55555, isActive: true },
+    ],
+  });
+  const bot = await createConfiguredBot(db, { syncCommands: false });
+  bot.botInfo = { id: 9003035864, is_bot: true, first_name: 'Xloop Bypass Bot', username: 'Xloop_BypassBot' };
+
+  const apiCalls = [];
+  let seq = 900;
+  const origCallApi = Telegram.prototype.callApi;
+  Telegram.prototype.callApi = async function mockedCallApi(method, payload) {
+    apiCalls.push({ method, payload });
+    if (method === 'sendMessage') {
+      return { message_id: seq++, chat: { id: payload.chat_id, type: 'private' }, text: payload.text };
+    }
+    return true;
+  };
+
+  let updateId = 1;
+  const sendText = (fromId, text, username = 'User') => bot.handleUpdate({
+    update_id: updateId++,
+    message: {
+      message_id: updateId,
+      date: Math.floor(Date.now() / 1000),
+      chat: { id: fromId, type: 'private' },
+      from: { id: fromId, is_bot: false, first_name: username, username },
+      text,
+      ...(text.startsWith('/') ? { entities: [{ offset: 0, length: text.split(/\s+/)[0].length, type: 'bot_command' }] } : {}),
+    },
+  });
+  const sendCallback = (fromId, data) => bot.handleUpdate({
+    update_id: updateId++,
+    callback_query: {
+      id: `cb-${updateId}`,
+      from: { id: fromId, is_bot: false, first_name: 'User', username: 'User' },
+      chat_instance: 'ci-1',
+      data,
+      message: { message_id: 50, chat: { id: fromId, type: 'private' }, date: 1, text: 'Menu' },
+    },
+  });
+
+  try {
+    // Admin turns maintenance ON.
+    await sendText(9103776756, '/maintenance on Deploying UI updates', 'Janigaduu');
+    assert.ok(apiCalls.some(c => c.method === 'sendMessage' && c.payload.chat_id === 55555 && c.payload.text.includes('Maintenance Mode Activated')));
+
+    const countBefore = apiCalls.length;
+    // Non-admin tries /start, plain text "hi", /q, button click, and URL — ALL blocked!
+    await sendText(55555, '/start');
+    await sendText(55555, 'hello bot');
+    await sendText(55555, '/q');
+    await sendCallback(55555, 'menu:jobs');
+    await sendText(55555, 'https://gdflix.vip/file/blocked');
+
+    const userResponses = apiCalls.slice(countBefore).filter(c => c.method === 'sendMessage');
+    assert.equal(userResponses.length, 5);
+    assert.ok(userResponses.every(c => c.payload.text.includes('Maintenance Mode') && c.payload.text.includes('Deploying UI updates')));
+    assert.equal(userResponses.some(c => c.payload.text.includes('Welcome to Xloop')), false);
+    assert.equal(db.stores.get('jobs').length, 0);
+
+    // Admin still has full access during maintenance (/start + link).
+    await sendText(9103776756, '/start', 'Janigaduu');
+    assert.ok(apiCalls.some(c => c.method === 'sendMessage' && c.payload.chat_id === 9103776756 && c.payload.text.includes('Welcome to Xloop')));
+    await sendText(9103776756, 'https://gdflix.vip/file/admintest', 'Janigaduu');
+    assert.equal(db.stores.get('jobs').length, 1);
+
+    // Admin turns maintenance OFF -> notifies users and unblocks /start.
+    await sendText(9103776756, '/maintenance off', 'Janigaduu');
+    assert.ok(apiCalls.some(c => c.method === 'sendMessage' && c.payload.chat_id === 55555 && c.payload.text.includes('Bot Is Back Online')));
+
+    const afterCount = apiCalls.length;
+    await sendText(55555, '/start');
+    assert.ok(apiCalls.slice(afterCount).some(c => c.method === 'sendMessage' && c.payload.chat_id === 55555 && c.payload.text.includes('Welcome to Xloop')));
+  } finally {
+    Telegram.prototype.callApi = origCallApi;
+  }
 });

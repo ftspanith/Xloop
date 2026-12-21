@@ -3,6 +3,9 @@
 const { Telegraf } = require('telegraf');
 const { BOT_TOKEN } = require('../config/env');
 const { trackUser } = require('./middleware/user-tracker');
+const { isAdmin } = require('./services/access');
+const { getMaintenanceState, formatMaintenanceUserNotice } = require('./services/maintenance');
+const { stripHtmlTags } = require('./services/ui-progress');
 const { reportError } = require('./services/error-monitor');
 const registerUserCommands = require('./commands/user');
 const registerAdminCommands = require('./commands/admin');
@@ -17,6 +20,31 @@ async function createConfiguredBot(db, options = {}) {
       await trackUser(ctx, db);
     } catch (error) {
       await reportError({ db, bot, error, context: { stage: 'user-tracker', updateType: ctx.updateType, telegramId: ctx.from.id } });
+    }
+    return next();
+  });
+
+  // Strict global maintenance gate: while maintenance is ON, non-admin users receive
+  // the maintenance notice on every message/command/button and cannot use bot features,
+  // while administrators keep full access for testing, upgrades, and deployments.
+  bot.use(async (ctx, next) => {
+    if (!ctx.from || ctx.from.is_bot) return next();
+    try {
+      const maintenance = await getMaintenanceState(db);
+      if (maintenance.enabled && !(await isAdmin(ctx, db))) {
+        const notice = formatMaintenanceUserNotice(maintenance);
+        if (ctx.callbackQuery) {
+          await ctx.answerCbQuery('Bot is currently under maintenance.', { show_alert: true }).catch(() => {});
+        }
+        if (ctx.chat?.type === 'private' || ctx.callbackQuery) {
+          await ctx.reply(notice, { parse_mode: 'HTML', disable_web_page_preview: true }).catch(async () => {
+            await ctx.reply(stripHtmlTags(notice), { disable_web_page_preview: true }).catch(() => {});
+          });
+        }
+        return;
+      }
+    } catch (error) {
+      await reportError({ db, bot, error, context: { stage: 'maintenance-gate', updateType: ctx.updateType, telegramId: ctx.from.id } });
     }
     return next();
   });

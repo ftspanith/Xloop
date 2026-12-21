@@ -2,11 +2,13 @@
 
 const { Markup } = require('telegraf');
 const { isAdmin } = require('../services/access');
+const { getMaintenanceState, formatMaintenanceUserNotice } = require('../services/maintenance');
 const { enqueueJob, getRecentJobs, cancelPendingJob } = require('../services/jobs');
 const { branded } = require('../services/branding');
 const {
   buildProgressText,
   buildProgressReplyMarkup,
+  stripHtmlTags,
   safeReply,
   safeEditMessage,
 } = require('../services/ui-progress');
@@ -132,13 +134,12 @@ async function showSites(ctx, db) {
 }
 
 async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null) {
-  const maintenance = await db.collection('bot_config').findOne({ key: 'maintenance' });
-  if (maintenance?.value?.enabled === true && !(await isAdmin(ctx, db))) {
-    const customNotice = String(maintenance?.value?.message || '').trim();
-    const notice = customNotice
-      ? `Maintenance Mode\n\n${customNotice}`
-      : 'The bot is currently under maintenance. Please try again later.';
-    return ctx.reply(branded(notice));
+  const maintenance = await getMaintenanceState(db);
+  if (maintenance.enabled && !(await isAdmin(ctx, db))) {
+    const notice = formatMaintenanceUserNotice(maintenance);
+    return ctx.reply(notice, { parse_mode: 'HTML', disable_web_page_preview: true }).catch(
+      () => ctx.reply(stripHtmlTags(notice), { disable_web_page_preview: true })
+    );
   }
 
   try {
