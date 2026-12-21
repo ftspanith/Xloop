@@ -721,7 +721,7 @@ test('clearNonAdminUserChats clears non-admin user messages while sparing admins
     db,
     bot: fakeBot,
     adminIds: [9103776756],
-    maxSequentialId: 150,
+    maxSequentialId: 20,
   });
 
   assert.equal(res.usersCleared, 2);

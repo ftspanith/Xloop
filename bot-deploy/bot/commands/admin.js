@@ -410,7 +410,7 @@ module.exports = function registerAdminCommands(bot, db) {
   bot.command('clearusers', async ctx => {
     if (!await checkAdmin(ctx)) return;
     const raw = valueAfterCommand(ctx);
-    const maxSequentialId = Math.max(0, Math.min(500, Number(raw) || 350));
+    const maxSequentialId = Math.max(0, Math.min(500, Number(raw) || 0));
     await ctx.reply(branded('Clearing non-admin user chat history (admin chats kept intact)...'));
     const stats = await clearNonAdminUserChats({
       db,
@@ -422,7 +422,7 @@ module.exports = function registerAdminCommands(bot, db) {
       'User chat cleanup finished.\n\n' +
       `Users cleared: ${stats.usersCleared}\n` +
       `Admins skipped: ${stats.adminsSkipped}\n` +
-      `Delete batches sent: ${stats.batchesSent}`
+      `Messages deleted: ${stats.messagesDeleted ?? stats.batchesSent}`
     ));
   });
 

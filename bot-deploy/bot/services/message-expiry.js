@@ -15,42 +15,38 @@ function normalizeMessageIds(ids) {
   return unique;
 }
 
+async function deleteSingleMessage(bot, chatId, id) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await bot.telegram.deleteMessage(chatId, id);
+      return true;
+    } catch (error) {
+      const retryAfter = error?.response?.parameters?.retry_after || error?.parameters?.retry_after;
+      if (retryAfter) {
+        await new Promise(resolve => setTimeout(resolve, (Number(retryAfter) + 1) * 1000));
+        continue;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
 async function deleteMessagesSafely(bot, chatId, messageIds) {
   const targetChatId = Number(chatId);
   const ids = normalizeMessageIds(messageIds);
   if (!Number.isSafeInteger(targetChatId) || !ids.length || !bot?.telegram) return 0;
+  if (typeof bot.telegram.deleteMessage !== 'function') return 0;
 
+  // Use individual deleteMessage calls rather than batch deleteMessages, because
+  // Telegram's batch endpoint can return ok:true while skipping valid messages in private chats.
   let deletedCount = 0;
-
-  if (ids.length === 1 && typeof bot.telegram.deleteMessage === 'function') {
-    try {
-      await bot.telegram.deleteMessage(targetChatId, ids[0]);
-      return 1;
-    } catch {
-      return 0;
-    }
-  }
-
-  for (let offset = 0; offset < ids.length; offset += 100) {
-    const chunk = ids.slice(offset, offset + 100);
-    if (typeof bot.telegram.deleteMessages === 'function') {
-      try {
-        await bot.telegram.deleteMessages(targetChatId, chunk);
-        deletedCount += chunk.length;
-        continue;
-      } catch {
-        // Fall through to individual deleteMessage if batch fails or is unsupported.
-      }
-    }
-    if (typeof bot.telegram.deleteMessage === 'function') {
-      for (const id of chunk) {
-        try {
-          await bot.telegram.deleteMessage(targetChatId, id);
-          deletedCount += 1;
-        } catch {
-          // Ignore missing/already-deleted/expired (>48h) message errors.
-        }
-      }
+  for (let offset = 0; offset < ids.length; offset += 10) {
+    const chunk = ids.slice(offset, offset + 10);
+    const results = await Promise.all(chunk.map(id => deleteSingleMessage(bot, targetChatId, id)));
+    deletedCount += results.filter(Boolean).length;
+    if (offset + 10 < ids.length) {
+      await new Promise(resolve => setTimeout(resolve, 350));
     }
   }
 
@@ -122,6 +118,7 @@ async function clearNonAdminUserChats({
   let usersCleared = 0;
   let adminsSkipped = 0;
   let batchesSent = 0;
+  let messagesDeleted = 0;
   const since = new Date(Date.now() - MESSAGE_RETENTION_MS);
 
   for (const userId of userIds) {
@@ -149,8 +146,8 @@ async function clearNonAdminUserChats({
 
     const allIds = [...idSet].sort((a, b) => a - b);
     if (allIds.length) {
-      await deleteMessagesSafely(bot, userId, allIds);
-      batchesSent += Math.ceil(allIds.length / 100);
+      messagesDeleted += await deleteMessagesSafely(bot, userId, allIds);
+      batchesSent += Math.ceil(allIds.length / 10);
       try {
         await db.collection('bot_messages').deleteMany({ chatId: userId });
       } catch {
@@ -161,7 +158,7 @@ async function clearNonAdminUserChats({
     await new Promise(resolve => setTimeout(resolve, 60));
   }
 
-  return { usersCleared, adminsSkipped, batchesSent };
+  return { usersCleared, adminsSkipped, batchesSent, messagesDeleted };
 }
 
 function createExpiryManager({ db, bot, delayMs = AUTO_DELETE_DELAY_MS } = {}) {
