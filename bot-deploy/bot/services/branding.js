@@ -20,14 +20,14 @@ function stripDuplicateAttribution(text) {
     .trim();
 }
 
-function formatAnnouncement(message) {
+function formatAnnouncement(message, { title = 'Announcement' } = {}) {
   const cleaned = stripDuplicateAttribution(message);
   return [
-    '<b>Announcement</b>',
+    `<b>${escapeBrandingHtml(title)}</b>`,
     '',
     escapeBrandingHtml(cleaned || String(message || '').trim()),
     '',
-    `<blockquote>${escapeBrandingHtml(ADMIN_BYLINE)}</blockquote>`,
+    `<blockquote><i>Official update</i>\n<b>${escapeBrandingHtml(ADMIN_BYLINE)}</b></blockquote>`,
   ].join('\n');
 }
 

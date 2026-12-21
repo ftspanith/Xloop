@@ -42,27 +42,27 @@ function buildVanishFrames({ headline = '', label = '' } = {}) {
     const bar = renderProgressBar(stage.pct);
     if (index === VANISH_STAGES.length - 1) {
       return [
-        `<code>${escapeHtml(bar)}</code> • ${escapeHtml(stage.label)}`,
-        stage.trail,
+        `<code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}</b>`,
+        `<i>${stage.trail}</i>`,
       ].join('\n');
     }
     if (index === 0) {
       return [
         '<b>Xloop Link Expired</b>',
         '',
-        `<code>${escapeHtml(bar)}</code> • ${escapeHtml(stage.label)}...`,
+        `<code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}...</b>`,
         ...(displayHeadline ? [`<code>${escapeHtml(displayHeadline)}</code>`] : []),
         '',
-        `<blockquote>${escapeHtml(stage.note)}\n${escapeHtml(FOOTER)}</blockquote>`,
+        `<blockquote><i>${escapeHtml(stage.note)}</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
       ].join('\n');
     }
     return [
       '<b>Xloop Link Expired</b>',
       '',
-      `<code>${escapeHtml(bar)}</code> • ${escapeHtml(stage.label)}...`,
-      stage.trail,
+      `<code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}...</b>`,
+      `<i>${stage.trail}</i>`,
       '',
-      `<blockquote>${escapeHtml(stage.note)}\n${escapeHtml(FOOTER)}</blockquote>`,
+      `<blockquote><i>${escapeHtml(stage.note)}</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
     ].join('\n');
   });
 }
@@ -116,11 +116,11 @@ function buildProgressText({
   const lines = [
     `<b>${escapeHtml(title)}</b>`,
     '',
-    `${spinner} <code>${escapeHtml(bar)}</code> • ${escapeHtml(stage.label)}`,
-    `${escapeHtml(stage.status)}`,
-    ...(queueNote ? ['', escapeHtml(queueNote)] : []),
+    `${spinner} <code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}</b>`,
+    `<i>${escapeHtml(stage.status)}</i>`,
+    ...(queueNote ? ['', `<i>${escapeHtml(queueNote)}</i>`] : []),
     '',
-    `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(FOOTER)}</blockquote>`,
+    `<blockquote><i>“${escapeHtml(quote)}”</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
   ];
   return lines.join('\n');
 }
@@ -287,24 +287,27 @@ function buildResultCardText(result, metadata = {}) {
       `<b>┌ Filename :</b> <code>${escapeHtml(headline)}</code>`,
     ];
     if (formatParts.length) {
-      headerLines.push(`<b>│ Format :</b> ${escapeHtml(formatParts.join(' • '))}`);
+      headerLines.push(`<b>│ Format :</b> <i>${escapeHtml(formatParts.join(' • '))}</i>`);
     }
     if (showProvider) {
-      headerLines.push(`<b>│ Provider :</b> ${escapeHtml(providerName)}`);
+      headerLines.push(`<b>│ Provider :</b> <i>${escapeHtml(providerName)}</i>`);
+    }
+    if (!formatParts.length && !showProvider) {
+      headerLines.push('<b>│</b>');
     }
     headerLines.push(mirrorSlice.length > 1 ? '<b>└ Download Links :</b>' : '<b>└ Download Link :</b>');
 
     const branchLines = mirrorSlice.map((item, idx) => {
       const branch = idx === mirrorSlice.length - 1 ? '└─' : '├─';
-      const speedText = item.speedMbps > 0 ? ` (${item.speedMbps.toFixed(1)} Mbps)` : '';
-      return `<b>${branch} ${escapeHtml(item.displayLabel)}</b>${escapeHtml(speedText)} : <a href="${escapeHtmlAttr(item.resolvedUrl)}">Link</a>`;
+      const speedText = item.speedMbps > 0 ? ` <i>(${item.speedMbps.toFixed(1)} Mbps)</i>` : '';
+      return `<b>${branch} ${escapeHtml(item.displayLabel)}</b>${speedText} : <b><a href="${escapeHtmlAttr(item.resolvedUrl)}">Link</a></b>`;
     });
 
     const footerLine = Number(metadata.autoDeleteSeconds) > 0
-      ? `Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s • ${FOOTER}`
-      : FOOTER;
-    const quoteFooter = `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(footerLine)}</blockquote>`;
-    return [...headerLines, '', ...branchLines, '', quoteFooter].join('\n');
+      ? `<i>Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s</i> • <b>${escapeHtml(FOOTER)}</b>`
+      : `<b>${escapeHtml(FOOTER)}</b>`;
+    const quoteFooter = `<blockquote><i>“${escapeHtml(quote)}”</i>\n${footerLine}</blockquote>`;
+    return [...headerLines, ...branchLines, '', quoteFooter].join('\n');
   };
 
   for (let count = allMirrors.length; count >= 1; count -= 1) {
@@ -314,13 +317,14 @@ function buildResultCardText(result, metadata = {}) {
 
   // Extremely rare ultra-long URLs: omit inline hrefs so HTML tags never get sliced mid-tag.
   const fallbackFooter = Number(metadata.autoDeleteSeconds) > 0
-    ? `Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s • ${FOOTER}`
-    : FOOTER;
+    ? `<i>Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s</i> • <b>${escapeHtml(FOOTER)}</b>`
+    : `<b>${escapeHtml(FOOTER)}</b>`;
   const minimal = [
     `<b>┌ Filename :</b> <code>${escapeHtml(headline)}</code>`,
-    '<b>└ Download Link :</b> Use button below',
+    '<b>│</b>',
+    '<b>└ Download Link :</b> <i>Use button below</i>',
     '',
-    `<blockquote>“${escapeHtml(quote)}”\n${escapeHtml(fallbackFooter)}</blockquote>`,
+    `<blockquote><i>“${escapeHtml(quote)}”</i>\n${fallbackFooter}</blockquote>`,
   ].join('\n');
   return minimal.slice(0, 4000);
 }

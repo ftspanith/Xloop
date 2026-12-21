@@ -10,7 +10,7 @@ const {
   createProgressAnimator,
   stripHtmlTags,
 } = require('../services/ui-progress');
-const { AUTO_DELETE_DELAY_MS, createExpiryManager } = require('../services/message-expiry');
+const { AUTO_DELETE_DELAY_MS, createExpiryManager, trackChatMessage } = require('../services/message-expiry');
 
 function persistableMetadata(result) {
   // Do not persist resolvedUrl, signed query strings, cookies, or provider tokens.
@@ -264,14 +264,19 @@ function createResolverWorker({
 
         const delivery = await deliverCard(job, text, replyMarkupVariants, { parseMode: 'HTML' });
         const deliveryStatus = delivery.status;
-        if (deliveryStatus === 'sent' && autoDeleteSeconds > 0) {
-          await expiryManager.scheduleDeletion({
-            chatId: delivery.chatId,
-            messageIds: [job.statusMessageId, delivery.messageId],
-            telegramId: job.telegramId,
-            vanishMessageId: delivery.messageId,
-            headline: formatHeadlineLine(result, metadata),
-          });
+        if (deliveryStatus === 'sent') {
+          if (delivery.messageId) {
+            void trackChatMessage(db, delivery.chatId, delivery.messageId, job.telegramId);
+          }
+          if (autoDeleteSeconds > 0) {
+            await expiryManager.scheduleDeletion({
+              chatId: delivery.chatId,
+              messageIds: [job.statusMessageId, delivery.messageId],
+              telegramId: job.telegramId,
+              vanishMessageId: delivery.messageId,
+              headline: formatHeadlineLine(result, metadata),
+            });
+          }
         }
 
         await updateJob(jobId, {

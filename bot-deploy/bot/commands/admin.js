@@ -5,8 +5,8 @@ const {
   formatMaintenanceStartBroadcast,
   formatMaintenanceEndBroadcast,
 } = require('../services/maintenance');
-const { branded, formatAnnouncement } = require('../services/branding');
-const { safeReply, safeEditMessage, stripHtmlTags } = require('../services/ui-progress');
+const { branded, FOOTER, formatAnnouncement } = require('../services/branding');
+const { safeReply, safeEditMessage, escapeHtml, stripHtmlTags } = require('../services/ui-progress');
 const { clearNonAdminUserChats, trackChatMessage } = require('../services/message-expiry');
 const { ADMIN_IDS } = require('../../config/mongo-env');
 const { recoverStaleQueueJobs } = require('../../database/mongo');
@@ -84,10 +84,62 @@ module.exports = function registerAdminCommands(bot, db) {
     return { text, inlineKeyboard };
   }
 
+  async function getAdminIdSet() {
+    const adminSet = new Set(ADMIN_IDS.map(Number).filter(Number.isSafeInteger));
+    try {
+      const dbAdmins = await db.collection('admins')
+        .find({ active: { $ne: false } }, { projection: { telegramId: 1 } })
+        .toArray();
+      for (const adm of dbAdmins) {
+        const id = Number(adm?.telegramId);
+        if (Number.isSafeInteger(id)) adminSet.add(id);
+      }
+    } catch {
+      // Fall back to static ADMIN_IDS list.
+    }
+    return adminSet;
+  }
+
+  function formatAdminDeliveryReport(title, summary = {}) {
+    const delivered = Number(summary.delivered) || 0;
+    const nonAdminDelivered = Number.isFinite(summary.nonAdminDelivered)
+      ? Number(summary.nonAdminDelivered)
+      : delivered;
+    const failed = Number(summary.failed) || 0;
+    const blocked = Number(summary.blocked) || 0;
+    return [
+      `<b>${escapeHtml(title)} (Admin Only)</b>`,
+      '',
+      `<b>Sent to :</b> ${delivered} user(s) <i>(${nonAdminDelivered} non-admin)</i>`,
+      `<b>Failed :</b> ${failed}`,
+      `<b>Blocked / Deactivated :</b> ${blocked}`,
+      '',
+      `<blockquote><i>Delivery summary visible to admin only.</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
+    ].join('\n');
+  }
+
+  async function notifyAdminOnly(ctx, htmlText) {
+    const targetAdminId = ctx?.from?.id;
+    if (!targetAdminId) return null;
+    if (!(await isAdmin(ctx, db))) return null;
+    try {
+      return await bot.telegram.sendMessage(targetAdminId, htmlText, {
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+      });
+    } catch {
+      return bot.telegram.sendMessage(targetAdminId, stripHtmlTags(htmlText), {
+        disable_web_page_preview: true,
+      }).catch(() => null);
+    }
+  }
+
   async function broadcastToAllUsers({ sourceChatId, sourceMessageId, textMessage, htmlMessage }) {
     let delivered = 0;
+    let nonAdminDelivered = 0;
     let failed = 0;
     let blocked = 0;
+    const adminSet = await getAdminIdSet();
     const users = db.collection('users').find(
       { isActive: { $ne: false } },
       { projection: { telegramId: 1 } }
@@ -124,6 +176,7 @@ module.exports = function registerAdminCommands(bot, db) {
       try {
         await sendOne(id);
         delivered++;
+        if (!adminSet.has(id)) nonAdminDelivered++;
       } catch (error) {
         const retryAfter = error?.response?.parameters?.retry_after || error?.parameters?.retry_after;
         if (retryAfter) {
@@ -131,6 +184,7 @@ module.exports = function registerAdminCommands(bot, db) {
           try {
             await sendOne(id);
             delivered++;
+            if (!adminSet.has(id)) nonAdminDelivered++;
           } catch (retryError) {
             if (isPermanentDeliveryError(retryError)) {
               blocked++;
@@ -155,7 +209,7 @@ module.exports = function registerAdminCommands(bot, db) {
       await sleep(50);
     }
 
-    return { delivered, failed, blocked };
+    return { delivered, nonAdminDelivered, failed, blocked };
   }
 
   async function applyMaintenanceChange({ enabled, customMessage = '', ctx }) {
@@ -205,10 +259,10 @@ module.exports = function registerAdminCommands(bot, db) {
     const { text, inlineKeyboard } = await renderAdminDashboard();
     await safeEditMessage(ctx, text, inlineKeyboard);
     if (summary) {
-      await ctx.reply(branded(
-        `Maintenance mode turned ${nextEnabled ? 'ON' : 'OFF'}.\n` +
-        `Notified users -> Delivered: ${summary.delivered} | Failed: ${summary.failed} | Blocked: ${summary.blocked}`
-      ));
+      await notifyAdminOnly(
+        ctx,
+        formatAdminDeliveryReport(`Maintenance Mode ${nextEnabled ? 'ON' : 'OFF'}`, summary)
+      );
     }
     return null;
   });
@@ -335,7 +389,7 @@ module.exports = function registerAdminCommands(bot, db) {
     const customMsg = (match[2] || '').trim();
     const { storedMessage, summary } = await applyMaintenanceChange({ enabled, customMessage: customMsg, ctx });
     const notifyLine = summary
-      ? `\nNotified users -> Delivered: ${summary.delivered} | Failed: ${summary.failed} | Blocked: ${summary.blocked}`
+      ? `\nSent to: ${summary.delivered} user(s) (${summary.nonAdminDelivered} non-admin) | Failed: ${summary.failed} | Blocked: ${summary.blocked}`
       : '';
     return ctx.reply(branded(
       `Maintenance mode: ${enabled ? 'ON' : 'OFF'}` +
@@ -407,28 +461,50 @@ module.exports = function registerAdminCommands(bot, db) {
     return ctx.reply(branded(lines.join('\n\n') || 'No recorded errors.'));
   });
 
-  async function startChatCleanAll(ctx, maxSequentialId = 450) {
-    await ctx.reply(branded('Started clearing all non-admin user chats (admin chats kept intact). I will post the summary here when finished.'));
+  async function startChatCleanAll(ctx, { fullScan = false, minSequentialId = 1 } = {}) {
+    const triggerId = Number(ctx.message?.message_id) || Number(ctx.callbackQuery?.message?.message_id) || 0;
+    const trackedMax = Number(bot._maxSeenMessageId) || 0;
+    const dynamicCeiling = Math.max(triggerId + 30, trackedMax + 30, 600);
+
+    await safeReply(
+      ctx,
+      [
+        '<b>Chat Cleanup Started (Admin Only)</b>',
+        '',
+        `<i>Clearing non-admin user chats (${fullScan ? 'full 1-' + dynamicCeiling : 'tracked + recent'} scan, admin chats kept intact)...</i>`,
+        `<blockquote><b>${escapeHtml(FOOTER)}</b></blockquote>`,
+      ].join('\n'),
+      [],
+      { parse_mode: 'HTML' }
+    ).catch(() => ctx.reply(branded('Started clearing all non-admin user chats (admin chats kept intact).')));
+
     const run = clearNonAdminUserChats({
       db,
       bot,
       adminIds: [...ADMIN_IDS, ctx.from.id],
-      maxSequentialId,
+      maxSequentialId: dynamicCeiling,
+      minSequentialId,
+      useWatermark: true,
+      fullScan,
     }).then(stats =>
-      bot.telegram.sendMessage(
-        ctx.chat?.id ?? ctx.from.id,
-        branded(
-          'All non-admin user chats cleared.\n\n' +
-          `Users cleared: ${stats.usersCleared}\n` +
-          `Admins skipped: ${stats.adminsSkipped}\n` +
-          `Messages deleted: ${stats.messagesDeleted}`
-        )
+      notifyAdminOnly(
+        ctx,
+        [
+          '<b>Chat Cleanup Report (Admin Only)</b>',
+          '',
+          `<b>Users cleared :</b> ${stats.usersCleared}`,
+          `<b>Admins spared :</b> ${stats.adminsSkipped}`,
+          `<b>Messages deleted :</b> ${stats.messagesDeleted}`,
+          `<b>IDs checked :</b> ${stats.startSeq}-${stats.endSeq}`,
+          '',
+          `<blockquote><i>All non-admin chat history cleared cleanly.</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
+        ].join('\n')
       )
     ).catch(err =>
-      bot.telegram.sendMessage(
-        ctx.chat?.id ?? ctx.from.id,
+      notifyAdminOnly(
+        ctx,
         branded(`Chat cleanup finished with error: ${err?.message || 'Unknown error'}`)
-      ).catch(() => {})
+      )
     );
     return run;
   }
@@ -436,8 +512,12 @@ module.exports = function registerAdminCommands(bot, db) {
   bot.command('chat', async ctx => {
     if (!await checkAdmin(ctx)) return;
     const raw = valueAfterCommand(ctx).toLowerCase().replace(/\s+/g, ' ');
+    if (raw === 'clean all full' || raw === 'wipe full') {
+      void startChatCleanAll(ctx, { fullScan: true });
+      return null;
+    }
     if (raw === 'clean all' || raw === 'wipe') {
-      void startChatCleanAll(ctx, 450);
+      void startChatCleanAll(ctx, { fullScan: false });
       return null;
     }
     if (raw === 'clean') {
@@ -457,19 +537,31 @@ module.exports = function registerAdminCommands(bot, db) {
     return safeReply(
       ctx,
       branded(
-        'Chat Management\n\n' +
-        '/chat clean all - Clear full non-admin user chat history (within 48h, admin chats spared)\n' +
-        '/chat clean - Fast clear tracked messages'
+        'Chat Management (Admin Only)\n\n' +
+        '/chat clean all - Fast clean tracked + recent non-admin user chats\n' +
+        '/chat clean all full - Deep clean entire 48h history (1..Max)\n' +
+        '/chat clean - Instant clear tracked messages'
       ),
-      [[{ text: 'Clean All User Chats', callback_data: 'admin:chat_clean_all', style: 'danger' }]]
+      [
+        [{ text: 'Clean Recent + Tracked', callback_data: 'admin:chat_clean_all', style: 'primary' }],
+        [{ text: 'Deep Clean Full History', callback_data: 'admin:chat_clean_full', style: 'danger' }],
+      ]
     );
   });
 
   bot.action('admin:chat_clean_all', async ctx => {
     if (!await checkAdmin(ctx)) return;
-    await ctx.answerCbQuery('Starting chat cleanup...');
-    await safeEditMessage(ctx, branded('Starting full cleanup of non-admin user chats (admin chats spared)...'), []);
-    void startChatCleanAll(ctx, 450);
+    await ctx.answerCbQuery('Starting fast chat cleanup...');
+    await safeEditMessage(ctx, branded('Starting cleanup of tracked + recent non-admin user chats (admin chats spared)...'), []);
+    void startChatCleanAll(ctx, { fullScan: false });
+    return null;
+  });
+
+  bot.action('admin:chat_clean_full', async ctx => {
+    if (!await checkAdmin(ctx)) return;
+    await ctx.answerCbQuery('Starting full 48h chat cleanup...');
+    await safeEditMessage(ctx, branded('Starting full cleanup of all non-admin user chats (admin chats spared)...'), []);
+    void startChatCleanAll(ctx, { fullScan: true });
     return null;
   });
 
@@ -543,15 +635,15 @@ module.exports = function registerAdminCommands(bot, db) {
       failed: 0,
       blocked: 0
     });
-    const { delivered, failed, blocked } = await broadcastToAllUsers({ htmlMessage });
+    const summary = await broadcastToAllUsers({ htmlMessage });
     await db.collection('announcements').updateOne(
       { _id: saved.insertedId },
-      { $set: { delivered, failed, blocked, status: 'completed', completedAt: new Date() } }
+      { $set: { delivered: summary.delivered, nonAdminDelivered: summary.nonAdminDelivered, failed: summary.failed, blocked: summary.blocked, status: 'completed', completedAt: new Date() } }
     );
-    return ctx.reply(branded(
-      'Announcement broadcast completed.\n\n' +
-      `Delivered: ${delivered}\nFailed: ${failed}\nDeactivated (blocked): ${blocked}`
-    ));
+    const reportHtml = formatAdminDeliveryReport('Announcement Broadcast', summary);
+    return ctx.reply(reportHtml, { parse_mode: 'HTML', disable_web_page_preview: true }).catch(
+      () => ctx.reply(stripHtmlTags(reportHtml))
+    );
   });
 
   async function finalizeDraftBroadcast(ctx, draftId, { useTemplate = false } = {}) {
@@ -584,21 +676,20 @@ module.exports = function registerAdminCommands(bot, db) {
       ? { htmlMessage: formatAnnouncement(draft.rawText) }
       : { sourceChatId: draft.chatId, sourceMessageId: draft.messageId };
 
-    const { delivered, failed, blocked } = await broadcastToAllUsers(payload);
+    const summary = await broadcastToAllUsers(payload);
 
     await db.collection('announcements').updateOne(
       { _id: queryId },
-      { $set: { delivered, failed, blocked, status: 'completed', completedAt: new Date() } }
+      { $set: { delivered: summary.delivered, nonAdminDelivered: summary.nonAdminDelivered, failed: summary.failed, blocked: summary.blocked, status: 'completed', completedAt: new Date() } }
     );
 
+    const reportHtml = formatAdminDeliveryReport('Announcement Broadcast', summary);
     return safeEditMessage(
       ctx,
-      branded(
-        'Announcement broadcast completed!\n\n' +
-        `Delivered: ${delivered}\nFailed: ${failed}\nDeactivated (blocked): ${blocked}`
-      ),
-      []
-    );
+      reportHtml,
+      [],
+      { parse_mode: 'HTML', disable_web_page_preview: true }
+    ).catch(() => safeEditMessage(ctx, stripHtmlTags(reportHtml), []));
   }
 
   bot.action(/^admin:broadcast_template:(.+)$/, ctx => finalizeDraftBroadcast(ctx, ctx.match[1], { useTemplate: true }));

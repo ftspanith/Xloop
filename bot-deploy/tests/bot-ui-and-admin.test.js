@@ -302,11 +302,16 @@ test('ui-progress renders single-line headline, blue copy button, green download
     resolvedUrl: shortUrl,
     filename: 'Awesome.Movie.2026.1080p.mkv',
     sizeLabel: '2.45 GB',
+    optionLabel: 'Cloudflare R2',
+    speedMbps: 95.4,
   }, { provider: 'hubcloud', optionLabel: 'Cloudflare R2', speedMbps: 95.4 });
   assert.ok(cardText.includes('<b>┌ Filename :</b> <code>Awesome.Movie.2026.1080p.mkv [2.45 GB]</code>'));
-  assert.ok(cardText.includes('<blockquote>“'));
-  assert.ok(cardText.includes('Powered by @Janigaduu</blockquote>'));
-  assert.ok(cardText.includes(`<a href="${shortUrl}">Link</a>`));
+  assert.ok(cardText.includes('<b>│ Provider :</b> <i>hubcloud</i>'));
+  assert.equal(cardText.includes('<b>└ Download Link :</b>\n\n'), false);
+  assert.ok(cardText.includes('<b>└ Download Link :</b>\n<b>└─ Cloudflare R2</b> <i>(95.4 Mbps)</i>'));
+  assert.ok(cardText.includes('<blockquote><i>“'));
+  assert.ok(cardText.includes('<b>Powered by @Janigaduu</b></blockquote>'));
+  assert.ok(cardText.includes(`<b><a href="${shortUrl}">Link</a></b>`));
   assert.equal(stripHtmlTags(cardText).includes(shortUrl), false);
 
   const buttons = buildResultButtons({ resolvedUrl: shortUrl, optionLabel: 'Cloudflare R2' });
@@ -322,7 +327,8 @@ test('ui-progress renders single-line headline, blue copy button, green download
   assert.equal(longButtons.inline_keyboard[0][0].style, 'success');
   assert.equal(longButtons.inline_keyboard[0][0].url, longUrl);
   const longCardText = buildResultCardText({ resolvedUrl: longUrl, filename: 'Big.mkv', sizeLabel: '4 GB' });
-  assert.ok(longCardText.includes(`<a href="${longUrl}">Link</a>`));
+  assert.ok(longCardText.includes('<b>┌ Filename :</b> <code>Big.mkv [4 GB]</code>\n<b>│</b>\n<b>└ Download Link :</b>\n'));
+  assert.ok(longCardText.includes(`<b><a href="${longUrl}">Link</a></b>`));
   assert.equal(stripHtmlTags(longCardText).includes(longUrl), false);
 });
 
@@ -429,7 +435,7 @@ test('maintenance mode blocks non-admins with custom notice while allowing admin
     from: { id: 1001 },
     message: { text: '/maintenance on Upgrading servers for 10 mins', message_id: 12 },
   });
-  assert.ok(maintOnCtx.replies[0].text.includes('Delivered: 3'));
+  assert.ok(maintOnCtx.replies[0].text.includes('Sent to: 3 user(s) (2 non-admin)'));
   assert.ok(bot.sent.some(m => m.chatId === 2001 && m.text.includes('Maintenance Mode Activated') && m.text.includes('Upgrading servers for 10 mins')));
   assert.ok(bot.sent.some(m => m.chatId === 2002 && m.text.includes('Maintenance Mode Activated')));
 
@@ -454,7 +460,7 @@ test('maintenance mode blocks non-admins with custom notice while allowing admin
     from: { id: 1001 },
     message: { text: '/maintenance off', message_id: 15 },
   });
-  assert.ok(maintOffCtx.replies[0].text.includes('Delivered: 3'));
+  assert.ok(maintOffCtx.replies[0].text.includes('Sent to: 3 user(s) (2 non-admin)'));
   assert.ok(bot.sent.some(m => m.chatId === 2001 && m.text.includes('Bot Is Back Online')));
   assert.ok(bot.sent.some(m => m.chatId === 2002 && m.text.includes('Bot Is Back Online')));
 });
@@ -508,8 +514,9 @@ test('admin post mode previews draft, broadcasts to all active users, deactivate
   const deactivated = db.stores.get('users').find(u => u.telegramId === 303);
   assert.equal(deactivated.isActive, false);
   const summary = confirmCtx.ctxEdits[confirmCtx.ctxEdits.length - 1].text;
-  assert.ok(summary.includes('Delivered: 3'));
-  assert.ok(summary.includes('Deactivated (blocked): 1'));
+  assert.ok(summary.includes('Admin Only'));
+  assert.ok(summary.includes('<b>Sent to :</b> 3 user(s) <i>(2 non-admin)</i>'));
+  assert.ok(summary.includes('<b>Blocked / Deactivated :</b> 1'));
 
   // Post mode exited automatically — admin's next link queues as normal job.
   await bot.dispatchMessage({
@@ -755,7 +762,7 @@ test('announcement template, maintenance broadcasts, /chat clean, and role-separ
   const formatted = formatAnnouncement('Server speed upgraded!\n\nfrom admin @Janigaduu\n\nPowered by @Janigaduu');
   assert.ok(formatted.includes('<b>Announcement</b>'));
   assert.ok(formatted.includes('Server speed upgraded!'));
-  assert.ok(formatted.includes('<blockquote>From admin @Janigaduu</blockquote>'));
+  assert.ok(formatted.includes('<b>From admin @Janigaduu</b></blockquote>'));
   assert.equal(formatted.includes(FOOTER), false);
   assert.equal((formatted.match(/Janigaduu/gi) || []).length, 1);
 
@@ -787,7 +794,7 @@ test('announcement template, maintenance broadcasts, /chat clean, and role-separ
   registerAdminCommands(bot, db);
   registerUserCommands(bot, db);
 
-  await bot.dispatchCommand('broadcast', {
+  const broadcastReply = await bot.dispatchCommand('broadcast', {
     from: { id: 1001 },
     message: { text: '/broadcast Server maintenance finished', message_id: 30 },
   });
@@ -795,7 +802,10 @@ test('announcement template, maintenance broadcasts, /chat clean, and role-separ
   assert.ok(sentToUser);
   assert.ok(sentToUser.text.includes('<b>Announcement</b>'));
   assert.ok(sentToUser.text.includes('From admin @Janigaduu'));
+  assert.equal(sentToUser.text.includes('Admin Only'), false);
   assert.equal(sentToUser.text.includes(FOOTER), false);
+  assert.ok(broadcastReply.replies[0].text.includes('Admin Only'));
+  assert.ok(broadcastReply.replies[0].text.includes('<b>Sent to :</b> 2 user(s) <i>(1 non-admin)</i>'));
 
   // /post template action delivers formatted Announcement HTML instead of copying raw text
   await bot.dispatchCommand('post', {
@@ -899,4 +909,86 @@ test('buildVanishFrames and playVanishAnimation animate dissolve progression wit
   });
   assert.equal(aborted, false);
   assert.equal(calls, 1);
+});
+
+test('clearNonAdminUserChats claims deleted and admin IDs across users, uses watermark incrementally, and stops early on blocked users', async () => {
+  const db = createInMemoryDb({
+    admins: [{ telegramId: 9103776756, active: true }],
+    users: [
+      { telegramId: 9103776756, isActive: true, lastSeenAt: new Date(1000) },
+      { telegramId: 3001, isActive: true, lastSeenAt: new Date(5000) },
+      { telegramId: 3002, isActive: true, lastSeenAt: new Date(3000) },
+      { telegramId: 3003, isActive: true, lastSeenAt: new Date(2000) },
+    ],
+    bot_messages: [
+      { chatId: 9103776756, messageId: 95, createdAt: new Date() },
+      { chatId: 3001, messageId: 98, createdAt: new Date() },
+    ],
+  });
+
+  const probed = [];
+  const fakeBot = {
+    telegram: {
+      async deleteMessage(chatId, id) {
+        probed.push({ chatId, id });
+        if (chatId === 3003) {
+          const err = new Error('Forbidden: bot was blocked by the user');
+          err.response = { error_code: 403, description: 'Forbidden: bot was blocked by the user' };
+          throw err;
+        }
+        if (chatId === 3001 && (id === 98 || id === 92)) return true;
+        const err = new Error('Bad Request: message to delete not found');
+        err.response = { error_code: 400, description: 'Bad Request: message to delete not found' };
+        throw err;
+      },
+    },
+  };
+
+  const first = await clearNonAdminUserChats({
+    db,
+    bot: fakeBot,
+    adminIds: [9103776756],
+    maxSequentialId: 100,
+    minSequentialId: 85,
+    useWatermark: true,
+    batchDelayMs: 0,
+  });
+
+  assert.equal(first.usersCleared, 3);
+  assert.equal(first.adminsSkipped, 1);
+  assert.equal(first.messagesDeleted, 2);
+  assert.equal(first.startSeq, 85);
+  assert.equal(first.endSeq, 100);
+  // Admin chat ID 95 is claimed upfront and never probed for 3001 or 3002;
+  // ID 92 & 98 deleted for 3001 are claimed and skipped for 3002;
+  // Blocked user 3003 stops after its first batch instead of scanning all IDs.
+  assert.equal(probed.some(p => p.chatId === 9103776756), false);
+  assert.equal(probed.some(p => p.chatId === 3002 && (p.id === 95 || p.id === 92 || p.id === 98)), false);
+  assert.ok(probed.filter(p => p.chatId === 3003).length <= 6);
+
+  // Subsequent watermark run only sweeps recent window (lastMaxId - 60 = 40..105) unless fullScan=true.
+  const second = await clearNonAdminUserChats({
+    db,
+    bot: fakeBot,
+    adminIds: [9103776756],
+    maxSequentialId: 105,
+    minSequentialId: 1,
+    useWatermark: true,
+    batchDelayMs: 0,
+  });
+  assert.equal(second.startSeq, 40);
+  assert.equal(second.endSeq, 105);
+
+  const deep = await clearNonAdminUserChats({
+    db,
+    bot: fakeBot,
+    adminIds: [9103776756],
+    maxSequentialId: 105,
+    minSequentialId: 1,
+    useWatermark: true,
+    fullScan: true,
+    batchDelayMs: 0,
+  });
+  assert.equal(deep.startSeq, 1);
+  assert.equal(deep.endSeq, 105);
 });

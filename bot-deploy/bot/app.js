@@ -14,6 +14,35 @@ const { PUBLIC_COMMANDS, syncCommandMenus } = require('./commands/public-command
 
 async function createConfiguredBot(db, options = {}) {
   const bot = new Telegraf(BOT_TOKEN);
+  bot._maxSeenMessageId = 0;
+
+  function recordSeenMessage(chatId, messageId, telegramId = null) {
+    const numMsg = Number(messageId);
+    const numChat = Number(chatId);
+    if (Number.isSafeInteger(numMsg) && numMsg > bot._maxSeenMessageId) {
+      bot._maxSeenMessageId = numMsg;
+    }
+    if (Number.isSafeInteger(numChat) && Number.isSafeInteger(numMsg) && numMsg > 0) {
+      void trackChatMessage(db, numChat, numMsg, telegramId ?? numChat);
+    }
+  }
+
+  if (typeof bot.telegram?.sendMessage === 'function') {
+    const origSendMessage = bot.telegram.sendMessage.bind(bot.telegram);
+    bot.telegram.sendMessage = async (chatId, text, extra) => {
+      const res = await origSendMessage(chatId, text, extra);
+      if (res?.message_id) recordSeenMessage(res.chat?.id ?? chatId, res.message_id, chatId);
+      return res;
+    };
+  }
+  if (typeof bot.telegram?.copyMessage === 'function') {
+    const origCopyMessage = bot.telegram.copyMessage.bind(bot.telegram);
+    bot.telegram.copyMessage = async (chatId, fromChatId, messageId, extra) => {
+      const res = await origCopyMessage(chatId, fromChatId, messageId, extra);
+      if (res?.message_id) recordSeenMessage(chatId, res.message_id, chatId);
+      return res;
+    };
+  }
 
   bot.use(async (ctx, next) => {
     if (!ctx.from) return next();
@@ -31,14 +60,14 @@ async function createConfiguredBot(db, options = {}) {
   bot.use(async (ctx, next) => {
     if (!ctx.from || ctx.from.is_bot) return next();
     const admin = await isAdmin(ctx, db).catch(() => false);
+    if (ctx.chat?.type === 'private' && ctx.message?.message_id) {
+      recordSeenMessage(ctx.chat.id, ctx.message.message_id, ctx.from.id);
+    }
     if (!admin && ctx.chat?.type === 'private') {
-      if (ctx.message?.message_id) {
-        void trackChatMessage(db, ctx.chat.id, ctx.message.message_id, ctx.from.id);
-      }
       const origReply = ctx.reply.bind(ctx);
       ctx.reply = async (...args) => {
         const res = await origReply(...args);
-        if (res?.message_id) void trackChatMessage(db, res.chat?.id ?? ctx.chat.id, res.message_id, ctx.from.id);
+        if (res?.message_id) recordSeenMessage(res.chat?.id ?? ctx.chat.id, res.message_id, ctx.from.id);
         return res;
       };
     }

@@ -4,10 +4,11 @@ const { Markup } = require('telegraf');
 const { isAdmin } = require('../services/access');
 const { getMaintenanceState, formatMaintenanceUserNotice } = require('../services/maintenance');
 const { enqueueJob, getRecentJobs, cancelPendingJob } = require('../services/jobs');
-const { branded } = require('../services/branding');
+const { branded, FOOTER } = require('../services/branding');
 const {
   buildProgressText,
   buildProgressReplyMarkup,
+  escapeHtml,
   stripHtmlTags,
   safeReply,
   safeEditMessage,
@@ -226,41 +227,55 @@ async function enqueueUserUrls(ctx, db, rawInput, mode = 'resolve', onEnqueue = 
 module.exports = function registerUserCommands(bot, db, options = {}) {
   const onEnqueue = typeof options.onEnqueue === 'function' ? options.onEnqueue : null;
   const helpBody =
-    'Xloop\n\n' +
+    '<b>Xloop Commands</b>\n\n' +
     '/start - Open the main menu\n' +
     '/menu - Open the main menu\n' +
     '/b URL - Resolve GDFlix, HubCloud, DriveNext, ItsFriday, or wrapper links (supports up to 5 links)\n' +
     '/verify URL - Verify a generated direct download link after a provider step\n' +
-    '/info URL - Preview file metadata & detected server options\n' +
+    '/info URL - Preview file metadata &amp; detected server options\n' +
     '/q - View your recent jobs\n' +
     '/cancel - Cancel your latest queued request\n' +
     '/config - Notification settings\n' +
-    '/ls - Supported sites & mirrors\n' +
+    '/ls - Supported sites &amp; mirrors\n' +
     '/ac - Admin contact\n' +
     '/id - Show your Telegram ID\n' +
     '/h - Help\n\n' +
-    'Tip: In private chat you can also paste links or forward movie posts directly.';
-  const helpText = branded(helpBody);
+    '<i>Tip: In private chat you can also paste links or forward movie posts directly.</i>';
+  const htmlFooter = `\n\n<b>${escapeHtml(FOOTER)}</b>`;
+  const helpText = `${helpBody}${htmlFooter}`;
 
   const adminHelpSuffix =
-    '\n\nAdmin commands:\n' +
+    '\n\n<b>Admin Commands</b>\n' +
     '/admin - Open admin dashboard\n' +
     '/post - Enter Admin Post Mode (broadcast any post)\n' +
     '/cancelpost - Exit Admin Post Mode\n' +
-    '/chat clean all - Clear all non-admin user chats (keep admins)\n' +
+    '/chat clean all - Clear non-admin user chats (keep admins)\n' +
+    '/chat clean all full - Deep clean full 48h history (1..Max)\n' +
     '/clearusers - Fast clear tracked user messages\n' +
     '/maintenance on|off [msg] - Toggle maintenance mode\n' +
     '/broadcast msg - Send formatted announcement (From admin @Janigaduu)\n' +
     '/adminconfig - View full configuration\n' +
     '/requeue, /addsite, /remsite, /setcontact, /setcommands, /setname, /setdescription, /setabout, /errorstatus, /errorlog';
 
-  bot.start(ctx => safeReply(ctx, branded('Welcome to Xloop.\n\nPaste a link or use the menu below to resolve verified high-speed downloads.'), mainMenuRows()));
-  bot.command('menu', ctx => safeReply(ctx, branded('Main menu'), mainMenuRows()));
+  async function replyHtml(ctx, htmlText, rows) {
+    try {
+      return await safeReply(ctx, htmlText, rows, { parse_mode: 'HTML', disable_web_page_preview: true });
+    } catch {
+      return safeReply(ctx, stripHtmlTags(htmlText), rows, { disable_web_page_preview: true });
+    }
+  }
+
+  bot.start(ctx => replyHtml(
+    ctx,
+    `<b>Welcome to Xloop.</b>\n\n<i>Paste a link or use the menu below to resolve verified high-speed downloads.</i>${htmlFooter}`,
+    mainMenuRows()
+  ));
+  bot.command('menu', ctx => replyHtml(ctx, `<b>Main Menu</b>${htmlFooter}`, mainMenuRows()));
   bot.command(['help', 'h'], async ctx => {
     if (await isAdmin(ctx, db)) {
-      return ctx.reply(branded(`${helpBody}${adminHelpSuffix}`));
+      return replyHtml(ctx, `${helpBody}${adminHelpSuffix}${htmlFooter}`);
     }
-    return ctx.reply(helpText);
+    return replyHtml(ctx, helpText);
   });
   bot.command('id', ctx => ctx.reply(branded(`Your Telegram ID: ${ctx.from.id}`)));
 

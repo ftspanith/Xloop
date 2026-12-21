@@ -19,37 +19,84 @@ function normalizeMessageIds(ids) {
 }
 
 async function deleteSingleMessage(bot, chatId, id) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
       await bot.telegram.deleteMessage(chatId, id);
-      return true;
+      return 'deleted';
     } catch (error) {
+      const code = error?.response?.error_code || error?.code;
+      const desc = String(error?.response?.description || error?.message || '');
       const retryAfter = error?.response?.parameters?.retry_after || error?.parameters?.retry_after;
       if (retryAfter) {
-        await new Promise(resolve => setTimeout(resolve, (Number(retryAfter) + 1) * 1000));
+        await sleep((Number(retryAfter) + 0.5) * 1000);
         continue;
       }
-      return false;
+      if (code === 403 || /bot was blocked|user is deactivated|chat not found|user_deactivated/i.test(desc)) {
+        return 'blocked';
+      }
+      if (/message to delete not found/i.test(desc)) {
+        return 'not_found';
+      }
+      if (/message can't be deleted/i.test(desc)) {
+        return 'cant_delete';
+      }
+      return 'error';
     }
   }
-  return false;
+  return 'error';
 }
 
-async function deleteMessagesSafely(bot, chatId, messageIds) {
+async function deleteMessagesSafely(bot, chatId, messageIds, options = {}) {
   const targetChatId = Number(chatId);
-  const ids = normalizeMessageIds(messageIds);
-  if (!Number.isSafeInteger(targetChatId) || !ids.length || !bot?.telegram) return 0;
+  const rawIds = normalizeMessageIds(messageIds);
+  if (!Number.isSafeInteger(targetChatId) || !rawIds.length || !bot?.telegram) return 0;
   if (typeof bot.telegram.deleteMessage !== 'function') return 0;
 
-  // Use individual deleteMessage calls rather than batch deleteMessages, because
-  // Telegram's batch endpoint can return ok:true while skipping valid messages in private chats.
+  const {
+    batchSize = 6,
+    batchDelayMs,
+    shouldSkipId = null,
+    onDeleted = null,
+    onBlocked = null,
+  } = options;
+
+  const ids = typeof shouldSkipId === 'function' ? rawIds.filter(id => !shouldSkipId(id)) : rawIds;
+  if (!ids.length) return 0;
+
+  // Pace just below Telegram's global ~20-25 req/s flood threshold on large scans
+  // to avoid 30s Retry-After pauses, while small batches run with 0 extra delay.
+  const chunkLimit = Math.max(1, Math.min(10, Number(batchSize) || 6));
+  const effectiveDelay = Number.isFinite(Number(batchDelayMs))
+    ? Math.max(0, Number(batchDelayMs))
+    : (ids.length <= 20 ? 0 : 340);
+
   let deletedCount = 0;
-  for (let offset = 0; offset < ids.length; offset += 10) {
-    const chunk = ids.slice(offset, offset + 10);
-    const results = await Promise.all(chunk.map(id => deleteSingleMessage(bot, targetChatId, id)));
-    deletedCount += results.filter(Boolean).length;
-    if (offset + 10 < ids.length) {
-      await new Promise(resolve => setTimeout(resolve, 350));
+  for (let offset = 0; offset < ids.length; offset += chunkLimit) {
+    const chunk = ids
+      .slice(offset, offset + chunkLimit)
+      .filter(id => (typeof shouldSkipId === 'function' ? !shouldSkipId(id) : true));
+    if (!chunk.length) continue;
+
+    const results = await Promise.all(
+      chunk.map(async id => ({ id, outcome: await deleteSingleMessage(bot, targetChatId, id) }))
+    );
+
+    let blocked = false;
+    for (const { id, outcome } of results) {
+      if (outcome === 'deleted') {
+        deletedCount += 1;
+        if (typeof onDeleted === 'function') onDeleted(id);
+      } else if (outcome === 'blocked') {
+        blocked = true;
+      }
+    }
+    if (blocked) {
+      if (typeof onBlocked === 'function') onBlocked(targetChatId);
+      break;
+    }
+
+    if (effectiveDelay > 0 && offset + chunkLimit < ids.length) {
+      await sleep(effectiveDelay);
     }
   }
 
@@ -83,9 +130,15 @@ async function clearNonAdminUserChats({
   bot,
   adminIds = [],
   maxSequentialId = 0,
+  minSequentialId = 1,
+  useWatermark = false,
+  fullScan = false,
   extraUserIds = [],
+  batchDelayMs,
 } = {}) {
-  if (!db || !bot?.telegram) return { usersCleared: 0, adminsSkipped: 0, batchesSent: 0 };
+  if (!db || !bot?.telegram) {
+    return { usersCleared: 0, adminsSkipped: 0, batchesSent: 0, messagesDeleted: 0, startSeq: 0, endSeq: 0 };
+  }
 
   const adminSet = new Set(
     (Array.isArray(adminIds) ? adminIds : [])
@@ -107,61 +160,138 @@ async function clearNonAdminUserChats({
 
   const userIds = new Set();
   const users = await db.collection('users')
-    .find({ isActive: { $ne: false } }, { projection: { telegramId: 1 } })
+    .find({ isActive: { $ne: false } }, { projection: { telegramId: 1, lastSeenAt: 1 } })
+    .sort({ lastSeenAt: -1 })
     .toArray();
   for (const user of users) {
     const id = Number(user?.telegramId);
     if (Number.isSafeInteger(id)) userIds.add(id);
   }
+
+  const since = new Date(Date.now() - MESSAGE_RETENTION_MS);
+  const trackedByUser = new Map();
+  const claimedIds = new Set();
+  const allTrackedIds = new Set();
+  let maxTrackedId = 0;
+
+  try {
+    const allTracked = await db.collection('bot_messages')
+      .find({ createdAt: { $gte: since } }, { projection: { chatId: 1, messageId: 1 } })
+      .toArray();
+    for (const row of allTracked) {
+      const cId = Number(row?.chatId);
+      const mId = Number(row?.messageId);
+      if (!Number.isSafeInteger(cId) || !Number.isSafeInteger(mId) || mId <= 0) continue;
+      if (mId > maxTrackedId) maxTrackedId = mId;
+      allTrackedIds.add(mId);
+      if (adminSet.has(cId)) {
+        // Admin messages are never deleted and cannot belong to non-admin private chats.
+        claimedIds.add(mId);
+        continue;
+      }
+      userIds.add(cId);
+      if (!trackedByUser.has(cId)) trackedByUser.set(cId, new Set());
+      trackedByUser.get(cId).add(mId);
+    }
+  } catch {
+    // Fall back cleanly if bot_messages is empty or unsupported.
+  }
+
   for (const extra of Array.isArray(extraUserIds) ? extraUserIds : []) {
     const id = Number(extra);
     if (Number.isSafeInteger(id)) userIds.add(id);
   }
 
-  let usersCleared = 0;
-  let adminsSkipped = 0;
-  let batchesSent = 0;
-  let messagesDeleted = 0;
-  const since = new Date(Date.now() - MESSAGE_RETENTION_MS);
+  const requestedMax = Math.max(0, Number(maxSequentialId) || 0);
+  const endSeq = requestedMax > 0 ? Math.max(requestedMax, maxTrackedId) : 0;
+  let startSeq = endSeq > 0 ? Math.max(1, Number(minSequentialId) || 1) : 0;
 
+  if (endSeq > 0 && useWatermark && !fullScan) {
+    try {
+      const wm = await db.collection('bot_config').findOne({ key: 'chat_wipe_watermark' });
+      const prevMax = Number(wm?.value?.lastMaxId) || 0;
+      const updatedAtMs = wm?.value?.updatedAt ? new Date(wm.value.updatedAt).getTime() : 0;
+      if (prevMax > 0 && Date.now() - updatedAtMs < MESSAGE_RETENTION_MS) {
+        startSeq = Math.max(startSeq, prevMax - 60);
+      }
+    } catch {
+      // Ignore missing bot_config in minimal mocks.
+    }
+  }
+
+  const nonAdminUsers = [];
+  let adminsSkipped = 0;
   for (const userId of userIds) {
     if (adminSet.has(userId)) {
       adminsSkipped += 1;
-      continue;
+    } else {
+      nonAdminUsers.push(userId);
     }
+  }
 
-    const idSet = new Set();
-    try {
-      const tracked = await db.collection('bot_messages')
-        .find({ chatId: userId, createdAt: { $gte: since } }, { projection: { messageId: 1 } })
-        .toArray();
-      for (const row of tracked) {
-        const msgId = Number(row?.messageId);
-        if (Number.isSafeInteger(msgId) && msgId > 0) idSet.add(msgId);
+  const blockedUsers = new Set();
+  let batchesSent = 0;
+  let messagesDeleted = 0;
+
+  // Pass 1: Delete every user's tracked bot_messages first (<1s) before any sequential gap sweep.
+  for (const userId of nonAdminUsers) {
+    const trackedList = [...(trackedByUser.get(userId) || [])].sort((a, b) => b - a);
+    if (!trackedList.length) continue;
+    messagesDeleted += await deleteMessagesSafely(bot, userId, trackedList, {
+      batchSize: 10,
+      batchDelayMs: 0,
+      shouldSkipId: id => claimedIds.has(id),
+      onDeleted: id => claimedIds.add(id),
+      onBlocked: () => blockedUsers.add(userId),
+    });
+    batchesSent += Math.ceil(trackedList.length / 10);
+  }
+
+  // Pass 2: Sweep remaining untracked IDs newest-first, skipping admin/tracked/claimed IDs.
+  if (endSeq >= startSeq && endSeq > 0) {
+    for (const userId of nonAdminUsers) {
+      if (blockedUsers.has(userId)) continue;
+      const scanIds = [];
+      for (let i = endSeq; i >= startSeq; i -= 1) {
+        if (!allTrackedIds.has(i) && !claimedIds.has(i)) scanIds.push(i);
       }
-    } catch {
-      // Fall back cleanly if bot_messages is empty or unsupported.
+      if (!scanIds.length) continue;
+      messagesDeleted += await deleteMessagesSafely(bot, userId, scanIds, {
+        batchSize: 6,
+        batchDelayMs,
+        shouldSkipId: id => claimedIds.has(id),
+        onDeleted: id => claimedIds.add(id),
+        onBlocked: () => blockedUsers.add(userId),
+      });
+      batchesSent += Math.ceil(scanIds.length / 6);
     }
+  }
 
-    if (maxSequentialId > 0) {
-      for (let i = 1; i <= maxSequentialId; i += 1) idSet.add(i);
-    }
-
-    const allIds = [...idSet].sort((a, b) => a - b);
-    if (allIds.length) {
-      messagesDeleted += await deleteMessagesSafely(bot, userId, allIds);
-      batchesSent += Math.ceil(allIds.length / 10);
+  for (const userId of nonAdminUsers) {
+    if (trackedByUser.has(userId) || (endSeq >= startSeq && endSeq > 0)) {
       try {
         await db.collection('bot_messages').deleteMany({ chatId: userId });
       } catch {
         // Ignore cleanup errors in minimal mocks.
       }
     }
-    usersCleared += 1;
-    await new Promise(resolve => setTimeout(resolve, 60));
   }
 
-  return { usersCleared, adminsSkipped, batchesSent, messagesDeleted };
+  const usersCleared = nonAdminUsers.length;
+
+  if (useWatermark && endSeq > 0) {
+    try {
+      await db.collection('bot_config').updateOne(
+        { key: 'chat_wipe_watermark' },
+        { $set: { value: { lastMaxId: endSeq, updatedAt: new Date() }, updatedAt: new Date() } },
+        { upsert: true }
+      );
+    } catch {
+      // Non-fatal in minimal mocks.
+    }
+  }
+
+  return { usersCleared, adminsSkipped, batchesSent, messagesDeleted, startSeq, endSeq };
 }
 
 async function playVanishAnimation({
