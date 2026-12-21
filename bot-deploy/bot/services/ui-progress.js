@@ -77,7 +77,7 @@ function renderProgressBar(percent, width = 10) {
 
 function renderAnimatedProgressBar(percent, frameIndex = 0, width = 10) {
   const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
-  const barWidth = Math.max(1, Math.min(40, Math.floor(Number(width) || 10));
+  const barWidth = Math.max(1, Math.min(40, Math.floor(Number(width) || 10)));
   const filled = Math.round((clamped / 100) * barWidth);
   const cells = Array.from({ length: barWidth }, (_, index) => index < filled ? '▓' : '░');
   const frame = Math.abs(Math.trunc(Number(frameIndex) || 0));
