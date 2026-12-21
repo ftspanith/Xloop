@@ -23,6 +23,7 @@ const {
 } = require('../utils/telegram-ingestion');
 const { buildMissingMetadataUpdate } = require('../utils/extractedLinkMerge');
 const { normalizeDownloadUrl, isJunkDownloadUrl } = require('../utils/link-normalization');
+const { isGdflixPackUrl, expandGdflixPackLink } = require('../utils/gdflix-pack-import');
 const { cleanEntries, cleanRawText } = require('../utils/filenameCleaner');
 const {
   classifyUrl,
@@ -42,6 +43,7 @@ const {
   extractMediaMetadata,
   extractYear,
   extractSeasonEpisode,
+  detectSeasonPack,
   parseMessageBlock,
   splitMultiTitleMessage,
   isJunkTitle,
@@ -72,6 +74,7 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
   const contextText = [filename, rawTitle, title].filter(Boolean).join(' ');
 
   const se = filename ? extractSeasonEpisode(filename) : { season: null, episode: null };
+  const seasonPackMeta = detectSeasonPack(contextText);
   const releaseMeta = contextText ? detectReleaseMetadata(contextText) : { isRepack: false, releaseType: 'Original' };
   const mediaMeta = contextText ? extractMediaMetadata(contextText) : {};
 
@@ -102,9 +105,10 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     : [];
 
   const fileYear = safeNum(rawEntry.fileYear) ?? (filename ? extractYear([filename]) : null);
-  const season = safeNum(rawEntry.season) ?? se.season ?? null;
+  const season = safeNum(rawEntry.season) ?? se.season ?? seasonPackMeta.seasonStart ?? null;
   const episode = safeNum(rawEntry.episode) ?? se.episode ?? null;
-  const isSeries = !!(rawEntry.isSeries || rawEntry.contentType === 'series' || rawEntry.contentType === 'anime' || season != null);
+  const isSeasonPack = !!rawEntry.isSeasonPack || !!seasonPackMeta.isSeasonPack;
+  const isSeries = !!(rawEntry.isSeries || rawEntry.contentType === 'series' || rawEntry.contentType === 'anime' || season != null || isSeasonPack);
   const resolvedSourceAccount = sourceAccountOverride
     || (['1', '2'].includes(String(rawEntry.sourceAccount)) ? String(rawEntry.sourceAccount) : '');
 
@@ -126,6 +130,9 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     languageCount: safeNum(rawEntry.languageCount) ?? langInfo.languageCount ?? 0,
     season,
     episode,
+    isSeasonPack,
+    seasonStart: safeNum(rawEntry.seasonStart) ?? seasonPackMeta.seasonStart ?? (isSeasonPack ? season : null),
+    seasonEnd: safeNum(rawEntry.seasonEnd) ?? seasonPackMeta.seasonEnd ?? (isSeasonPack ? season : null),
     fileYear,
     type: rawEntry.type || (rawEntry.contentType === 'anime' ? 'anime' : isSeries ? 'series' : 'movie'),
     contentType: rawEntry.contentType || (isSeries ? 'series' : 'movie'),
