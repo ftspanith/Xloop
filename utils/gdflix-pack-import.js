@@ -51,11 +51,17 @@ function extractEpisodeNumbers(value) {
   if (combo) return { season: Number(combo[1]), episode: Number(combo[2]) };
 
   const parsed = extractSeasonEpisode(text);
+  const explicitSeason = text.match(/\bseason\s*0*(\d{1,2})\b/i)
+    || text.match(/\bS\s*0*(\d{1,2})(?!\d)/i)
+    || text.match(/\b(\d{1,2})x\d{1,4}\b/i);
   const episodeWord = text.match(/\b(?:EP(?:ISODE)?)\s*[:._-]*0*(\d{1,4})\b/i);
   const standalone = text.match(/(?:^|[\s._(\[])(?:E|EP)[\s._-]*0*(\d{1,4})(?=$|[\s._)\]-])/i);
   const episode = parsed.episode ?? (episodeWord ? Number(episodeWord[1]) : standalone ? Number(standalone[1]) : null);
   return {
-    season: parsed.season ?? null,
+    // The generic parser maps "Episode 11" to season 1 for standalone listings.
+    // For pack children, season must come from an explicit Sxx / Season xx tag;
+    // otherwise buildEpisodeEntries inherits the parent pack's season.
+    season: explicitSeason ? Number(explicitSeason[1]) : null,
     episode: Number.isInteger(episode) ? episode : null,
   };
 }
