@@ -115,7 +115,7 @@ async function showJobs(ctx, db) {
   }
 }
 
-function compactDomainFamilies(domains, { wildcard = false } = {}) {
+function compactDomainFamilies(domains) {
   const unique = [...new Set((Array.isArray(domains) ? domains : [])
     .map(domain => String(domain || '').trim().toLowerCase())
     .filter(Boolean))];
@@ -133,9 +133,9 @@ function compactDomainFamilies(domains, { wildcard = false } = {}) {
     if (count > 1) {
       if (emitted.has(family)) continue;
       emitted.add(family);
-      labels.push(wildcard ? `*.${family}.*` : `${family}.* (${count})`);
+      labels.push(`${family}.* (${count})`);
     } else {
-      labels.push(wildcard ? `*.${domain}` : domain);
+      labels.push(domain);
     }
   }
   return labels.join(' · ') || 'Not published';
@@ -159,7 +159,7 @@ function formatResolverProviders(sites, customSiteCount = 0) {
     lines.push(
       `• ${site.name} — ${site.category}`,
       `  ${hostLabel}: ${compactDomainFamilies(site.domains)}`,
-      `  Subdomains: ${supportsSubdomains ? compactDomainFamilies(site.domains, { wildcard: true }) : 'Exact host only'}`
+      `  Subdomains: ${supportsSubdomains ? 'Supported for listed bases' : 'Exact host only'}`
     );
 
     if (site.name === 'GDFlix') {
