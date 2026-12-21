@@ -141,8 +141,9 @@ function compactDomainFamilies(domains) {
   return labels.join(' · ') || 'Not published';
 }
 
-function formatResolverProviders(sites, customSiteCount = 0) {
+function formatResolverProviders(sites, customSites = []) {
   const entries = Array.isArray(sites) ? sites : [];
+  const configuredSites = Array.isArray(customSites) ? customSites : [];
   const wrapperSites = entries.filter(site => site.category === 'Wrapper handoff');
   const mainSites = entries.filter(site => site.category !== 'Wrapper handoff');
   const wrapperHosts = [...new Set(wrapperSites.flatMap(site => site.domains || []))];
@@ -184,8 +185,14 @@ function formatResolverProviders(sites, customSiteCount = 0) {
     );
   }
 
-  if (customSiteCount > 0) {
-    lines.push(`Custom site entries: ${customSiteCount}`, '');
+  if (configuredSites.length) {
+    lines.push(`Custom sites (${configuredSites.length}):`);
+    for (const site of configuredSites) {
+      const name = String(site.name || site.key || site.domain || 'Configured site').trim();
+      const domain = String(site.domain || '').trim();
+      lines.push(`• ${name}${domain && domain !== name ? ` — ${domain}` : ''}`);
+    }
+    lines.push('');
   }
 
   return branded(lines.join('\n').trim());
@@ -194,7 +201,7 @@ function formatResolverProviders(sites, customSiteCount = 0) {
 async function showSites(ctx, db) {
   const configuredSites = await db.collection('sites')
     .find({ enabled: { $ne: false } }).sort({ name: 1 }).limit(40).toArray();
-  const text = formatResolverProviders(getSupportedSites(), configuredSites.length);
+  const text = formatResolverProviders(getSupportedSites(), configuredSites);
   return ctx.reply(text, { disable_web_page_preview: true });
 }
 
