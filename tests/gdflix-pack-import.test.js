@@ -2,12 +2,29 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { extractTelegramLinks } = require('../utils/telegram-ingestion');
 const {
   isGdflixPackUrl,
   extractEpisodeNumbers,
   collectPackAnchors,
   buildEpisodeEntries,
 } = require('../utils/gdflix-pack-import');
+
+test('accepts the supplied season-pack heading and URL into the Mongo ingestion queue', () => {
+  const result = extractTelegramLinks([{
+    channel_id: 'xloop-pack-test',
+    id: 901,
+    text: [
+      'UNSTOPPABLE S04 [E01 - 11] - Jani [15.77GB]',
+      'https://gdflix.dev/pack/YkDRvPTGJT',
+    ].join('\\n'),
+  }], '1');
+
+  assert.equal(result.links.length, 1);
+  assert.equal(result.links[0].url, 'https://gdflix.dev/pack/YkDRvPTGJT');
+  assert.equal(result.links[0].title, 'UNSTOPPABLE');
+  assert.equal(result.links[0].isSeries, true);
+});
 
 test('recognizes only approved GDFlix pack routes', () => {
   assert.equal(isGdflixPackUrl('https://gdflix.dev/pack/YkDRvPTGJT'), true);
