@@ -1329,24 +1329,10 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
   const seasonTabs  = document.getElementById('seasonTabs');
   const episodeGrid = document.getElementById('episodeGrid');
   const sortedSeasons = Object.keys(seasons).sort((a, b) => a - b);
-  // Open on the newest season with individual episode links. If none exist,
-  // fall back to the newest season-pack season rather than the oldest archive.
-  let currentSeason = sortedSeasons[sortedSeasons.length - 1];
-  for (const s of [...sortedSeasons].reverse()) {
-    if (Object.keys(seasons[s].eps).length > 0) {
-      currentSeason = s;
-      break;
-    }
-  }
-  if (!Object.keys(seasons[currentSeason].eps).length) {
-    for (const s of [...sortedSeasons].reverse()) {
-      if (seasons[s].packs.length > 0) {
-        currentSeason = s;
-        break;
-      }
-    }
-  }
-  let activeEpKey   = null;
+  // Preserve the original interaction: list seasons first; only reveal episode
+  // and pack download buttons after the user explicitly selects a season.
+  let currentSeason = null;
+  let activeEpKey = null;
 
   function updateEpCountBadge() {
     const badge = document.getElementById('seasonEpCountBadge');
@@ -1441,13 +1427,20 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     updateEpCountBadge();
   }
 
-  window.selectSeason = (s) => { 
-    currentSeason = s; 
+  window.selectSeason = (s) => {
+    const seasonKey = String(s);
+    if (!Object.prototype.hasOwnProperty.call(seasons, seasonKey)) return;
+
+    currentSeason = seasonKey;
     activeEpKey = null;
+    const episodeSection = document.getElementById('episodeSection');
+    if (episodeSection) episodeSection.classList.add('season-selected');
+
     const previousDownloadSection = document.getElementById('downloadSection');
     if (previousDownloadSection) previousDownloadSection.style.display = 'none';
-    renderSeasons(); 
-    renderEpisodes(); 
+
+    renderSeasons();
+    renderEpisodes();
   };
   
   window.selectSeasonPack = (s) => {
@@ -1537,8 +1530,12 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     dlSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // Initial page load intentionally shows seasons only. Episode/pack
+  // buttons are populated by selectSeason() after a deliberate tap.
   renderSeasons();
-  renderEpisodes();
+  episodeGrid.innerHTML = '';
+  const episodeStatus = document.getElementById('seasonEpCountBadge');
+  if (episodeStatus) episodeStatus.textContent = '';
 }
 
 // ── Load similar content slider ───────────────────────────────────
