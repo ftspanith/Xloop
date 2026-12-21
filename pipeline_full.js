@@ -1235,6 +1235,9 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           sourceDate: item.date || '',
           fileYear: item.fileYear || extractYear([filename]) || null,
           season: correctSeason, episode: correctEpisode,
+          isSeasonPack: !!(item.isSeasonPack || rep.isSeasonPack),
+          seasonStart: item.seasonStart ?? rep.seasonStart ?? null,
+          seasonEnd: item.seasonEnd ?? rep.seasonEnd ?? null,
           links: [{ host, url: finalUrl, isFast: /gdflix|hubcloud|gdlink|tmbcloud|filepress|filebee|drivenext|appdrive/i.test(finalUrl) }],
         };
 
