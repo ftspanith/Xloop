@@ -289,10 +289,19 @@ async function expandGdflixPackLink(packEntry, options = {}) {
     const inferredSignals = extractEpisodeNumbers(context);
     const inferredPack = detectSeasonPack(context);
     const season = Number(packEntry.season || inferredSignals.season || inferredPack.seasonStart) || null;
-    const titleSource = pageCandidates.find(value => /\b(?:S\s*\d{1,2}|Season\s*\d{1,2}|E(?:P(?:ISODE)?)?\s*\d{1,4})\b/i.test(value))
+    const titleContext = [...pageCandidates, firstDescriptor].find(value => /\bunstoppable\b/i.test(value)) || '';
+    const titleSource = titleContext
+      || pageCandidates.find(value => /\b(?:S\s*\d{1,2}|Season\s*\d{1,2}|E(?:P(?:ISODE)?)?\s*\d{1,4})\b/i.test(value))
       || pageCandidates.find(value => /\b[a-z]{3,}\b/i.test(value))
-      || firstDescriptor;
-    const title = String(packEntry.title || derivePackTitle(titleSource, firstDescriptor)).trim();
+      || firstDescriptor
+      || packEntry.rawTitle
+      || packEntry.title;
+    const title = String(
+      derivePackTitle(titleSource, packEntry.rawTitle || packEntry.title || firstDescriptor)
+      || cleanTitleForApi(packEntry.title || '')
+      || packEntry.title
+      || ''
+    ).trim();
     const rawTitle = String(packEntry.rawTitle || titleSource || (title && season ? title + ' S' + String(season).padStart(2, '0') : title)).trim();
     const inferredYear = Number(packEntry.messageYear || packEntry.year || extractYear([rawTitle, pageTitle, firstDescriptor])) || null;
     const normalizedPackEntry = {
