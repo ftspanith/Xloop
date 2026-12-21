@@ -76,15 +76,18 @@
 
   <!-- SEASONS & EPISODES (TV Series) -->
   <div class="section" id="episodeSection" style="display:none;">
-    <div class="section-header" style="justify-content: flex-start; gap: 12px; align-items: center; padding-left: 32px; padding-bottom: 12px;">
-      <h2 class="section-title" style="margin: 0;">Seasons</h2>
+    <div class="section-header wp-seasons-header">
+      <h2 class="section-title">Seasons</h2>
     </div>
-    <!-- Season tab buttons -->
-    <div id="seasonTabs" class="season-tabs-wrap"></div>
-    <div class="section-header" style="justify-content: flex-start; gap: 12px; align-items: center; padding-left: 32px; padding-top: 20px; padding-bottom: 12px;">
-      <h2 class="section-title" style="margin: 0;" id="episodesSectionTitle">Episodes</h2>
-      <span id="seasonEpCountBadge" style="font-size:0.85em; color:var(--accent); font-weight:600;"></span>
-      <button id="copyAllSeriesLinks" class="wp-copy-all-btn" type="button" aria-label="Copy all available series download links" hidden>Copy All Series</button>
+    <div id="seasonTabs" class="season-tabs-wrap" aria-label="Choose a season"></div>
+    <div class="section-header wp-episodes-header">
+      <div class="wp-episodes-heading">
+        <h2 class="section-title" id="episodesSectionTitle">Episodes</h2>
+        <span id="seasonEpCountBadge" class="wp-season-episode-status" aria-live="polite"></span>
+      </div>
+      <div class="wp-episodes-actions">
+        <button id="copyAllSeriesLinks" class="wp-copy-all-btn" type="button" aria-label="Copy all available series download links" hidden>Copy All Series</button>
+      </div>
     </div>
     <div id="episodeGrid" class="ep-button-grid"></div>
   </div>
