@@ -413,6 +413,7 @@ router.post('/bulk', auth, async (req, res) => {
 
     for (const block of splitMultiTitleMessage(normText)) {
       const parsedBlock = parseMessageBlock(block);
+      const packContext = parsedBlock || {};
       const parsedPackLinks = (parsedBlock?.downloads || [])
         .flatMap(download => download.links || [])
         .filter(link => isGdflixPackUrl(link.url));
@@ -445,17 +446,17 @@ router.post('/bulk', auth, async (req, res) => {
 
       for (const packLink of packLinks) {
         packStats.packs++;
-        const packContentType = String(parsedBlock.contentType || parsedBlock.type || '').toLowerCase() === 'anime'
+        const packContentType = String(packContext.contentType || packContext.type || '').toLowerCase() === 'anime'
           ? 'anime' : 'series';
         const expanded = await expandGdflixPackLink({
           url: packLink.url,
-          title: parsedBlock.title || '',
-          rawTitle: parsedBlock.rawTitle || parsedBlock.title || '',
-          year: parsedBlock.year || null,
-          messageYear: parsedBlock.messageYear || null,
-          season: parsedBlock.season || null,
-          quality: parsedBlock.quality || 'HD',
-          language: parsedBlock.language || '',
+          title: packContext.title || '',
+          rawTitle: packContext.rawTitle || packContext.title || '',
+          year: packContext.year || null,
+          messageYear: packContext.messageYear || null,
+          season: packContext.season || null,
+          quality: packContext.quality || 'HD',
+          language: packContext.language || '',
           type: packContentType,
           contentType: packContentType,
           isSeries: true,
@@ -470,20 +471,20 @@ router.post('/bulk', auth, async (req, res) => {
         }
 
         for (const entry of expanded.links) {
-          const entryText = String(entry.filename || expanded.title || parsedBlock.title || 'Episode')
+          const entryText = String(entry.filename || expanded.title || packContext.title || 'Episode')
             + (entry.size ? ' [' + entry.size + ']' : '')
             + '\n' + entry.url;
           expandedMessages.push({
             ...msgObj,
             text: entryText,
             _gdflixPackEntry: {
-              title: entry.title || expanded.title || parsedBlock.title,
-              rawTitle: parsedBlock.rawTitle || expanded.rawTitle || expanded.title,
-              packTitle: entry.title || expanded.title || parsedBlock.title,
+              title: entry.title || expanded.title || packContext.title,
+              rawTitle: packContext.rawTitle || expanded.rawTitle || expanded.title,
+              packTitle: entry.title || expanded.title || packContext.title,
               contentType: entry.contentType || entry.type || expanded.contentType || packContentType,
-              year: entry.year || expanded.year || parsedBlock.year || null,
-              messageYear: entry.messageYear || expanded.year || parsedBlock.messageYear || null,
-              season: entry.season ?? expanded.season ?? parsedBlock.season ?? null,
+              year: entry.year || expanded.year || packContext.year || null,
+              messageYear: entry.messageYear || expanded.year || packContext.messageYear || null,
+              season: entry.season ?? expanded.season ?? packContext.season ?? null,
               episode: entry.episode,
               isSeasonPack: true,
               seasonStart: entry.seasonStart || expanded.season || null,
