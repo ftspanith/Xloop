@@ -642,7 +642,8 @@
         document.getElementById('imdbId').value = meta?.imdbId || '';
         document.getElementById('originalLanguage').value = meta?.originalLanguage || '';
         document.getElementById('releaseDate').value = meta?.releaseDate || '';
-        document.getElementById('poster').value = meta?.seasonPoster || meta?.poster || '';
+        // Keep the show's catalogue poster in the database; show the S04 artwork in this pack preview.
+        document.getElementById('poster').value = meta?.poster || '';
         document.getElementById('backdrop').value = meta?.backdrop || '';
         document.getElementById('description').value = meta?.description || '';
         document.getElementById('genre').value = Array.isArray(meta?.genre) ? meta.genre.join(', ') : '';
