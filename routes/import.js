@@ -280,9 +280,7 @@ async function fetchIMDB(parsed, titleOverride = '') {
 // ═══════════════════════════════════════════════════════════════
 
 async function fetchMeta(parsed, tmdbKey, omdbKey) {
-  const titleCandidates = parsed.packTitle
-    ? [cleanTitleForApi(parsed.packTitle, parsed.messageYear || parsed.year || null)].filter(Boolean)
-    : buildImportTitleCandidates(parsed);
+  const titleCandidates = buildImportTitleCandidates(parsed);
   const fallbackTitle = String(parsed.title || parsed.rawTitle || '').trim();
   if (!titleCandidates.length && fallbackTitle) titleCandidates.push(fallbackTitle);
 
