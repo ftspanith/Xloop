@@ -195,11 +195,9 @@ async function resolveLocally(input, options = {}, mode = 'resolve') {
   }
 }
 
-function isSiteProviderFailure(result) {
+function isHardBlockedSiteFailure(result) {
   return Boolean(result && (
-    result.code === 'UPSTREAM_STATUS'
-      || result.code === 'NO_WORKING_DOWNLOAD_LINK'
-      || result.code === 'PROVIDER_INTERACTION_REQUIRED'
+    result.code === 'PROVIDER_INTERACTION_REQUIRED'
       || result.code === 'UNSUPPORTED_SOURCE_HOST'
       || result.code === 'BLOCKED_HOST'
       || result.code === 'UNSUPPORTED_REDIRECT_HOST'
@@ -222,13 +220,16 @@ async function resolveUrl(input, options = {}) {
     return await resolveThroughWebsite(parsed.href, options);
   } catch (error) {
     if (options.signal?.aborted || error?.code === 'REQUEST_ABORTED') return formatResolverError(error);
-    if (isSiteProviderFailure({ code: error?.code })) return formatResolverError(error);
-    // Only use the local copy when the website API itself is unavailable or
-    // rate-limited. Provider-level failures are returned as-is, not retried.
+    if (isHardBlockedSiteFailure({ code: error?.code })) return formatResolverError(error);
+    // Fall back to the local synced resolver if the remote site API is unavailable,
+    // timed out, rate-limited, or failed to scrape a rotated/worker host so local
+    // HubCloud and GDFlix upgrades take effect immediately.
     if (error?.code === 'SITE_RESOLVER_UNAVAILABLE'
         || error?.code === 'SITE_RESOLVER_HTTP_ERROR'
         || error?.code === 'RATE_LIMITED'
-        || error?.code === 'REQUEST_TIMEOUT') {
+        || error?.code === 'REQUEST_TIMEOUT'
+        || error?.code === 'NO_WORKING_DOWNLOAD_LINK'
+        || error?.code === 'UPSTREAM_STATUS') {
       const local = await resolveLocally(parsed.href, options, 'resolve');
       if (local.status === 'SUCCESS' || local.status === 'INTERACTION_REQUIRED') return local;
     }
@@ -246,11 +247,13 @@ async function verifyUrl(input, options = {}) {
     return await resolveThroughWebsite(parsed.href, { ...options, mode: 'generated' });
   } catch (error) {
     if (options.signal?.aborted || error?.code === 'REQUEST_ABORTED') return formatResolverError(error);
-    if (isSiteProviderFailure({ code: error?.code })) return formatResolverError(error);
+    if (isHardBlockedSiteFailure({ code: error?.code })) return formatResolverError(error);
     if (error?.code === 'SITE_RESOLVER_UNAVAILABLE'
         || error?.code === 'SITE_RESOLVER_HTTP_ERROR'
         || error?.code === 'RATE_LIMITED'
-        || error?.code === 'REQUEST_TIMEOUT') {
+        || error?.code === 'REQUEST_TIMEOUT'
+        || error?.code === 'NO_WORKING_DOWNLOAD_LINK'
+        || error?.code === 'UPSTREAM_STATUS') {
       return resolveLocally(parsed.href, options, 'generated');
     }
     return formatResolverError(error);

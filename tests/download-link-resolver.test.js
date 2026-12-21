@@ -1485,3 +1485,83 @@ test('GDFlix /zfile/ index pages expand and HubCloud single-atob links decode sa
   assert.equal(cleanOptions[0].optionType, 'cloud');
   assert.equal(classifyResolverSource('gdflix.xyz', createDownloadLinkResolver().baseDomains, []), 'gdflix');
 });
+
+test('GDFlix extracts workers.dev links, inline script worker URLs, and extra server labels beyond 7 candidates', async () => {
+  const pageUrl = 'https://gdflix.lol/file/many-workers';
+  const w1 = 'https://worker-one.sample.workers.dev/dl/film.mkv';
+  const w2 = 'https://worker-two.sample.workers.dev/dl/film.mkv';
+  const scriptWorker = 'https://cdn-script.sample.workers.dev/dl/film.mkv';
+  const fslSrv = 'https://fsl-srv.example/film.mkv';
+  const html = [
+    `<a href="https://instant.example/1">Instant DL</a>`,
+    `<a href="https://fast.example/1">Fast DL</a>`,
+    `<a href="https://cloud.example/1">Cloud Download</a>`,
+    `<a href="https://direct.example/1">Direct DL</a>`,
+    `<a href="${w1}">Worker Link 1</a>`,
+    `<a href="${w2}">Server 2</a>`,
+    `<a href="${fslSrv}">FSL Server</a>`,
+    `<a href="https://hubcdn.example/1">HubCDN</a>`,
+    `<a href="https://telegram.me/joinchat/ignored">Telegram</a>`,
+    `<script>const hiddenMirror = "${scriptWorker}";</script>`,
+  ].join('');
+
+  const extracted = extractDownloadOptions(html, pageUrl);
+  assert.ok(extracted.some(item => item.href === w1 && item.optionType === 'worker'));
+  assert.ok(extracted.some(item => item.href === w2 && item.optionType === 'worker'));
+  assert.ok(extracted.some(item => item.href === scriptWorker && item.optionType === 'worker'));
+  assert.ok(extracted.some(item => item.href === fslSrv && item.optionType === 'server'));
+  assert.equal(extracted.some(item => /telegram\.me/.test(item.href)), false);
+
+  const probed = [];
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(html),
+    probeDownload: async url => {
+      probed.push(url);
+      if (url === scriptWorker) {
+        return { ok: true, resolvedUrl: url, host: 'cdn-script.sample.workers.dev', redirects: 0, speedMbps: 88.4 };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.ok(probed.length >= 9, 'checks more than the legacy 7-candidate limit');
+  assert.equal(result.resolvedUrl, scriptWorker);
+  assert.equal(result.option, 'worker');
+});
+
+test('GDFlix 302 into rotated HubCloud delegates cleanly and HubCloud force-scrapes intermediate HTML mirror pages', async () => {
+  const gdUrl = 'https://gdflix.click/file/redirect-to-hub';
+  const hubUrl = 'https://hubcloud.dad/drive/force123';
+  const hubGen = 'https://hub.gamerxyt.com/hubcloud.php?host=hubcloud&id=force123';
+  const mirrorLanding = 'https://mirror-wrap.sample.workers.dev/view/force123';
+  const finalWorker = 'https://pub-force.sample.r2.dev/Forced.Movie.2026.1080p.mkv';
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === gdUrl) return { statusCode: 302, headers: { location: hubUrl }, body: '' };
+      if (url === hubUrl) return htmlPage(`<a id="download" href="${hubGen}">Continue</a>`);
+      if (url === hubGen) {
+        return htmlPage(`<div class="card"><a href="${mirrorLanding}">Worker Link 1</a></div>`);
+      }
+      if (url === mirrorLanding) {
+        return htmlPage(`<a class="btn btn-success" href="${finalWorker}">Download Direct</a>`);
+      }
+      throw new Error('Unexpected page: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === mirrorLanding) return { ok: false, statusCode: 200, reason: 'not-a-file-response' };
+      if (url === finalWorker) {
+        return { ok: true, resolvedUrl: url, host: 'pub-force.sample.r2.dev', redirects: 0, speedMbps: 72.1 };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(gdUrl);
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, finalWorker);
+  assert.equal(result.filename, 'Forced.Movie.2026.1080p.mkv');
+});

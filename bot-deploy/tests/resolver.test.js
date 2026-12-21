@@ -166,3 +166,20 @@ test('resolveThroughWebsite parses production site API JSON responses cleanly', 
   assert.equal(result.sizeLabel, '1 GB');
   assert.ok(result.releaseMeta.languages.includes('MULTi'));
 });
+
+test('bot resolver catalog recognizes rotated GDFlix/HubCloud hosts and extracts worker options on inspectUrl', async () => {
+  assert.equal(isConfiguredSourceUrl('https://gdflix.lol/file/abc'), true);
+  assert.equal(isConfiguredSourceUrl('https://hubcloud.dad/drive/xyz'), true);
+
+  const inspected = await inspectUrl('https://gdflix.lol/file/worker-inspect', {
+    requestPage: async () => ({
+      statusCode: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      body: '<div id="file-name">Worker.Test.2026.1080p.mkv</div>' +
+        '<a href="https://edge-1.sample.workers.dev/dl/movie.mkv">Worker Link 1</a>' +
+        '<a href="https://fsl.example/movie.mkv">FSL V2</a>',
+    }),
+  });
+  assert.equal(inspected.status, 'SUCCESS');
+  assert.deepEqual(inspected.options, ['Worker Link 1', 'FSL V2']);
+});
