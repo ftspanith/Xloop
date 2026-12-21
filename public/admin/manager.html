@@ -316,7 +316,7 @@
       <div class="stat-pill">Showing: <strong id="stat-showing">—</strong></div>
     </div>
 
-    <div class="card-title" style="margin:8px 0 14px;">Recent Contents <span style="font-size:0.75rem;color:var(--muted);font-weight:500;">(newly added first)</span></div>
+    <div class="card-title" style="margin:8px 0 14px;">Recent Contents <span style="font-size:0.75rem;color:var(--muted);font-weight:500;">(recently added or updated first)</span></div>
     <div id="search-results" class="movie-grid" aria-live="polite"></div>
     <div class="pagination" id="pagination"></div>
   </div>
@@ -670,7 +670,7 @@ async function loadSearch() {
   const params = new URLSearchParams({
     page: String(currentPage),
     limit: '18',
-    sort: 'createdAt',
+    sort: 'updatedAt',
     type: ['movie', 'series', 'anime'].includes(currentFilter) ? currentFilter : 'all'
   });
   if (q) params.set('search', q);
