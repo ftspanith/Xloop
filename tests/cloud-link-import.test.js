@@ -188,8 +188,8 @@ test('Add Content expands a season pack into individual episode links and uses s
   assert.match(bulkRoute, /_gdflixPackEntry/);
   assert.match(bulkRoute, /packStats/);
   assert.match(route, /const explicitSeries = Boolean\(isSeries \|\| season != null\)/);
-  assert.match(route, /rawTitle: packTitle \\|\\| rawTitle \\|\\| title/);
-  assert.match(route, /packTitle: packTitle \\|\\| null/);
+  assert.ok(route.includes('rawTitle: packTitle || rawTitle || title'));
+  assert.ok(route.includes('packTitle: packTitle || null'));
   assert.match(route, /seasonPoster:\s*\(meta\.seasonPoster \|\| ''\)/);
   assert.match(html, /@keyframes aciReveal/);
   assert.match(html, /@keyframes aciSuccess/);
