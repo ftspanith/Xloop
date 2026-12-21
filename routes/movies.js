@@ -4,6 +4,7 @@ const auth   = require('../middleware/auth');
 
 const axios  = require('axios');
 const { findBestDatabaseMatch } = require('../utils/nearTitleMatch');
+const { isSafeMetadataRefresh } = require('../utils/import-matching');
 const {
   cleanTitleForApi,
   normalizeGdflixUrl,
@@ -530,18 +531,7 @@ async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
   // not an untrusted scrape backfill. Only apply it when title, year and media type
   // still agree with the existing card; this lets stale IDs/posters be corrected
   // without allowing a same-name movie to overwrite a series (or vice versa).
-  const incomingType = String(metaPatch.type || doc.type || 'movie').toLowerCase();
-  const currentType = String(doc.type || 'movie').toLowerCase();
-  const sameTypeFamily = (incomingType === 'series' || incomingType === 'anime')
-    ? (currentType === 'series' || currentType === 'anime')
-    : incomingType === currentType;
-  const incomingTitle = cleanTitleForApi(metaPatch.title || '');
-  const currentTitle = cleanTitleForApi(doc.title || '');
-  const titleAgrees = !!(incomingTitle && currentTitle && stringSimilarity(incomingTitle, currentTitle) >= 0.9);
-  const incomingYear = parseInt(metaPatch.year, 10) || null;
-  const yearAgrees = !doc.year || !incomingYear || Math.abs(Number(doc.year) - incomingYear) <= 3;
-  const refreshReviewedMetadata = metaPatch.refreshMetadata === true
-    && sameTypeFamily && titleAgrees && yearAgrees;
+  const refreshReviewedMetadata = isSafeMetadataRefresh(doc, metaPatch);
 
   if (refreshReviewedMetadata) {
     if (metaPatch.tmdbId) doc.tmdbId = String(metaPatch.tmdbId);
