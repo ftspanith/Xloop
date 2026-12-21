@@ -1031,7 +1031,6 @@ router.post('/fetch-meta', auth, async (req, res) => {
     originalLanguage: (meta.originalLanguage || ''),
     poster:           (meta.poster || ''),
     seasonPoster:     (meta.seasonPoster || ''),
-    seasonYear:       (meta.seasonYear || null),
     posterFallback:   (meta.posterFallback || ''),
     backdrop:         (meta.backdrop || ''),
     rating:           (meta.rating || 0),
