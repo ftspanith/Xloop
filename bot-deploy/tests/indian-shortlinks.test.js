@@ -17,6 +17,7 @@ const {
   classifyChallengeFromHtml,
   buildPageConfig,
   installPageHooksInContext,
+  runPageAutomationStep,
   resolveIndianShortlink,
   getBrowser,
   resetBrowserForTests,
@@ -198,6 +199,117 @@ test('selects site-specific rules and includes timer/date configuration for file
   assert.equal(buildPageConfig('jioupload.com').mathCaptchaInput, '#captcha');
   assert.equal(buildPageConfig('rapidgator.net').hookDate, true);
   assert.equal(buildPageConfig('gplinks.co').hookTimers, true);
+  assert.ok(buildPageConfig('gplinks.co').selectors.includes('#btn'));
+  assert.ok(buildPageConfig('gplinks.co').selectors.includes('.VerifyBtn'));
+});
+
+
+test('does not classify a script-only reCAPTCHA reference as a pending challenge', () => {
+  const scriptOnly = classifyChallengeFromHtml(
+    '<script src="https://www.google.com/recaptcha/api.js"></script><p>Generate Link</p>'
+  );
+  assert.deepEqual(scriptOnly, { required: false, solved: true, kind: '' });
+
+  const actualWidget = classifyChallengeFromHtml(
+    '<div class="g-recaptcha" data-sitekey="public-site-key"></div>' +
+    '<textarea name="g-recaptcha-response"></textarea>'
+  );
+  assert.deepEqual(actualWidget, { required: true, solved: false, kind: 'recaptcha' });
+
+  const completedWidget = classifyChallengeFromHtml(
+    '<div class="g-recaptcha"></div>' +
+    '<textarea name="g-recaptcha-response" value="provider-issued-token"></textarea>'
+  );
+  assert.deepEqual(completedWidget, { required: true, solved: true, kind: 'recaptcha' });
+});
+
+test('clicks GPLinks Verify controls instead of treating the label as a wait state', () => {
+  const previousWindow = global.window;
+  const previousDocument = global.document;
+  const attributes = {};
+  let clickCount = 0;
+  const button = {
+    id: 'btn',
+    tagName: 'BUTTON',
+    innerText: 'Verify',
+    disabled: false,
+    classList: { contains: () => false },
+    style: { removeProperty() {} },
+    getAttribute(name) { return attributes[name] || null; },
+    setAttribute(name, value) { attributes[name] = String(value); },
+    click() { clickCount += 1; },
+  };
+
+  global.window = {
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+  };
+  global.document = {
+    querySelector(selector) { return selector === '#btn' ? button : null; },
+    querySelectorAll(selector) {
+      return selector === 'a,button,input[type="submit"],[role="button"]' ? [button] : [];
+    },
+  };
+
+  try {
+    const config = buildPageConfig('gplinks.co');
+    const first = runPageAutomationStep(config);
+    assert.equal(first.status, 'clicked');
+    assert.equal(first.label, 'Verify');
+    assert.equal(clickCount, 1);
+
+    const second = runPageAutomationStep(config);
+    assert.equal(second.status, 'waiting');
+    assert.equal(clickCount, 1);
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+    if (previousDocument === undefined) delete global.document;
+    else global.document = previousDocument;
+  }
+});
+
+test('continues polling a GPLinks page when Generate Link updates the same URL', async () => {
+  let clicked = false;
+  let closed = false;
+  let evaluateCount = 0;
+  const page = {
+    setDefaultNavigationTimeout() {},
+    async evaluateOnNewDocument() {},
+    async setRequestInterception() {},
+    on() {},
+    async goto() {},
+    url() { return 'https://gplinks.co/hvsZjJH'; },
+    async content() {
+      return clicked
+        ? '<a href="https://cdn.example/gplinks-final.zip" class="download">Download</a>'
+        : '<html><body><button id="btn">Verify</button></body></html>';
+    },
+    async evaluate() {
+      evaluateCount += 1;
+      if (!clicked) {
+        clicked = true;
+        return { status: 'clicked', label: 'Verify' };
+      }
+      return { status: 'waiting' };
+    },
+    async close() { closed = true; },
+  };
+  const browser = {
+    async newPage() { return page; },
+    async close() {},
+  };
+  const result = await resolveIndianShortlink('https://gplinks.co/hvsZjJH', {
+    timeoutMs: 5000,
+    requestPage: async () => ({ statusCode: 200, body: '<html><body>shortlink</body></html>' }),
+    browserFactory: async () => browser,
+    lookupAddresses: async () => [{ address: '93.184.216.34', family: 4 }],
+    verifyDownload: async url => url === 'https://cdn.example/gplinks-final.zip' ? fakeVerified(url) : null,
+  });
+
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/gplinks-final.zip');
+  assert.equal(evaluateCount, 1);
+  assert.equal(closed, true);
 });
 
 test('page bootstrap contains the authorized timer and anti-adblock test hooks', () => {

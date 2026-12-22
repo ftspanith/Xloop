@@ -77,7 +77,14 @@ const SITE_RULES = Object.freeze([
   {
     id: 'gplinks',
     hosts: ['gplinks.co', 'gplinks.in', 'gplinks.io', 'api.gplinks.com'],
-    selectors: ['form#go-link button', 'form#go-link input[type="submit"]', '#btn-main', 'a.get-link', 'button[type="submit"]'],
+    selectors: [
+      'form#go-link button[type="submit"]', 'form#go-link input[type="submit"]',
+      'form#go-link button', '#go-link button', '#btn-main',
+      '#btn', '#btn2', '#btn6', '#btn7', '.get-link', '.get_btn',
+      '.timerBtn', '.verify', '.VerifyBtn',
+      '#vipForm button[type="submit"]', '#vipForm button',
+      'a.get-link[href]', 'button[type="submit"]',
+    ],
     hookTimers: true,
   },
   {
@@ -513,15 +520,38 @@ function solveDigitOrderChallenge(items) {
 }
 
 function classifyChallengeFromHtml(html) {
-  const source = String(html || '');
-  const hasTurnstile = /cf-turnstile|cf-turnstile-response|challenges\.cloudflare\.com/i.test(source);
-  const hasHCaptcha = /h-captcha|h-captcha-response|hcaptcha\.com/i.test(source);
-  const hasRecaptcha = /g-recaptcha|g-recaptcha-response|recaptcha\/api|recaptcha/i.test(source);
-  const hasToken = /(?:cf-turnstile-response|h-captcha-response|g-recaptcha-response)[^>]*(?:value\s*=\s*["'][^"']+["'])/i.test(source)
-    || /(?:cf-turnstile-response|h-captcha-response|g-recaptcha-response)[^<]{0,120}value\s*=\s*["'][^"']+["']/i.test(source);
-  if (!hasTurnstile && !hasHCaptcha && !hasRecaptcha) return { required: false, solved: true, kind: '' };
-  if (hasToken) return { required: true, solved: true, kind: hasTurnstile ? 'turnstile' : hasHCaptcha ? 'hcaptcha' : 'recaptcha' };
-  return { required: true, solved: false, kind: hasTurnstile ? 'turnstile' : hasHCaptcha ? 'hcaptcha' : 'recaptcha' };
+  const $ = cheerio.load(String(html || ''));
+  const challengeGroups = [
+    {
+      kind: 'turnstile',
+      nodes: $('.cf-turnstile, iframe[src*="challenges.cloudflare.com"], input[name="cf-turnstile-response"], textarea[name="cf-turnstile-response"]'),
+    },
+    {
+      kind: 'hcaptcha',
+      nodes: $('.h-captcha, iframe[src*="hcaptcha.com"], input[name="h-captcha-response"], textarea[name="h-captcha-response"]'),
+    },
+    {
+      kind: 'recaptcha',
+      nodes: $('.g-recaptcha, iframe[src*="recaptcha"], iframe[title*="reCAPTCHA"], input[name="g-recaptcha-response"], textarea[name="g-recaptcha-response"]'),
+    },
+  ];
+  const active = challengeGroups.find(group => group.nodes.length > 0);
+  if (!active) return { required: false, solved: true, kind: '' };
+
+  const responseFields = [
+    '[name="cf-turnstile-response"]',
+    '[name="h-captcha-response"]',
+    '[name="g-recaptcha-response"]',
+  ].join(',');
+  const hasToken = $(responseFields).toArray().some(element =>
+    String($(element).val() || $(element).attr('value') || $(element).text() || '').trim().length > 0
+  );
+
+  return {
+    required: true,
+    solved: hasToken,
+    kind: active.kind,
+  };
 }
 
 function buildPageConfig(hostname) {
@@ -818,15 +848,27 @@ function runPageAutomationStep(config = {}) {
 
   const selectors = [...(config.selectors || []),
     'a[href][class*="get-link"]', 'a[href*="download"]',
-    'button[id*="continue"]', 'button[id*="get"]', 'button[type="submit"]',
-    'input[type="submit"]'];
-  const skipWords = /wait|please wait|loading|verif|second|processing|generating|disabled/i;
-  const clickWords = /get link|continue|proceed|click here|visit link|next|download|skip|generate link|download now|free download/i;
+    'button[id*="continue"]', 'button[id*="get"]', 'button[id*="verify"]',
+    'button[type="submit"]', 'input[type="submit"]'];
+  const skipWords = /\b(?:please\s+wait|wait\s+\d+|waiting|loading|processing|generating|disabled|countdown)\b/i;
+  const clickWords = /\b(?:verify(?:\s+now)?|get\s+link|continue|proceed|click\s+here|visit\s+link|next|download|skip|generate\s+link|download\s+now|free\s+download)\b/i;
+  const wasAttempted = element => Boolean(
+    element && typeof element.getAttribute === 'function'
+      && element.getAttribute('data-xloop-action-attempted') === '1'
+  );
+  const markAttempted = element => {
+    if (element && typeof element.setAttribute === 'function') {
+      try { element.setAttribute('data-xloop-action-attempted', '1'); } catch (_) {}
+    }
+    if (element && element.form && typeof element.form.setAttribute === 'function') {
+      try { element.form.setAttribute('data-xloop-action-attempted', '1'); } catch (_) {}
+    }
+  };
 
   for (const selector of selectors) {
     let element = null;
     try { element = document.querySelector(selector); } catch (_) {}
-    if (!visible(element)) continue;
+    if (!visible(element) || wasAttempted(element)) continue;
     const label = textOf(element);
     if (skipWords.test(label)) continue;
     const href = element.href || element.getAttribute && (element.getAttribute('data-url') || element.getAttribute('data-href'));
@@ -837,9 +879,10 @@ function runPageAutomationStep(config = {}) {
     if (element.tagName === 'BUTTON' || element.tagName === 'INPUT' || element.getAttribute('role') === 'button') {
       if (label && !clickWords.test(label) && !config.forceSelectors?.includes(selector)) continue;
       try {
-        element.removeAttribute('disabled');
-        if (element.classList) element.classList.remove('disabled');
-        element.style.removeProperty('pointer-events');
+        markAttempted(element);
+        if (element.style && typeof element.style.removeProperty === 'function') {
+          element.style.removeProperty('pointer-events');
+        }
         element.click();
         return { status: 'clicked', label };
       } catch (_) {}
@@ -847,20 +890,23 @@ function runPageAutomationStep(config = {}) {
   }
 
   const goForm = document.querySelector('form#go-link');
-  if (goForm && !captchaRequired) {
+  if (goForm && !captchaRequired && !wasAttempted(goForm)) {
     try {
+      markAttempted(goForm);
       if (typeof goForm.requestSubmit === 'function') goForm.requestSubmit();
-      else goForm.submit();
+      else if (typeof goForm.submit === 'function') goForm.submit();
       return { status: 'submitted', label: 'go-link form' };
     } catch (_) {}
   }
 
   const generic = Array.from(document.querySelectorAll('a,button,input[type="submit"],[role="button"]'))
-    .find(element => visible(element) && clickWords.test(textOf(element)) && !skipWords.test(textOf(element)));
+    .find(element => visible(element) && !wasAttempted(element)
+      && clickWords.test(textOf(element)) && !skipWords.test(textOf(element)));
   if (generic) {
     const href = generic.href;
     if (href && /^https?:\/\//i.test(href)) return { status: 'candidate', url: href, label: textOf(generic) };
     try {
+      markAttempted(generic);
       generic.click();
       return { status: 'clicked', label: textOf(generic) };
     } catch (_) {}
@@ -1088,18 +1134,21 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
 
       let currentUrl = sourceUrl;
       await page.goto(currentUrl, { waitUntil: 'domcontentloaded', timeout: Math.min(20000, timeoutMs) });
-      for (let step = 0; step < 10 && Date.now() < deadline; step += 1) {
+      const maxBrowserSteps = Math.min(40, Math.max(10, Math.ceil(timeoutMs / 1000)));
+      for (let step = 0; step < maxBrowserSteps && Date.now() < deadline; step += 1) {
         if (options.signal && options.signal.aborted) {
           const error = new Error('Resolution was cancelled.');
           error.code = 'REQUEST_ABORTED';
           throw error;
         }
         currentUrl = normalizeHttpUrl(page.url(), sourceUrl) || currentUrl;
-        if (visited.has(currentUrl)) break;
+        // Repeated polls of the same URL are expected on shortlink pages:
+        // actions can update the form or publish a URL without navigation.
         visited.add(currentUrl);
 
         const challenge = classifyChallengeFromHtml(await page.content().catch(() => ''));
         if (challenge.required && !challenge.solved) lastChallenge = challenge.kind;
+        else lastChallenge = '';
 
         const candidates = [
           ...extractDestinationFromUrl(currentUrl),
@@ -1122,6 +1171,7 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
           if (actionSuccess) return actionSuccess;
         }
         if (action && action.status === 'challenge') lastChallenge = action.challenge || lastChallenge;
+        else if (action && (action.tokenReady || action.mathSolved)) lastChallenge = '';
 
         // Allow page JS, XHR/fetch handlers, timer callbacks and mutation observers to run.
         await new Promise(resolve => setTimeout(resolve, 700));
