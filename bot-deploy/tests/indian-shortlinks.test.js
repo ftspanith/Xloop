@@ -199,8 +199,14 @@ test('selects site-specific rules and includes timer/date configuration for file
   assert.equal(buildPageConfig('jioupload.com').mathCaptchaInput, '#captcha');
   assert.equal(buildPageConfig('rapidgator.net').hookDate, true);
   assert.equal(buildPageConfig('gplinks.co').hookTimers, true);
+  assert.equal(buildPageConfig('gplinks.pro').site, 'gplinks');
+  assert.equal(buildPageConfig('gplinks.com').site, 'gplinks');
   assert.ok(buildPageConfig('gplinks.co').selectors.includes('#btn'));
   assert.ok(buildPageConfig('gplinks.co').selectors.includes('.VerifyBtn'));
+  assert.ok(buildPageConfig('gplinks.co').selectors.includes('#tp-snp2'));
+  assert.ok(buildPageConfig('gplinks.co').selectors.includes('#vipForm a[href]'));
+  assert.equal(isIndianShortlinkSourceUrl('https://gplinks.pro/abc'), true);
+  assert.equal(isIndianShortlinkSourceUrl('https://gplinks.com/abc'), true);
 });
 
 
@@ -223,7 +229,7 @@ test('does not classify a script-only reCAPTCHA reference as a pending challenge
   assert.deepEqual(completedWidget, { required: true, solved: true, kind: 'recaptcha' });
 });
 
-test('clicks GPLinks Verify controls instead of treating the label as a wait state', () => {
+test('clicks GPLinks Verify controls instead of treating the label as a wait state', async () => {
   const previousWindow = global.window;
   const previousDocument = global.document;
   const attributes = {};
@@ -252,12 +258,12 @@ test('clicks GPLinks Verify controls instead of treating the label as a wait sta
 
   try {
     const config = buildPageConfig('gplinks.co');
-    const first = runPageAutomationStep(config);
+    const first = await runPageAutomationStep(config);
     assert.equal(first.status, 'clicked');
     assert.equal(first.label, 'Verify');
     assert.equal(clickCount, 1);
 
-    const second = runPageAutomationStep(config);
+    const second = await runPageAutomationStep(config);
     assert.equal(second.status, 'waiting');
     assert.equal(clickCount, 1);
   } finally {
@@ -421,4 +427,103 @@ test('resolver routes Indian shortlink domains to the new adapter and preserves 
   const invalid = await resolveUrl('javascript:alert(1)');
   assert.equal(invalid.code, 'INVALID_URL');
   assert.equal(isConfiguredSourceUrl('https://vplink.in/abc'), true);
+});
+
+
+test('GPLinks clicks a later visible control when the first matching selector is hidden', async () => {
+  const previousWindow = global.window;
+  const previousDocument = global.document;
+  let visibleClicks = 0;
+  const makeButton = ({ label, hidden = false }) => ({
+    tagName: 'BUTTON',
+    innerText: label,
+    disabled: false,
+    classList: { contains: () => false },
+    style: { removeProperty() {} },
+    getAttribute() { return null; },
+    setAttribute() {},
+    getBoundingClientRect: () => hidden ? ({ width: 0, height: 0 }) : ({ width: 100, height: 30 }),
+    click() { if (!hidden) visibleClicks += 1; },
+  });
+  const hiddenButton = makeButton({ label: 'Verify', hidden: true });
+  const visibleButton = makeButton({ label: 'Verify' });
+  global.window = { getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }), location: { href: 'https://gplinks.co/test?secret=must-not-leak' } };
+  global.document = {
+    title: 'GPLinks',
+    forms: [],
+    querySelector(selector) { return null; },
+    querySelectorAll(selector) {
+      if (selector === '.VerifyBtn') return [hiddenButton, visibleButton];
+      if (selector === 'a,button,input[type="submit"],[role="button"]') return [hiddenButton, visibleButton];
+      return [];
+    },
+  };
+  try {
+    const result = await runPageAutomationStep(buildPageConfig('gplinks.co'));
+    assert.equal(result.status, 'clicked');
+    assert.equal(visibleClicks, 1);
+    assert.equal(result.diagnostics.host, 'gplinks.co');
+    assert.equal(result.diagnostics.path, '/test');
+    assert.equal(JSON.stringify(result.diagnostics).includes('must-not-leak'), false);
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+    if (previousDocument === undefined) delete global.document;
+    else global.document = previousDocument;
+  }
+});
+
+test('waits for the official invisible reCAPTCHA API result and never stores its token', async () => {
+  const previousWindow = global.window;
+  const previousDocument = global.document;
+  let clicks = 0;
+  const responseField = { value: '', dispatchEvent() {} };
+  const badge = {};
+  const submitButton = {
+    tagName: 'BUTTON',
+    innerText: 'Generate Link',
+    disabled: false,
+    classList: { contains: () => false },
+    style: { removeProperty() {} },
+    getAttribute() { return null; },
+    setAttribute() {},
+    click() { clicks += 1; },
+  };
+  global.window = {
+    location: { href: 'https://gplinks.co/test?token=private' },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    grecaptcha: {
+      async execute() { await Promise.resolve(); return 'provider-issued-secret-token'; },
+      getResponse() { return responseField.value; },
+    },
+    setTimeout,
+    clearTimeout,
+  };
+  global.document = {
+    title: 'GPLinks',
+    forms: [],
+    querySelector(selector) {
+      if (selector === '.grecaptcha-badge') return badge;
+      if (selector === 'textarea[name="g-recaptcha-response"],input[name="g-recaptcha-response"]') return responseField;
+      return null;
+    },
+    querySelectorAll(selector) {
+      if (selector === 'a,button,input[type="submit"],[role="button"]') return [submitButton];
+      return [];
+    },
+  };
+  try {
+    const result = await runPageAutomationStep(buildPageConfig('gplinks.co'));
+    assert.equal(result.status, 'clicked');
+    assert.equal(clicks, 1);
+    assert.equal(result.tokenReady, true);
+    assert.equal(result.diagnostics.recaptchaExecution, 'provider-token-ready');
+    assert.equal(JSON.stringify(result.diagnostics).includes('provider-issued-secret-token'), false);
+    assert.equal(JSON.stringify(result.diagnostics).includes('private'), false);
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+    if (previousDocument === undefined) delete global.document;
+    else global.document = previousDocument;
+  }
 });

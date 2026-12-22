@@ -9,7 +9,7 @@ const {
 } = require('./core/utils/download-link-resolver');
 
 const INDIAN_SHORTLINK_HOSTS = Object.freeze([
-  'softurl.in', 'gplinks.co', 'gplinks.in', 'gplinks.io', 'api.gplinks.com',
+  'softurl.in', 'gplinks.co', 'gplinks.in', 'gplinks.io', 'gplinks.pro', 'gplinks.com', 'api.gplinks.com',
   'shrinkme.io', 'shrinkme.us', 'shrinkme.site', 'shrinkme.cc', 'shrinkme.vip',
   'shrinkme.dev', 'shrinkme.ink', 'shrinkme.click', 'shrinkforearn.in',
   'droplink.co', 'lksfy.in', 'lksfy.com', 'linkshortify.in', 'linkshortify.com',
@@ -76,13 +76,14 @@ const SITE_RULES = Object.freeze([
   },
   {
     id: 'gplinks',
-    hosts: ['gplinks.co', 'gplinks.in', 'gplinks.io', 'api.gplinks.com'],
+    hosts: ['gplinks.co', 'gplinks.in', 'gplinks.io', 'gplinks.pro', 'gplinks.com', 'api.gplinks.com'],
     selectors: [
       'form#go-link button[type="submit"]', 'form#go-link input[type="submit"]',
-      'form#go-link button', '#go-link button', '#btn-main',
+      'form#go-link button', '#go-link button', '#go-link a[href]', '#btn-main',
       '#btn', '#btn2', '#btn6', '#btn7', '.get-link', '.get_btn',
-      '.timerBtn', '.verify', '.VerifyBtn',
-      '#vipForm button[type="submit"]', '#vipForm button',
+      '.timerBtn', '.verify', '.VerifyBtn', '#tp-snp2', '#tp-wait1',
+      '.step_box button', '.step_box a[href]', '.pro_btn',
+      '#vipForm button[type="submit"]', '#vipForm input[type="submit"]', '#vipForm button', '#vipForm a[href]',
       'a.get-link[href]', 'button[type="submit"]',
     ],
     hookTimers: true,
@@ -579,6 +580,16 @@ function installPageHooksInContext(config = {}) {
   try {
     if (window.__xloopShortlinkHooks) return;
     Object.defineProperty(window, '__xloopShortlinkHooks', { value: true, configurable: false });
+    // Keep native timers available for resolver-owned waits. Provider timer
+    // acceleration must not shorten our own challenge/token observation window.
+    try {
+      Object.defineProperty(window, '__xloopNativeSetTimeout', {
+        value: window.setTimeout.bind(window), configurable: true,
+      });
+      Object.defineProperty(window, '__xloopNativeClearTimeout', {
+        value: window.clearTimeout.bind(window), configurable: true,
+      });
+    } catch (_) {}
     const accelerate = config.hookTimers !== false;
     if (accelerate) {
       const scale = delay => {
@@ -731,12 +742,17 @@ function installPageHooksInContext(config = {}) {
   } catch (_) {}
 }
 
-function runPageAutomationStep(config = {}) {
+async function runPageAutomationStep(config = {}) {
   const textOf = element => String(element && (element.innerText || element.value || element.textContent) || '').replace(/\s+/g, ' ').trim();
   const visible = element => {
     if (!element || element.disabled || element.classList && element.classList.contains('disabled')) return false;
     const style = window.getComputedStyle(element);
-    return style.display !== 'none' && style.visibility !== 'hidden' && Number.parseFloat(style.opacity || '1') >= 0.1;
+    if (style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity || '1') < 0.1) return false;
+    if (typeof element.getBoundingClientRect === 'function') {
+      const rect = element.getBoundingClientRect();
+      if (rect && (rect.width <= 0 || rect.height <= 0)) return false;
+    }
+    return true;
   };
   const parseMath = raw => {
     let text = String(raw || '').trim().replace(/^(?:solve\s*:|what\s+is\s*)/i, '')
@@ -755,6 +771,68 @@ function runPageAutomationStep(config = {}) {
     else if (match[2] === '**') answer = Math.pow(a, b);
     return answer == null || !Number.isFinite(answer) ? null : String(Number(answer.toFixed(4)));
   };
+
+  const pageDiagnostics = (extra = {}) => {
+    let host = '';
+    let path = '';
+    try {
+      const current = new URL(window.location.href);
+      host = current.hostname.slice(0, 160);
+      path = current.pathname.slice(0, 180);
+    } catch (_) {}
+    let controls = [];
+    let forms = [];
+    let markers = [];
+    try {
+      controls = Array.from(document.querySelectorAll('a,button,input[type="submit"],[role="button"]'))
+        .slice(0, 16)
+        .map(element => ({
+          tag: String(element.tagName || '').toLowerCase().slice(0, 12),
+          id: String(element.id || '').slice(0, 60),
+          label: textOf(element).slice(0, 90),
+          visible: visible(element),
+          disabled: Boolean(element.disabled),
+        }));
+    } catch (_) {}
+    try {
+      forms = Array.from(document.forms || []).slice(0, 6).map(form => ({
+        id: String(form.id || '').slice(0, 60),
+        method: String(form.method || 'get').toLowerCase().slice(0, 8),
+        actionPath: (() => {
+          try { return new URL(form.action || window.location.href, window.location.href).pathname.slice(0, 140); }
+          catch (_) { return ''; }
+        })(),
+        fields: Array.from(form.querySelectorAll('input,select,textarea')).slice(0, 16).map(field => ({
+          name: String(field.name || '').slice(0, 60),
+          type: String(field.type || field.tagName || '').toLowerCase().slice(0, 16),
+          disabled: Boolean(field.disabled),
+        })),
+      }));
+    } catch (_) {}
+    try {
+      const selectors = ['#btn', '#btn2', '#btn6', '#btn7', '#go-link', '.get-link', '.get_btn', '.timerBtn', '.verify', '.VerifyBtn', '#tp-snp2', '#tp-wait1', '.step_box', '.pro_btn', '#vipForm'];
+      markers = selectors.filter(selector => {
+        try { return Boolean(document.querySelector(selector)); } catch (_) { return false; }
+      });
+    } catch (_) {}
+    return {
+      site: String(config.site || 'generic').slice(0, 32),
+      host,
+      path,
+      title: String(document.title || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      controls,
+      forms,
+      markers,
+      ...extra,
+    };
+  };
+  const withDiagnostics = (status, extra = {}) => ({
+    status,
+    tokenReady,
+    mathSolved,
+    ...extra,
+    diagnostics: pageDiagnostics(extra.diagnostics || {}),
+  });
 
   let mathSolved = false;
   const challengeSelectors = [
@@ -797,9 +875,9 @@ function runPageAutomationStep(config = {}) {
     }
   }
 
-  const cfInput = document.querySelector('input[name="cf-turnstile-response"]');
-  const hcInput = document.querySelector('textarea[name="h-captcha-response"]');
-  const rcInput = document.querySelector('textarea[name="g-recaptcha-response"]');
+  const cfInput = document.querySelector('input[name="cf-turnstile-response"],textarea[name="cf-turnstile-response"]');
+  const hcInput = document.querySelector('textarea[name="h-captcha-response"],input[name="h-captcha-response"]');
+  const rcInput = document.querySelector('textarea[name="g-recaptcha-response"],input[name="g-recaptcha-response"]');
   let tokenReady = Boolean((cfInput && cfInput.value) || (hcInput && hcInput.value) || (rcInput && rcInput.value));
   try {
     if (!tokenReady && window.turnstile && typeof window.turnstile.getResponse === 'function') tokenReady = Boolean(window.turnstile.getResponse());
@@ -811,15 +889,66 @@ function runPageAutomationStep(config = {}) {
     if (!tokenReady && window.grecaptcha && typeof window.grecaptcha.getResponse === 'function') tokenReady = Boolean(window.grecaptcha.getResponse());
   } catch (_) {}
 
-  try {
-    if (!tokenReady && document.querySelector('.grecaptcha-badge') && window.grecaptcha && typeof window.grecaptcha.execute === 'function') {
-      window.grecaptcha.execute();
-    }
-  } catch (_) {}
+  const visibleWidget = selector => {
+    try { return Array.from(document.querySelectorAll(selector)).some(visible); } catch (_) { return false; }
+  };
+  const hasTurnstile = visibleWidget('.cf-turnstile,iframe[src*="challenges.cloudflare.com"]') || Boolean(cfInput && cfInput.value);
+  const hasHCaptcha = visibleWidget('.h-captcha,iframe[src*="hcaptcha.com"]') || Boolean(hcInput && hcInput.value);
+  let hasRecaptcha = visibleWidget('.g-recaptcha,iframe[title*="reCAPTCHA"]') || Boolean(rcInput && rcInput.value);
+  let invisibleBadge = null;
+  let recaptchaExecution = 'not-needed';
 
-  const hasTurnstile = Boolean(document.querySelector('.cf-turnstile,iframe[src*="challenges.cloudflare.com"],input[name="cf-turnstile-response"]'));
-  const hasHCaptcha = Boolean(document.querySelector('.h-captcha,iframe[src*="hcaptcha.com"],textarea[name="h-captcha-response"]'));
-  const hasRecaptcha = Boolean(document.querySelector('.g-recaptcha,iframe[title*="reCAPTCHA"],textarea[name="g-recaptcha-response"]'));
+  // reCAPTCHA v3/invisible flows return a provider-issued token from Google's
+  // own API. Await that result instead of mistaking a pending promise for a
+  // completed challenge. No token is fabricated or copied into diagnostics.
+  try {
+    invisibleBadge = document.querySelector('.grecaptcha-badge');
+    if (!tokenReady && invisibleBadge && window.grecaptcha && typeof window.grecaptcha.execute === 'function') {
+      if (!window.__xloopRecaptchaExecuteStarted) {
+        window.__xloopRecaptchaExecuteStarted = true;
+        recaptchaExecution = 'started';
+        const nativeSetTimeout = window.__xloopNativeSetTimeout || window.setTimeout.bind(window);
+        const nativeClearTimeout = window.__xloopNativeClearTimeout || window.clearTimeout.bind(window);
+        let timeoutId = null;
+        const timedOut = new Promise(resolve => {
+          timeoutId = nativeSetTimeout(() => resolve(null), 5000);
+        });
+        const execution = Promise.resolve().then(() => window.grecaptcha.execute());
+        let issuedToken = null;
+        try {
+          issuedToken = await Promise.race([execution, timedOut]);
+        } finally {
+          if (timeoutId !== null) nativeClearTimeout(timeoutId);
+        }
+        const token = typeof issuedToken === 'string' ? issuedToken.trim() : '';
+        if (token) {
+          if (rcInput && !rcInput.value) {
+            rcInput.value = token;
+            rcInput.dispatchEvent(new Event('input', { bubbles: true }));
+            rcInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          tokenReady = true;
+          recaptchaExecution = 'provider-token-ready';
+        } else {
+          try {
+            tokenReady = Boolean(window.grecaptcha.getResponse && window.grecaptcha.getResponse());
+          } catch (_) {}
+          recaptchaExecution = tokenReady ? 'provider-token-ready' : 'pending-or-interactive';
+        }
+      } else {
+        try {
+          tokenReady = Boolean(window.grecaptcha.getResponse && window.grecaptcha.getResponse());
+        } catch (_) {}
+        recaptchaExecution = tokenReady ? 'provider-token-ready' : 'already-started';
+      }
+    }
+  } catch (_) {
+    recaptchaExecution = 'provider-api-unavailable';
+  }
+
+  // An invisible badge with no provider-issued token is still pending
+  // verification; do not submit the Generate Link form until it completes.
+  if (invisibleBadge && !tokenReady) hasRecaptcha = true;
   const captchaRequired = hasTurnstile || hasHCaptcha || hasRecaptcha;
   const canAdvance = !captchaRequired || tokenReady || mathSolved;
 
@@ -838,12 +967,13 @@ function runPageAutomationStep(config = {}) {
   } catch (_) {}
 
   if (!canAdvance) {
-    return {
-      status: 'challenge',
-      challenge: hasTurnstile ? 'turnstile' : hasHCaptcha ? 'hcaptcha' : 'recaptcha',
+    const challenge = hasTurnstile ? 'turnstile' : hasHCaptcha ? 'hcaptcha' : 'recaptcha';
+    return withDiagnostics('challenge', {
+      challenge,
       tokenReady: false,
       mathSolved,
-    };
+      diagnostics: { challenge, tokenReady: false, mathSolved, recaptchaExecution },
+    });
   }
 
   const selectors = [...(config.selectors || []),
@@ -866,36 +996,50 @@ function runPageAutomationStep(config = {}) {
   };
 
   for (const selector of selectors) {
-    let element = null;
-    try { element = document.querySelector(selector); } catch (_) {}
-    if (!visible(element) || wasAttempted(element)) continue;
-    const label = textOf(element);
-    if (skipWords.test(label)) continue;
-    const href = element.href || element.getAttribute && (element.getAttribute('data-url') || element.getAttribute('data-href'));
-    if (href && /^https?:\/\//i.test(href)) {
-      return { status: 'candidate', url: href, label };
-    }
-    if (element.tagName === 'A' && href) continue;
-    if (element.tagName === 'BUTTON' || element.tagName === 'INPUT' || element.getAttribute('role') === 'button') {
-      if (label && !clickWords.test(label) && !config.forceSelectors?.includes(selector)) continue;
+    let elements = [];
+    try { elements = Array.from(document.querySelectorAll(selector)).slice(0, 12); } catch (_) {}
+    if (!elements.length) {
       try {
-        markAttempted(element);
-        if (element.style && typeof element.style.removeProperty === 'function') {
-          element.style.removeProperty('pointer-events');
-        }
-        element.click();
-        return { status: 'clicked', label };
+        const element = document.querySelector(selector);
+        if (element) elements = [element];
       } catch (_) {}
+    }
+    for (const element of elements) {
+      if (!visible(element) || wasAttempted(element)) continue;
+      const label = textOf(element);
+      if (skipWords.test(label)) continue;
+      const href = element.href || element.getAttribute && (element.getAttribute('data-url') || element.getAttribute('data-href'));
+      if (href && /^https?:\/\//i.test(href)) {
+        return withDiagnostics('candidate', { url: href, label, diagnostics: { recaptchaExecution } });
+      }
+      if (element.tagName === 'A' && href) continue;
+      if (element.tagName === 'BUTTON' || element.tagName === 'INPUT' || element.getAttribute('role') === 'button') {
+        if (label && !clickWords.test(label) && !config.forceSelectors?.includes(selector)) continue;
+        try {
+          markAttempted(element);
+          if (element.style && typeof element.style.removeProperty === 'function') {
+            element.style.removeProperty('pointer-events');
+          }
+          element.click();
+          return withDiagnostics('clicked', { label, diagnostics: { recaptchaExecution } });
+        } catch (_) {}
+      }
     }
   }
 
-  const goForm = document.querySelector('form#go-link');
+  const goForm = document.querySelector('form#go-link, #go-link form, form#vipForm, #vipForm form');
   if (goForm && !captchaRequired && !wasAttempted(goForm)) {
     try {
       markAttempted(goForm);
-      if (typeof goForm.requestSubmit === 'function') goForm.requestSubmit();
-      else if (typeof goForm.submit === 'function') goForm.submit();
-      return { status: 'submitted', label: 'go-link form' };
+      const submitter = Array.from(goForm.querySelectorAll('button[type="submit"],input[type="submit"],button'))
+        .find(visible);
+      if (typeof goForm.requestSubmit === 'function') {
+        if (submitter) goForm.requestSubmit(submitter);
+        else goForm.requestSubmit();
+      } else if (typeof goForm.submit === 'function') {
+        goForm.submit();
+      }
+      return withDiagnostics('submitted', { label: 'GPLinks native form', diagnostics: { recaptchaExecution } });
     } catch (_) {}
   }
 
@@ -904,20 +1048,27 @@ function runPageAutomationStep(config = {}) {
       && clickWords.test(textOf(element)) && !skipWords.test(textOf(element)));
   if (generic) {
     const href = generic.href;
-    if (href && /^https?:\/\//i.test(href)) return { status: 'candidate', url: href, label: textOf(generic) };
+    if (href && /^https?:\/\//i.test(href)) {
+      return withDiagnostics('candidate', { url: href, label: textOf(generic), diagnostics: { recaptchaExecution } });
+    }
     try {
       markAttempted(generic);
       generic.click();
-      return { status: 'clicked', label: textOf(generic) };
+      return withDiagnostics('clicked', { label: textOf(generic), diagnostics: { recaptchaExecution } });
     } catch (_) {}
   }
 
-  return {
-    status: captchaRequired && !tokenReady ? 'challenge' : 'waiting',
+  return withDiagnostics(captchaRequired && !tokenReady ? 'challenge' : 'waiting', {
     challenge: hasTurnstile ? 'turnstile' : hasHCaptcha ? 'hcaptcha' : hasRecaptcha ? 'recaptcha' : '',
     tokenReady,
     mathSolved,
-  };
+    diagnostics: {
+      challenge: hasTurnstile ? 'turnstile' : hasHCaptcha ? 'hcaptcha' : hasRecaptcha ? 'recaptcha' : '',
+      tokenReady,
+      mathSolved,
+      recaptchaExecution,
+    },
+  });
 }
 
 async function runSerialized(task) {
@@ -1031,12 +1182,13 @@ async function installRequestGuard(page, options = {}) {
   });
 }
 
-function challengeError(kind) {
+function challengeError(kind, diagnostics = null) {
   const error = new Error(kind
     ? 'The shortlink page is waiting for its ' + kind + ' challenge to be completed.'
     : 'The shortlink requires an on-page verification step.');
   error.code = 'PROVIDER_INTERACTION_REQUIRED';
   error.challenge = kind || 'verification';
+  if (diagnostics && typeof diagnostics === 'object') error.diagnostics = diagnostics;
   return error;
 }
 
@@ -1108,6 +1260,7 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
     const deadline = Date.now() + timeoutMs;
     const visited = new Set();
     let lastChallenge = '';
+    let lastDiagnostics = null;
     try {
       page = await browser.newPage();
       if (typeof page.setDefaultNavigationTimeout === 'function') page.setDefaultNavigationTimeout(Math.min(15000, timeoutMs));
@@ -1146,19 +1299,19 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
         // actions can update the form or publish a URL without navigation.
         visited.add(currentUrl);
 
-        const challenge = classifyChallengeFromHtml(await page.content().catch(() => ''));
-        if (challenge.required && !challenge.solved) lastChallenge = challenge.kind;
-        else lastChallenge = '';
-
+        const pageHtml = await page.content().catch(() => '');
         const candidates = [
           ...extractDestinationFromUrl(currentUrl),
-          ...extractPageCandidates(await page.content().catch(() => ''), currentUrl),
+          ...extractPageCandidates(pageHtml, currentUrl),
           ...networkCandidates.splice(0),
         ];
         const success = await verifyCandidates(candidates, sourceUrl, options, attempted);
         if (success) return success;
 
         const action = await page.evaluate(runPageAutomationStep, buildPageConfig(new URL(currentUrl).hostname)).catch(() => ({ status: 'waiting' }));
+        if (action && action.diagnostics) {
+          lastDiagnostics = action.diagnostics;
+        }
         if (action && action.url) {
           const next = normalizeHttpUrl(action.url, currentUrl);
           if (next && isIndianShortlinkSourceUrl(next) && !visited.has(next)) {
@@ -1172,6 +1325,7 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
         }
         if (action && action.status === 'challenge') lastChallenge = action.challenge || lastChallenge;
         else if (action && (action.tokenReady || action.mathSolved)) lastChallenge = '';
+        else if (action && action.status === 'waiting') lastChallenge = '';
 
         // Allow page JS, XHR/fetch handlers, timer callbacks and mutation observers to run.
         await new Promise(resolve => setTimeout(resolve, 700));
@@ -1182,7 +1336,7 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
         }
       }
 
-      if (lastChallenge) throw challengeError(lastChallenge);
+      if (lastChallenge) throw challengeError(lastChallenge, lastDiagnostics);
       const error = new Error('The supported shortlink page did not publish a verified direct download URL.');
       error.code = 'NO_WORKING_DOWNLOAD_LINK';
       throw error;

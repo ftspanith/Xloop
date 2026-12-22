@@ -302,6 +302,7 @@ function createResolverWorker({
         status: isInteraction ? 'interaction_required' : 'failed',
         errorCode: String(result.code || 'RESOLVER_ERROR').slice(0, 100),
         errorMessage: userFacingFailure(result).slice(0, 500),
+        ...(result.diagnostics && typeof result.diagnostics === 'object' ? { diagnostics: result.diagnostics } : {}),
         deliveryStatus,
         durationMs,
         completedAt: new Date(),

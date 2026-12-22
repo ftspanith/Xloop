@@ -94,6 +94,7 @@ function formatResolverError(error) {
     message: httpStatus ? `${baseMessage} (Website API HTTP ${httpStatus})` : baseMessage,
     pagesVisited: Number(error?.pagesVisited) || 0,
     candidatesChecked: Number(error?.candidatesChecked) || 0,
+    ...(error?.diagnostics && typeof error.diagnostics === 'object' ? { diagnostics: error.diagnostics } : {}),
   };
 }
 
