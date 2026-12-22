@@ -74,7 +74,7 @@ jobs:
       - name: Telegram bot resolver sync, syntax, and tests
         run: |
           npm run bot:sync-resolver:check
-          cd bot-deploy && npm ci && npm run check && npm test
+          cd bot-deploy && npm install --no-audit --no-fund && npm run check && npm test
 
       - name: Analytics HTML (Vercel analytics on all pages)
         run: npm run test:analytics-html
