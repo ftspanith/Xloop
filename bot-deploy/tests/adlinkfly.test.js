@@ -46,7 +46,7 @@ test('classifies CAPTCHA / Turnstile pages as interaction-required rather than s
   assert.equal(detectInteractiveChallenge(html), 'turnstile');
   let postCount = 0;
   await assert.rejects(
-    resolveAdlinkflyForm(SOURCE, { statusCode: 200, body: html }, {
+    resolveAdlinkflyForm(SOURCE, { statusCode: 403, body: html }, {
       waitMs: 0,
       requestPage: async () => { postCount += 1; return { statusCode: 200, body: '{}' }; },
     }),
