@@ -20,6 +20,7 @@ const {
   extractDriveNextCandidates,
 } = require('./core/utils/download-adapters/drivenext');
 const { enrichResolvedResult, extractReleaseTags } = require('./core/utils/link-metadata');
+const { getBypassCitySupportedDomains, isBypassCitySourceUrl, resolveBypassCity } = require('./bypass-city');
 
 // The website is the source of truth for link resolution. Running the same
 // request through its production API keeps the bot on the exact site resolver
@@ -47,6 +48,11 @@ const ERROR_MESSAGES = Object.freeze({
   TOO_MANY_REDIRECTS: 'The provider exceeded the safe redirect limit.',
   BLOCKED_HOST: 'The destination host was blocked by the resolver safety checks.',
   UNSUPPORTED_GENERATOR_HOST: 'The generator host is not supported.',
+  RATE_LIMITED: 'Bypass.City is receiving too many requests. Please try again shortly.',
+  BYPASS_CITY_UNAVAILABLE: 'Bypass.City could not be reached. Please try again later.',
+  BYPASS_CITY_UPSTREAM_ERROR: 'Bypass.City returned an upstream error while resolving this shortlink.',
+  BYPASS_CITY_UNSUPPORTED_URL: 'Bypass.City does not support this shortlink or rejected the URL.',
+  BYPASS_CITY_CONFIG_ERROR: 'The Bypass.City adapter is not configured correctly.',
 });
 
 function parseHttpUrl(input) {
@@ -81,7 +87,8 @@ function formatResolverError(error) {
 
 function isConfiguredSource(parsed) {
   return Boolean(
-    isDriveNextHost(parsed.hostname)
+    isBypassCitySourceUrl(parsed.href)
+      || isDriveNextHost(parsed.hostname)
       || isDownloadWrapperHost(parsed.hostname)
       || classifyResolverSource(parsed.hostname, resolver.baseDomains, resolver.intermediateDomains)
   );
@@ -213,6 +220,18 @@ async function resolveUrl(input, options = {}) {
     return { status: 'FAILED', code: 'INVALID_URL', message: 'Please submit a valid HTTP or HTTPS URL.' };
   }
 
+  if (isBypassCitySourceUrl(parsed.href)) {
+    try {
+      const result = await resolveBypassCity(parsed.href, {
+        ...options,
+        verifyDownload: verifyGeneratedDownloadUrl,
+      });
+      return enrichResolvedResult(result);
+    } catch (error) {
+      return formatResolverError(error);
+    }
+  }
+
   // Unsupported arbitrary hosts stay local and fail closed without asking the
   // website to fetch an unconfigured page.
   if (!isConfiguredSource(parsed)) {
@@ -277,6 +296,16 @@ async function inspectUrl(input, options = {}) {
     normalized = normalizeHttpsUrl(parsed.href);
   } catch (error) {
     return formatResolverError(error);
+  }
+
+  if (isBypassCitySourceUrl(normalized.href)) {
+    return {
+      status: 'SUCCESS',
+      provider: 'Bypass.City',
+      host: normalized.hostname,
+      title: 'Supported shortlink',
+      options: ['Bypass.City API', 'KRNL 15-second wait where applicable'],
+    };
   }
 
   const provider = isDriveNextHost(normalized.hostname)
@@ -344,6 +373,12 @@ async function inspectUrl(input, options = {}) {
 function getSupportedSites() {
   return [
     { name: 'GDFlix', category: 'Download source', domains: [...resolver.baseDomains] },
+    {
+      name: 'Bypass.City shortlinks',
+      category: 'Shortlink resolver',
+      domains: getBypassCitySupportedDomains(),
+      options: ['Linkvertise / KRNL', 'Loot-link families', 'AdShrink / AdFoc.us', 'Boost.ink', 'Rekonise', 'Social unlocks', 'other supplied userscript hosts'],
+    },
     {
       name: 'HubCloud / DriveHub',
       category: 'Cloud mirror resolver',
