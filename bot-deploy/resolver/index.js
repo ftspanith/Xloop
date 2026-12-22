@@ -62,7 +62,7 @@ const ERROR_MESSAGES = Object.freeze({
   BYPASS_VIP_UPSTREAM_ERROR: 'Bypass.VIP could not resolve this link.',
   BYPASS_VIP_UNSUPPORTED_URL: 'This URL is not supported by Bypass.VIP.',
   BYPASS_VIP_CONFIG_ERROR: 'The Bypass.VIP adapter is not configured correctly.',
-  INDIAN_SHORTLINK_BROWSER_UNAVAILABLE: 'The shortlink browser engine is unavailable on this worker.',
+  INDIAN_SHORTLINK_BROWSER_UNAVAILABLE: 'Chrome for Puppeteer is not installed on this worker. Redeploy after installing the pinned browser and configuring the shared Puppeteer cache directory.',
   INDIAN_SHORTLINK_BROWSER_ERROR: 'The browser could not complete this shortlink page.',
   INDIAN_SHORTLINK_UNSUPPORTED_URL: 'This shortlink host is not supported by the Indian shortlink adapter.',
 });

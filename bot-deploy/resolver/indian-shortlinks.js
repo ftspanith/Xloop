@@ -1,6 +1,7 @@
 'use strict';
 
 const cheerio = require('cheerio');
+const { existsSync } = require('node:fs');
 const {
   requestHtmlPage,
   verifyGeneratedDownloadUrl,
@@ -250,8 +251,32 @@ function isHostWithin(hostname, domain) {
   return Boolean(host && base && (host === base || host.endsWith('.' + base)));
 }
 
+function getConfiguredShortlinkDomains() {
+  const values = String(process.env.XLOOP_SHORTLINK_HOSTS || '')
+    .split(/[;,\s]+/)
+    .map(value => value.trim().toLowerCase())
+    .filter(Boolean);
+  const domains = [];
+
+  for (const value of values) {
+    const host = value
+      .replace(/^\*\./, '')
+      .replace(/^https?:\/\//, '')
+      .split(/[/?#]/, 1)[0]
+      .replace(/\.$/, '');
+    if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) continue;
+    if (!domains.includes(host)) domains.push(host);
+  }
+
+  return domains;
+}
+
+function getAllShortlinkDomains() {
+  return [...new Set([...INDIAN_SHORTLINK_HOSTS, ...getConfiguredShortlinkDomains()])];
+}
+
 function isIndianShortlinkHost(hostname) {
-  return INDIAN_SHORTLINK_HOSTS.some(domain => isHostWithin(hostname, domain));
+  return getAllShortlinkDomains().some(domain => isHostWithin(hostname, domain));
 }
 
 function isIndianShortlinkSourceUrl(rawUrl) {
@@ -268,7 +293,7 @@ function isIndianShortlinkSourceUrl(rawUrl) {
 }
 
 function getIndianShortlinkSupportedDomains() {
-  return [...INDIAN_SHORTLINK_HOSTS];
+  return getAllShortlinkDomains();
 }
 
 function siteRuleForHost(hostname) {
@@ -501,9 +526,15 @@ function classifyChallengeFromHtml(html) {
 
 function buildPageConfig(hostname) {
   const rule = siteRuleForHost(hostname);
+  const genericSelectors = [
+    'a[href*="getlink"]', 'a[href*="get-link"]', 'a[href*="redirect"]',
+    'a[href*="continue"]', 'a[href*="download"]', '#btn-main',
+    '#get-link', '#continue', 'form button[type="submit"]',
+    'form input[type="submit"]',
+  ];
   return {
     site: rule ? rule.id : 'generic',
-    selectors: rule ? rule.selectors : [],
+    selectors: rule ? rule.selectors : genericSelectors,
     hookTimers: !rule || rule.hookTimers !== false,
     hookDate: Boolean(rule && rule.hookDate),
     countdownSelectors: ['#countdown', '.seconds', '[id*="timer"]', '[class*="countdown"]'],
@@ -870,13 +901,43 @@ async function getBrowser(options = {}) {
         throw error;
       }
     }
+
+    const configuredExecutable = String(
+      process.env.PUPPETEER_EXECUTABLE_PATH || process.env.CHROME_BIN || ''
+    ).trim();
+    let executablePath = configuredExecutable;
+    if (!executablePath) {
+      try {
+        executablePath = puppeteer.executablePath();
+      } catch (cause) {
+        const error = new Error('Chrome for Puppeteer is not installed. Run the Chrome browser install step during the Render build.');
+        error.code = 'INDIAN_SHORTLINK_BROWSER_UNAVAILABLE';
+        error.cause = cause;
+        throw error;
+      }
+    }
+    if (!executablePath || !existsSync(executablePath)) {
+      const error = new Error('Chrome for Puppeteer is missing. Install the pinned browser during the Render build and use the same PUPPETEER_CACHE_DIR at build and runtime.');
+      error.code = 'INDIAN_SHORTLINK_BROWSER_UNAVAILABLE';
+      error.executablePath = executablePath || '';
+      throw error;
+    }
+
     const args = [
       '--disable-dev-shm-usage', '--disable-gpu', '--disable-background-networking',
       '--disable-default-apps', '--disable-extensions', '--disable-sync',
       '--disable-translate', '--no-first-run', '--no-default-browser-check',
     ];
-    if (process.env.PUPPETEER_NO_SANDBOX === '1') args.push('--no-sandbox', '--disable-setuid-sandbox');
-    return puppeteer.launch({ headless: true, args, defaultViewport: { width: 1280, height: 900 } });
+    if (process.env.PUPPETEER_NO_SANDBOX === '1'
+      || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+      args.push('--no-sandbox', '--disable-setuid-sandbox');
+    }
+    return puppeteer.launch({
+      headless: true,
+      executablePath,
+      args,
+      defaultViewport: { width: 1280, height: 900 },
+    });
   })();
   try { return { browser: await sharedBrowserPromise, owned: false }; } catch (error) {
     sharedBrowserPromise = null;
@@ -1139,6 +1200,7 @@ module.exports = {
   isIndianShortlinkHost,
   isIndianShortlinkSourceUrl,
   getIndianShortlinkSupportedDomains,
+  getConfiguredShortlinkDomains,
   normalizeHttpUrl,
   extractDestinationFromUrl,
   extractEmbeddedUrls,

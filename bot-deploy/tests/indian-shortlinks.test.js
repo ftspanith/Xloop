@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   isIndianShortlinkSourceUrl,
+  isIndianShortlinkHost,
   getIndianShortlinkSupportedDomains,
   extractDestinationFromUrl,
   extractEmbeddedUrls,
@@ -66,6 +67,45 @@ test('recognizes public shortlink and Indian network hosts with strict host boun
   assert.ok(getIndianShortlinkSupportedDomains().includes('gplinks.co'));
   assert.equal(isConfiguredSourceUrl('https://vplink.in/abc'), true);
   assert.ok(getSupportedSites().some(site => site.name === 'Indian + global shortlinks'));
+});
+
+
+test('accepts additional generic shortlink domains from configuration with strict host boundaries', () => {
+  const previous = process.env.XLOOP_SHORTLINK_HOSTS;
+  process.env.XLOOP_SHORTLINK_HOSTS = 'fresh-short.test, *.redirector.test, https://go.short-host.test/path, 127.0.0.1, localhost, invalid_host';
+
+  try {
+    assert.equal(isIndianShortlinkSourceUrl('https://fresh-short.test/abc'), true);
+    assert.equal(isIndianShortlinkSourceUrl('https://one.redirector.test/abc'), true);
+    assert.equal(isIndianShortlinkSourceUrl('https://go.short-host.test/abc'), true);
+    assert.equal(isIndianShortlinkHost('evilfresh-short.test'), false);
+    assert.equal(isIndianShortlinkSourceUrl('https://fresh-short.test.evil.example/abc'), false);
+    assert.equal(isIndianShortlinkSourceUrl('https://example.com/abc'), false);
+    assert.equal(buildPageConfig('fresh-short.test').site, 'generic');
+    assert.ok(buildPageConfig('fresh-short.test').selectors.includes('a[href*="redirect"]'));
+    assert.ok(getIndianShortlinkSupportedDomains().includes('fresh-short.test'));
+    assert.ok(!getIndianShortlinkSupportedDomains().includes('127.0.0.1'));
+  } finally {
+    if (previous === undefined) delete process.env.XLOOP_SHORTLINK_HOSTS;
+    else process.env.XLOOP_SHORTLINK_HOSTS = previous;
+  }
+});
+
+test('resolves a destination embedded in a newly configured shortlink without launching Chrome', async () => {
+  const previous = process.env.XLOOP_SHORTLINK_HOSTS;
+  process.env.XLOOP_SHORTLINK_HOSTS = 'new-short.test';
+  try {
+    const result = await resolveIndianShortlink('https://new-short.test/?url=https%3A%2F%2Fcdn.example%2Ffile.mkv', {
+      verifyDownload: async url => url === 'https://cdn.example/file.mkv' ? fakeVerified(url) : null,
+      requestPage: async () => { throw new Error('Static page should not be needed for a verified embedded destination.'); },
+      browserFactory: async () => { throw new Error('Chrome should not be launched after a verified destination is found.'); },
+    });
+    assert.equal(result.status, 'SUCCESS');
+    assert.equal(result.resolvedUrl, 'https://cdn.example/file.mkv');
+  } finally {
+    if (previous === undefined) delete process.env.XLOOP_SHORTLINK_HOSTS;
+    else process.env.XLOOP_SHORTLINK_HOSTS = previous;
+  }
 });
 
 test('extracts OUO, Google redirect, query-string and base64 redirect destinations', () => {

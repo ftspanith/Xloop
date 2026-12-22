@@ -66,4 +66,12 @@ Set `BOT_MONGODB_URI` (or `MONGODB_URI_2` / `MONGODB_URI`) and `MONGODB_DB=xloop
 
 `bot/server.js` runs the bot as a webhook-backed Node service and starts the MongoDB resolver worker. It exposes `GET /health` for host checks and uses `TELEGRAM_WEBHOOK_SECRET` to authenticate Telegram updates. The original `npm start` polling entry point remains available for Termux.
 
-For Render, use this directory as a Node web service with build command `npm ci --omit=dev && npm run check && npm test`, start command `node bot/server.js`, and health check path `/health`. Configure `BOT_TOKEN`, `MONGODB_URI`, `MONGODB_DB=xloop_telegram`, `BOT_ADMIN_IDS`, and `TELEGRAM_WEBHOOK_SECRET` as private environment variables. Free Render web services may spin down after 15 minutes without inbound traffic, so they can have cold starts; a paid always-on instance is needed for uninterrupted availability.
+For Render, use this directory as a Node web service with build command `npm install --omit=dev --no-audit --no-fund && npm run install:chrome && npm run check && npm test`, start command `node bot/server.js`, and health check path `/health`. Configure `BOT_TOKEN`, `MONGODB_URI`, `MONGODB_DB=xloop_telegram`, `BOT_ADMIN_IDS`, and `TELEGRAM_WEBHOOK_SECRET` as private environment variables. Free Render web services may spin down after 15 minutes without inbound traffic, so they can have cold starts; a paid always-on instance is needed for uninterrupted availability.
+
+## Extending shortlink support
+
+The built-in list covers the current Indian and global shortlink families. To add a newly discovered host without editing code, set `XLOOP_SHORTLINK_HOSTS` to a comma-separated list of verified provider domains (for example, `short.example,redirect.example`). These domains use the generic static-page and browser extractor, and every extracted destination still passes Xloop's public-host and direct-file verification checks. A host with a custom API, new page workflow, or consent/CAPTCHA requirement may need an individual adapter. Xloop does not manufacture CAPTCHA or Turnstile tokens.
+
+## Render browser setup
+
+The Render build runs `npm run install:chrome` to install the Chrome version pinned by Puppeteer. Set `PUPPETEER_CACHE_DIR=/opt/render/project/.puppeteer` in the Render service so the same browser cache is used at build and runtime, and `PUPPETEER_NO_SANDBOX=1` for the hosted Linux worker. The package-lock currently needs to be refreshed by `npm install`, so the Render build command uses `npm install --omit=dev` before installing Chrome.

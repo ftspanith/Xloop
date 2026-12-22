@@ -4,7 +4,7 @@ services:
     runtime: node
     rootDir: bot-deploy
     plan: free
-    buildCommand: npm ci --omit=dev && npm run check && npm test
+    buildCommand: npm install --omit=dev --no-audit --no-fund && npm run install:chrome && npm run check && npm test
     startCommand: node bot/server.js
     healthCheckPath: /health
     envVars:
@@ -18,6 +18,10 @@ services:
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
         generateValue: true
+      - key: PUPPETEER_CACHE_DIR
+        value: /opt/render/project/.puppeteer
+      - key: PUPPETEER_NO_SANDBOX
+        value: "1"
       - key: RESOLVER_WORKER_CONCURRENCY
         value: "1"
       - key: RESOLVER_WORKER_POLL_MS
