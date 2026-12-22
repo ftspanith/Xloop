@@ -60,6 +60,7 @@ const ERROR_MESSAGES = Object.freeze({
   BYPASS_VIP_RATE_LIMITED: 'Bypass.VIP is rate-limiting requests. Please try again later.',
   BYPASS_VIP_UPSTREAM_ERROR: 'Bypass.VIP could not resolve this link.',
   BYPASS_VIP_UNSUPPORTED_URL: 'This URL is not supported by Bypass.VIP.',
+  BYPASS_VIP_CONFIG_ERROR: 'The Bypass.VIP adapter is not configured correctly.',
 });
 
 function parseHttpUrl(input) {
