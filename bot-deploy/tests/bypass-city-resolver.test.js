@@ -42,6 +42,10 @@ test('rejects lookalike hosts and excluded Linkvertise routes', () => {
     'https://linkvertise.com/login',
     'https://linkvertise.com/profile/user',
     'https://linkvertise.com/search?q=abc',
+    'https://foo.google.com/url?q=https%3A%2F%2Fexample.com',
+    'https://www.google.com/search?q=example',
+    'https://foo.justpaste.it/redirect/abc123/',
+    'https://justpaste.it/not-a-redirect/abc123',
     'https://example.com/file.mkv',
     'javascript:alert(1)',
   ]) assert.equal(isBypassCitySourceUrl(url), false, url);
