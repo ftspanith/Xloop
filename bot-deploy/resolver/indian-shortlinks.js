@@ -334,7 +334,7 @@ function extractDestinationFromUrl(rawUrl) {
     const hashParams = new URLSearchParams(parsed.hash.slice(1));
     const encoded = hashParams.get('url');
     if (encoded) {
-      add(encoded);
+      if (/^https?:\/\//i.test(encoded)) add(encoded);
       const base64 = decodeBase64Candidate(encoded);
       if (base64) add(base64);
     }
