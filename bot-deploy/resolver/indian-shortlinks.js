@@ -2,6 +2,7 @@
 
 const cheerio = require('cheerio');
 const { existsSync } = require('node:fs');
+const { resolveAdlinkflyForm } = require('./adlinkfly');
 const {
   requestHtmlPage,
   verifyGeneratedDownloadUrl,
@@ -1192,10 +1193,10 @@ function challengeError(kind, diagnostics = null) {
   return error;
 }
 
-function makeSuccess(result, sourceUrl, via) {
+function makeSuccess(result, sourceUrl, via, provider = 'Indian Shortlinks') {
   return {
     status: 'SUCCESS',
-    provider: 'Indian Shortlinks',
+    provider,
     sourceHost: new URL(sourceUrl).hostname,
     resolvedUrl: result.resolvedUrl,
     host: result.host || new URL(result.resolvedUrl).hostname,
@@ -1394,10 +1395,20 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
       maxBytes: 1_500_000,
       signal: options.signal,
     });
+    const adlinkflySuccess = await resolveAdlinkflyForm(sourceUrl, response, {
+      ...options,
+      requestPage,
+    });
+    if (adlinkflySuccess) {
+      return makeSuccess(adlinkflySuccess, sourceUrl, 'adlinkfly-form-post', 'AdLinkFly');
+    }
     const candidates = extractPageCandidates(response && response.body, sourceUrl);
     const staticSuccess = await verifyCandidates(candidates, sourceUrl, options, attempted);
     if (staticSuccess) return staticSuccess;
-  } catch (_) {
+  } catch (error) {
+    if (error && ['PROVIDER_INTERACTION_REQUIRED', 'REQUEST_ABORTED'].includes(error.code)) {
+      throw error;
+    }
     // Browser execution is the fallback for JS-only providers and changed markup.
   }
 

@@ -579,3 +579,36 @@ test('retains redacted GPLinks page diagnostics when no direct URL is published'
     global.setTimeout = previousTimeout;
   }
 });
+
+
+test('integrates the AdLinkFly form lane before launching the browser fallback', async () => {
+  const pageHtml = '<html><body><form id="go-link" method="post" action="/links/go">'
+    + '<input type="hidden" name="_token" value="session">'
+    + '<input type="hidden" name="link" value="payload">'
+    + '</form></body></html>';
+  let browserLaunched = false;
+  const result = await resolveIndianShortlink('https://gplinks.co/test-form', {
+    waitMs: 0,
+    requestPage: async (url, options = {}) => {
+      if (options.method === 'POST') {
+        assert.equal(url, 'https://gplinks.co/links/go');
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'success', url: 'https://cdn.example/adlinkfly-final.mkv' }),
+        };
+      }
+      return { statusCode: 200, headers: {}, body: pageHtml };
+    },
+    verifyDownload: async url => url === 'https://cdn.example/adlinkfly-final.mkv' ? fakeVerified(url) : null,
+    browserFactory: async () => {
+      browserLaunched = true;
+      throw new Error('Browser should not launch after the AdLinkFly HTTP lane succeeds.');
+    },
+  });
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.provider, 'AdLinkFly');
+  assert.equal(result.via, 'adlinkfly-form-post');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/adlinkfly-final.mkv');
+  assert.equal(browserLaunched, false);
+});
