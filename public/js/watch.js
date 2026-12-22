@@ -397,12 +397,17 @@ function isGdflixResolverUrl(value) {
     const resolverDomains = [
       'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
       'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
-      'gdflix.rest', 'gdflix.me', 'gdlink.dev',
+      'gdflix.rest', 'gdflix.me', 'gdflix.xyz', 'gdflix.lol', 'gdflix.live',
+      'gdflix.art', 'gdflix.click', 'gdflix.space', 'gdflix.fit', 'gdflix.cam',
+      'gdlink.dev',
       'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
       'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
       'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
       'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov',
+      'hubcloud.dad', 'hubcloud.fit', 'hubcloud.vip', 'hubcloud.cam',
+      'hubcloud.day', 'hubcloud.lat', 'hubcloud.ink',
       'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
+      'drivehub.cfd', 'drivehub.vip',
       'drivenext.cfd', 'drivenext.store',
     ];
     return hostname === 'itsfriday.apexes.workers.dev'
