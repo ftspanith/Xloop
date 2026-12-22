@@ -18,6 +18,7 @@ const {
   buildPageConfig,
   installPageHooksInContext,
   resolveIndianShortlink,
+  getBrowser,
   resetBrowserForTests,
 } = require('../resolver/indian-shortlinks');
 const { resolveUrl, isConfiguredSourceUrl, getSupportedSites } = require('../resolver');
@@ -207,6 +208,40 @@ test('page bootstrap contains the authorized timer and anti-adblock test hooks',
   assert.match(source, /adBlockDetected/);
   assert.match(source, /FuckAdBlock/);
   assert.match(source, /MutationObserver/);
+});
+
+
+test('awaits the asynchronous Puppeteer executablePath before launching Chrome', async () => {
+  const previousExecutable = process.env.PUPPETEER_EXECUTABLE_PATH;
+  const previousChromeBin = process.env.CHROME_BIN;
+  delete process.env.PUPPETEER_EXECUTABLE_PATH;
+  delete process.env.CHROME_BIN;
+  resetBrowserForTests();
+
+  let launchOptions = null;
+  const fakeBrowser = {};
+  try {
+    const result = await getBrowser({
+      puppeteer: {
+        async executablePath() {
+          await Promise.resolve();
+          return process.execPath;
+        },
+        async launch(options) {
+          launchOptions = options;
+          return fakeBrowser;
+        },
+      },
+    });
+    assert.equal(result.browser, fakeBrowser);
+    assert.equal(launchOptions.executablePath, process.execPath);
+  } finally {
+    resetBrowserForTests();
+    if (previousExecutable === undefined) delete process.env.PUPPETEER_EXECUTABLE_PATH;
+    else process.env.PUPPETEER_EXECUTABLE_PATH = previousExecutable;
+    if (previousChromeBin === undefined) delete process.env.CHROME_BIN;
+    else process.env.CHROME_BIN = previousChromeBin;
+  }
 });
 
 test('uses a source-page static destination only after direct-file verification', async () => {

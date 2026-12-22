@@ -908,7 +908,7 @@ async function getBrowser(options = {}) {
     let executablePath = configuredExecutable;
     if (!executablePath) {
       try {
-        executablePath = puppeteer.executablePath();
+        executablePath = await puppeteer.executablePath();
       } catch (cause) {
         const error = new Error('Chrome for Puppeteer is not installed. Run the Chrome browser install step during the Render build.');
         error.code = 'INDIAN_SHORTLINK_BROWSER_UNAVAILABLE';
@@ -1213,5 +1213,6 @@ module.exports = {
   installPageHooksInContext,
   runPageAutomationStep,
   resolveIndianShortlink,
+  getBrowser,
   resetBrowserForTests,
 };
