@@ -166,8 +166,7 @@ function waitFor(ms, signal) {
 
 async function resolveAdlinkflyForm(sourceUrl, pageResponse, options = {}) {
   const pageUrl = asHttpUrl(sourceUrl);
-  if (!pageUrl || !pageResponse || Number(pageResponse.statusCode) < 200
-      || Number(pageResponse.statusCode) >= 300) return null;
+  if (!pageUrl || !pageResponse) return null;
 
   const html = String(pageResponse.body || '');
   const challenge = detectInteractiveChallenge(html);
@@ -177,6 +176,7 @@ async function resolveAdlinkflyForm(sourceUrl, pageResponse, options = {}) {
     error.challenge = challenge;
     throw error;
   }
+  if (Number(pageResponse.statusCode) < 200 || Number(pageResponse.statusCode) >= 300) return null;
 
   const form = extractAdlinkflyForm(html, pageUrl.href);
   if (!form) return null;
