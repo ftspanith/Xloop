@@ -1310,7 +1310,15 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
 
         const action = await page.evaluate(runPageAutomationStep, buildPageConfig(new URL(currentUrl).hostname)).catch(() => ({ status: 'waiting' }));
         if (action && action.diagnostics) {
-          lastDiagnostics = action.diagnostics;
+          lastDiagnostics = {
+            ...action.diagnostics,
+            browserStep: step + 1,
+            candidatesChecked: candidates.length,
+            lastAction: {
+              status: String(action.status || 'waiting').slice(0, 24),
+              label: String(action.label || '').slice(0, 90),
+            },
+          };
         }
         if (action && action.url) {
           const next = normalizeHttpUrl(action.url, currentUrl);
@@ -1339,6 +1347,9 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
       if (lastChallenge) throw challengeError(lastChallenge, lastDiagnostics);
       const error = new Error('The supported shortlink page did not publish a verified direct download URL.');
       error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      if (lastDiagnostics && typeof lastDiagnostics === 'object') {
+        error.diagnostics = lastDiagnostics;
+      }
       throw error;
     } catch (error) {
       if (error && error.code) throw error;

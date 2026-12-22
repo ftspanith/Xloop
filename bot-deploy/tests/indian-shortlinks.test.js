@@ -527,3 +527,55 @@ test('waits for the official invisible reCAPTCHA API result and never stores its
     else global.document = previousDocument;
   }
 });
+
+
+test('retains redacted GPLinks page diagnostics when no direct URL is published', async () => {
+  const previousTimeout = global.setTimeout;
+  const fakeDiagnostics = {
+    site: 'gplinks',
+    host: 'gplinks.co',
+    path: '/test',
+    title: 'GPLinks',
+    controls: [{ tag: 'button', id: 'btn', label: 'Open', visible: true, disabled: false }],
+    forms: [{ id: 'go-link', method: 'post', actionPath: '/links/go', fields: [{ name: 'token', type: 'hidden', disabled: false }] }],
+    markers: ['#go-link'],
+  };
+  const page = {
+    setDefaultNavigationTimeout() {},
+    async evaluateOnNewDocument() {},
+    async setRequestInterception() {},
+    on() {},
+    async goto() {},
+    url() { return 'https://gplinks.co/test?secret=do-not-persist'; },
+    async content() { return '<html><body>GPLinks</body></html>'; },
+    async evaluate() { return { status: 'waiting', diagnostics: fakeDiagnostics }; },
+    async close() {},
+  };
+  const browser = {
+    async newPage() { return page; },
+    async close() {},
+  };
+  global.setTimeout = callback => { callback(); return 0; };
+  try {
+    await assert.rejects(
+      resolveIndianShortlink('https://gplinks.co/test?secret=do-not-persist', {
+        timeoutMs: 5000,
+        requestPage: async () => ({ statusCode: 200, body: '<html><body>GPLinks</body></html>' }),
+        browserFactory: async () => browser,
+        lookupAddresses: async () => [{ address: '93.184.216.34', family: 4 }],
+        verifyDownload: async () => null,
+      }),
+      error => {
+        assert.equal(error.code, 'NO_WORKING_DOWNLOAD_LINK');
+        assert.equal(error.diagnostics.host, 'gplinks.co');
+        assert.equal(error.diagnostics.path, '/test');
+        assert.equal(error.diagnostics.browserStep, 10);
+        assert.equal(error.diagnostics.lastAction.status, 'waiting');
+        assert.equal(JSON.stringify(error.diagnostics).includes('do-not-persist'), false);
+        return true;
+      }
+    );
+  } finally {
+    global.setTimeout = previousTimeout;
+  }
+});
