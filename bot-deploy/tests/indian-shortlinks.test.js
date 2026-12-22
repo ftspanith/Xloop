@@ -1,0 +1,237 @@
+require('./setup-env');
+
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  isIndianShortlinkSourceUrl,
+  getIndianShortlinkSupportedDomains,
+  extractDestinationFromUrl,
+  extractEmbeddedUrls,
+  extractUrlsFromObject,
+  extractPageCandidates,
+  solveMathChallenge,
+  solveDigitOrderChallenge,
+  classifyChallengeFromHtml,
+  buildPageConfig,
+  installPageHooksInContext,
+  resolveIndianShortlink,
+  resetBrowserForTests,
+} = require('../resolver/indian-shortlinks');
+const { resolveUrl, isConfiguredSourceUrl, getSupportedSites } = require('../resolver');
+
+function fakeVerified(url) {
+  return {
+    resolvedUrl: url,
+    host: new URL(url).hostname,
+    verified: true,
+    filename: url.split('/').pop() || 'download.bin',
+    contentLength: 1024,
+    contentType: 'application/octet-stream',
+  };
+}
+
+test('recognizes public shortlink and Indian network hosts with strict host boundaries', () => {
+  for (const url of [
+    'https://gplinks.co/abc',
+    'https://api.gplinks.com/?url=x',
+    'https://droplink.co/st?api=x&url=y',
+    'https://shrinkme.io/abc',
+    'https://rocklinks.in/abc',
+    'https://vplink.in/abc',
+    'https://techmint.in/studyinsurances/abc',
+    'https://tpi.li/abc',
+    'https://srnky.com/abc',
+    'https://ouo.io/abc',
+    'https://linkspy.cc/abc',
+    'https://1short.io/abc',
+    'https://surl.li/abc',
+    'https://shareus.io/go?sid=abc',
+    'https://lksfy.com/abc',
+    'https://jioupload.com/file/abc',
+  ]) assert.equal(isIndianShortlinkSourceUrl(url), true, url);
+
+  for (const url of [
+    'https://gplinks.co.evil.example/abc',
+    'https://notgplinks.co/abc',
+    'https://gplinks.co:8443/abc',
+    'https://user:pass@gplinks.co/abc',
+    'javascript:alert(1)',
+    'ftp://gplinks.co/abc',
+    'https://nudeleaksteenz.com/abc',
+    'https://example.com/abc',
+  ]) assert.equal(isIndianShortlinkSourceUrl(url), false, url);
+
+  assert.ok(getIndianShortlinkSupportedDomains().includes('gplinks.co'));
+  assert.equal(isConfiguredSourceUrl('https://vplink.in/abc'), true);
+  assert.ok(getSupportedSites().some(site => site.name === 'Indian + global shortlinks'));
+});
+
+test('extracts OUO, Google redirect, query-string and base64 redirect destinations', () => {
+  assert.deepEqual(
+    extractDestinationFromUrl('https://ouo.io/?s=https%3A%2F%2Fcdn.example%2Ffile.mkv'),
+    ['https://cdn.example/file.mkv']
+  );
+  assert.deepEqual(
+    extractDestinationFromUrl('https://www.google.com/url?q=https%3A%2F%2Fcdn.example%2Fvideo.mkv'),
+    ['https://cdn.example/video.mkv']
+  );
+  const encoded = Buffer.from('https://cdn.example/package.zip').toString('base64');
+  assert.deepEqual(
+    extractDestinationFromUrl('https://triggeredplay.com/#url=' + encodeURIComponent(encoded)),
+    ['https://cdn.example/package.zip']
+  );
+});
+
+test('extracts embedded LinkSpy base64 URLs and recursive API JSON destinations', () => {
+  const encoded = Buffer.from('https://cdn.example/film.mkv').toString('base64');
+  assert.deepEqual(extractEmbeddedUrls('redirect=' + encoded), ['https://cdn.example/film.mkv']);
+  assert.deepEqual(
+    extractUrlsFromObject({ status: 'success', data: { result: { destination: 'https://cdn.example/file.zip' } } }),
+    ['https://cdn.example/file.zip']
+  );
+});
+
+test('extracts static anchors, form actions, meta redirects and published script URLs', () => {
+  const html = [
+    '<a href="https://cdn.example/movie.mkv" class="btn download">Download</a>',
+    '<form action="https://cdn.example/archive.zip"><button>Continue</button></form>',
+    '<meta http-equiv="refresh" content="2;url=https://cdn.example/next/file.mp4">',
+    '<script>window.location.href="https://cdn.example/package.apk";</script>',
+  ].join('');
+  const values = extractPageCandidates(html, 'https://gplinks.co/abc');
+  const urls = values.map(item => item.href);
+  assert.ok(urls.includes('https://cdn.example/movie.mkv'));
+  assert.ok(urls.includes('https://cdn.example/archive.zip'));
+  assert.ok(urls.includes('https://cdn.example/next/file.mp4'));
+  assert.ok(urls.includes('https://cdn.example/package.apk'));
+});
+
+test('does not expose ad-tracker URLs as download candidates', () => {
+  const html = [
+    '<a href="https://cdn.example/movie.mkv">Download</a>',
+    '<a href="https://doubleclick.net/ads/file.mkv">Download</a>',
+    '<a href="https://google-analytics.com/collect">Download</a>',
+  ].join('');
+  const values = extractPageCandidates(html, 'https://droplink.co/abc');
+  assert.deepEqual(values.map(item => item.href), ['https://cdn.example/movie.mkv']);
+});
+
+test('solves arithmetic and square-root challenges without evaluating arbitrary code', () => {
+  assert.equal(solveMathChallenge('5 + 3 = ?'), 8);
+  assert.equal(solveMathChallenge('What is 9 × 7?'), 63);
+  assert.equal(solveMathChallenge('sqrt(81)'), 9);
+  assert.equal(solveMathChallenge('2 ** 5'), 32);
+  assert.equal(solveMathChallenge('1 / 0'), null);
+  assert.equal(solveMathChallenge('process.exit()'), null);
+  assert.equal(solveMathChallenge('1 + 2; globalThis.pwned = true'), null);
+});
+
+test('solves digit-order challenge by sorting the source padding offsets', () => {
+  assert.equal(solveDigitOrderChallenge([
+    { digit: '8', paddingLeft: '30px' },
+    { digit: '1', paddingLeft: '0px' },
+    { digit: '4', paddingLeft: '15px' },
+  ]), '148');
+  assert.equal(solveDigitOrderChallenge([{ digit: 'A', paddingLeft: '0px' }]), '');
+});
+
+test('detects Turnstile, hCaptcha and reCAPTCHA completion without fabricating provider tokens', () => {
+  assert.deepEqual(classifyChallengeFromHtml('<div class="cf-turnstile"></div><input name="cf-turnstile-response">'), {
+    required: true, solved: false, kind: 'turnstile',
+  });
+  assert.deepEqual(classifyChallengeFromHtml('<div class="h-captcha"></div><textarea name="h-captcha-response"></textarea>'), {
+    required: true, solved: false, kind: 'hcaptcha',
+  });
+  assert.deepEqual(classifyChallengeFromHtml('<iframe title="reCAPTCHA"></iframe><textarea name="g-recaptcha-response"></textarea>'), {
+    required: true, solved: false, kind: 'recaptcha',
+  });
+  assert.equal(classifyChallengeFromHtml('<input name="cf-turnstile-response" value="valid-token">').solved, true);
+  assert.equal(classifyChallengeFromHtml('<div>ordinary page</div>').required, false);
+});
+
+test('selects site-specific rules and includes timer/date configuration for file hosts', () => {
+  assert.equal(buildPageConfig('vplink.in').site, 'vplink');
+  assert.equal(buildPageConfig('tpi.li').site, 'tpi-turnstile');
+  assert.equal(buildPageConfig('jioupload.com').mathCaptchaInput, '#captcha');
+  assert.equal(buildPageConfig('rapidgator.net').hookDate, true);
+  assert.equal(buildPageConfig('gplinks.co').hookTimers, true);
+});
+
+test('page bootstrap contains the authorized timer and anti-adblock test hooks', () => {
+  const source = installPageHooksInContext.toString();
+  assert.match(source, /setTimeout/);
+  assert.match(source, /setInterval/);
+  assert.match(source, /Date\.now/);
+  assert.match(source, /adBlockDetected/);
+  assert.match(source, /FuckAdBlock/);
+  assert.match(source, /MutationObserver/);
+});
+
+test('uses a source-page static destination only after direct-file verification', async () => {
+  const result = await resolveIndianShortlink('https://gplinks.co/abc', {
+    verifyDownload: async url => url === 'https://cdn.example/movie.mkv' ? fakeVerified(url) : null,
+    requestPage: async () => ({
+      statusCode: 200,
+      body: '<a href="https://cdn.example/movie.mkv" class="download">Download</a>',
+    }),
+    browserFactory: async () => { throw new Error('Browser should not be launched after a verified direct URL is found.'); },
+  });
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, 'https://cdn.example/movie.mkv');
+  assert.equal(result.provider, 'Indian Shortlinks');
+});
+
+test('uses Rekonise public response data and still verifies the direct file', async () => {
+  const result = await resolveIndianShortlink('https://rekonise.com/social-unlocks/abc', {
+    fetchImpl: async url => ({
+      ok: true,
+      async json() { return { url: 'https://cdn.example/rekonise.zip' }; },
+    }),
+    verifyDownload: async url => url === 'https://cdn.example/rekonise.zip' ? fakeVerified(url) : null,
+    requestPage: async () => ({ statusCode: 200, body: '<html></html>' }),
+    browserFactory: async () => { throw new Error('Browser should not be launched after the API result is verified.'); },
+  });
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/rekonise.zip');
+  assert.equal(result.via, 'indian-shortlink-verified');
+});
+
+test('uses the page browser fallback when static HTML does not publish a destination', async () => {
+  let installedHooks = false;
+  let closed = false;
+  const page = {
+    setDefaultNavigationTimeout() {},
+    async evaluateOnNewDocument(fn) { installedHooks = fn === installPageHooksInContext; },
+    async setRequestInterception() {},
+    on() {},
+    async goto() {},
+    url() { return 'https://lksfy.com/abc'; },
+    async content() { return '<a href="https://cdn.example/browser.mkv" class="download">Download</a>'; },
+    async evaluate() { return { status: 'waiting' }; },
+    async close() { closed = true; },
+  };
+  const browser = {
+    async newPage() { return page; },
+    async close() {},
+  };
+  const result = await resolveIndianShortlink('https://lksfy.com/abc', {
+    timeoutMs: 5000,
+    requestPage: async () => ({ statusCode: 200, body: '<html><body>wait</body></html>' }),
+    browserFactory: async () => browser,
+    lookupAddresses: async () => [{ address: '93.184.216.34', family: 4 }],
+    verifyDownload: async url => url === 'https://cdn.example/browser.mkv' ? fakeVerified(url) : null,
+  });
+  assert.equal(installedHooks, true);
+  assert.equal(closed, true);
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/browser.mkv');
+});
+
+test('resolver routes Indian shortlink domains to the new adapter and preserves normal URL validation', async () => {
+  const invalid = await resolveUrl('javascript:alert(1)');
+  assert.equal(invalid.code, 'INVALID_URL');
+  assert.equal(isConfiguredSourceUrl('https://vplink.in/abc'), true);
+});

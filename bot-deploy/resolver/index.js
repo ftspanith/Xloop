@@ -22,6 +22,7 @@ const {
 const { enrichResolvedResult, extractReleaseTags } = require('./core/utils/link-metadata');
 const { getBypassCitySupportedDomains, isBypassCitySourceUrl, resolveBypassCity } = require('./bypass-city');
 const { getBypassVipSupportedDomains, isBypassVipSourceUrl, resolveBypassVip } = require('./bypass-vip');
+const { getIndianShortlinkSupportedDomains, isIndianShortlinkSourceUrl, resolveIndianShortlink } = require('./indian-shortlinks');
 const { isAdmin } = require('../bot/services/access');
 
 // The website is the source of truth for link resolution. Running the same
@@ -61,6 +62,9 @@ const ERROR_MESSAGES = Object.freeze({
   BYPASS_VIP_UPSTREAM_ERROR: 'Bypass.VIP could not resolve this link.',
   BYPASS_VIP_UNSUPPORTED_URL: 'This URL is not supported by Bypass.VIP.',
   BYPASS_VIP_CONFIG_ERROR: 'The Bypass.VIP adapter is not configured correctly.',
+  INDIAN_SHORTLINK_BROWSER_UNAVAILABLE: 'The shortlink browser engine is unavailable on this worker.',
+  INDIAN_SHORTLINK_BROWSER_ERROR: 'The browser could not complete this shortlink page.',
+  INDIAN_SHORTLINK_UNSUPPORTED_URL: 'This shortlink host is not supported by the Indian shortlink adapter.',
 });
 
 function parseHttpUrl(input) {
@@ -97,6 +101,7 @@ function isConfiguredSource(parsed) {
   return Boolean(
     isBypassCitySourceUrl(parsed.href)
       || isBypassVipSourceUrl(parsed.href)
+      || isIndianShortlinkSourceUrl(parsed.href)
       || isDriveNextHost(parsed.hostname)
       || isDownloadWrapperHost(parsed.hostname)
       || classifyResolverSource(parsed.hostname, resolver.baseDomains, resolver.intermediateDomains)
@@ -276,6 +281,18 @@ async function resolveUrl(input, options = {}) {
     return resolveBypassVipForAdmin(parsed.href, options);
   }
 
+  if (isIndianShortlinkSourceUrl(parsed.href)) {
+    try {
+      const result = await resolveIndianShortlink(parsed.href, {
+        ...options,
+        verifyDownload: options.verifyDownloadImpl || verifyGeneratedDownloadUrl,
+      });
+      return enrichResolvedResult(result);
+    } catch (error) {
+      return formatResolverError(error);
+    }
+  }
+
   // Unsupported arbitrary hosts stay local and fail closed without asking the
   // website to fetch an unconfigured page.
   if (!isConfiguredSource(parsed)) {
@@ -350,6 +367,16 @@ async function inspectUrl(input, options = {}) {
       title: 'Supported ad-link (admin-only)',
       options: ['Bypass.VIP API', 'Direct-file verification required'],
       adminOnly: true,
+    };
+  }
+
+  if (isIndianShortlinkSourceUrl(normalized.href)) {
+    return {
+      status: 'SUCCESS',
+      provider: 'Indian Shortlinks',
+      host: normalized.hostname,
+      title: 'Supported shortlink / file-host page',
+      options: ['Site-specific extraction', 'Browser timer and adblock test hooks', 'Math CAPTCHA support', 'Direct-file verification required'],
     };
   }
 
@@ -434,6 +461,12 @@ function getSupportedSites() {
       domains: getBypassVipSupportedDomains(),
       adminOnly: true,
       options: ['Official Bypass.VIP API', '500ms request spacing', 'Direct-file verification required'],
+    },
+    {
+      name: 'Indian + global shortlinks',
+      category: 'Shortlink resolver',
+      domains: getIndianShortlinkSupportedDomains(),
+      options: ['OUO / LinkSpy / 1short / Surl / ShareUs', 'GPLinks / Droplink / ShrinkMe', 'RockLinks / VPLink / LKSFY', 'Math CAPTCHA and authorized timer/adblock test hooks', 'Verified direct-file output only'],
     },
     {
       name: 'Bypass.City shortlinks',
