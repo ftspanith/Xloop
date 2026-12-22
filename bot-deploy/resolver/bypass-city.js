@@ -70,7 +70,7 @@ function isBypassCitySourceUrl(rawUrl) {
         && Boolean(url.searchParams.get('url') || url.searchParams.get('q'));
     }
     if (staticDomain === 'justpaste.it') {
-      return host === 'justpaste.it' && /^\\/redirect\\/[a-z0-9]+\\/?/i.test(url.pathname);
+      return host === 'justpaste.it' && /^\/redirect\/[a-z0-9]+\/?/i.test(url.pathname);
     }
     if (staticDomain === 'socialwolvez.com') {
       return host === 'socialwolvez.com' && url.pathname.startsWith('/app/l/');
