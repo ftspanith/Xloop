@@ -1193,10 +1193,10 @@ function challengeError(kind, diagnostics = null) {
   return error;
 }
 
-function makeSuccess(result, sourceUrl, via) {
+function makeSuccess(result, sourceUrl, via, provider = 'Indian Shortlinks') {
   return {
     status: 'SUCCESS',
-    provider: 'Indian Shortlinks',
+    provider,
     sourceHost: new URL(sourceUrl).hostname,
     resolvedUrl: result.resolvedUrl,
     host: result.host || new URL(result.resolvedUrl).hostname,
@@ -1400,7 +1400,7 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
       requestPage,
     });
     if (adlinkflySuccess) {
-      return makeSuccess(adlinkflySuccess, sourceUrl, 'adlinkfly-form-post');
+      return makeSuccess(adlinkflySuccess, sourceUrl, 'adlinkfly-form-post', 'AdLinkFly');
     }
     const candidates = extractPageCandidates(response && response.body, sourceUrl);
     const staticSuccess = await verifyCandidates(candidates, sourceUrl, options, attempted);
