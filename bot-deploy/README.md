@@ -74,4 +74,4 @@ The built-in list covers the current Indian and global shortlink families. To ad
 
 ## Render browser setup
 
-The Render build runs `npm run install:chrome` to install the Chrome version pinned by Puppeteer. Set `PUPPETEER_CACHE_DIR=/opt/render/project/.puppeteer` in the Render service so the same browser cache is used at build and runtime, and `PUPPETEER_NO_SANDBOX=1` for the hosted Linux worker. The package-lock currently needs to be refreshed by `npm install`, so the Render build command uses `npm install --omit=dev` before installing Chrome.
+The Render build runs the package `postinstall` hook (and `npm run install:chrome`) to install the Chrome version pinned by Puppeteer. Set `XLOOP_INSTALL_CHROME=1` on Render; local/Termux installs skip this large browser download by default. Set `PUPPETEER_CACHE_DIR=/opt/render/project/.puppeteer` in the Render service so the same browser cache is used at build and runtime, and `PUPPETEER_NO_SANDBOX=1` for the hosted Linux worker. The package-lock currently needs to be refreshed by `npm install`, so the Render build command uses `npm install --omit=dev` before installing Chrome.

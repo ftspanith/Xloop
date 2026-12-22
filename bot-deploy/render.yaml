@@ -18,6 +18,8 @@ services:
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
         generateValue: true
+      - key: XLOOP_INSTALL_CHROME
+        value: "1"
       - key: PUPPETEER_CACHE_DIR
         value: /opt/render/project/.puppeteer
       - key: PUPPETEER_NO_SANDBOX
