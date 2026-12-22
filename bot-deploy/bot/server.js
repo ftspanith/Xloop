@@ -7,6 +7,7 @@ const { safeSecretMatch, readJsonBody } = require('./http-helpers');
 const { createConfiguredBot } = require('./app');
 const { createResolverWorker } = require('./workers/resolver-worker');
 const { reportError } = require('./services/error-monitor');
+const { sendPendingStartupBroadcast } = require('./services/startup-broadcast');
 
 const PORT = Number(process.env.PORT || 10000);
 const WEBHOOK_PATH = '/telegram/webhook';
@@ -133,6 +134,18 @@ async function main() {
       if (currentWebhookUrl) console.warn('setWebhook skipped/rate-limited:', error.message);
       else throw error;
     }
+  }
+
+  try {
+    const summary = await sendPendingStartupBroadcast({ db, bot });
+    if (summary) {
+      console.log(
+        `Startup announcement complete: ${summary.delivered} delivered, ${summary.failed} failed, ${summary.blocked} blocked.`
+      );
+    }
+  } catch (error) {
+    console.error('Startup announcement failed:', error.message);
+    await reportError({ db, bot, error, context: { stage: 'startup-broadcast' } });
   }
 
   worker.start();
