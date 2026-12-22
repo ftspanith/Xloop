@@ -245,7 +245,7 @@ function createResolverWorker({
       animator.start();
 
       const runner = job.mode === 'verify' ? verify : resolve;
-      const result = await runner(job.sourceUrl, { signal: controller.signal });
+      const result = await runner(job.sourceUrl, { signal: controller.signal, telegramId: job.telegramId, db });
       const durationMs = Date.now() - startedAt;
 
       await animator.stop();

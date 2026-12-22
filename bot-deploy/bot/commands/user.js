@@ -201,7 +201,9 @@ function formatResolverProviders(sites, customSites = []) {
 async function showSites(ctx, db) {
   const configuredSites = await db.collection('sites')
     .find({ enabled: { $ne: false } }).sort({ name: 1 }).limit(40).toArray();
-  const text = formatResolverProviders(getSupportedSites(), configuredSites);
+  const admin = await isAdmin(ctx, db);
+  const sites = getSupportedSites().filter(site => !site.adminOnly || admin);
+  const text = formatResolverProviders(sites, configuredSites);
   return ctx.reply(text, { disable_web_page_preview: true });
 }
 

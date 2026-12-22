@@ -21,6 +21,8 @@ const {
 } = require('./core/utils/download-adapters/drivenext');
 const { enrichResolvedResult, extractReleaseTags } = require('./core/utils/link-metadata');
 const { getBypassCitySupportedDomains, isBypassCitySourceUrl, resolveBypassCity } = require('./bypass-city');
+const { getBypassVipSupportedDomains, isBypassVipSourceUrl, resolveBypassVip } = require('./bypass-vip');
+const { isAdmin } = require('../bot/services/access');
 
 // The website is the source of truth for link resolution. Running the same
 // request through its production API keeps the bot on the exact site resolver
@@ -53,6 +55,11 @@ const ERROR_MESSAGES = Object.freeze({
   BYPASS_CITY_UPSTREAM_ERROR: 'Bypass.City returned an upstream error while resolving this shortlink.',
   BYPASS_CITY_UNSUPPORTED_URL: 'Bypass.City does not support this shortlink or rejected the URL.',
   BYPASS_CITY_CONFIG_ERROR: 'The Bypass.City adapter is not configured correctly.',
+  BYPASS_VIP_ADMIN_ONLY: 'The Bypass.VIP fallback is currently restricted to Xloop administrators.',
+  BYPASS_VIP_UNAVAILABLE: 'Bypass.VIP could not be reached. Please try again later.',
+  BYPASS_VIP_RATE_LIMITED: 'Bypass.VIP is rate-limiting requests. Please try again later.',
+  BYPASS_VIP_UPSTREAM_ERROR: 'Bypass.VIP could not resolve this link.',
+  BYPASS_VIP_UNSUPPORTED_URL: 'This URL is not supported by Bypass.VIP.',
 });
 
 function parseHttpUrl(input) {
@@ -88,6 +95,7 @@ function formatResolverError(error) {
 function isConfiguredSource(parsed) {
   return Boolean(
     isBypassCitySourceUrl(parsed.href)
+      || isBypassVipSourceUrl(parsed.href)
       || isDriveNextHost(parsed.hostname)
       || isDownloadWrapperHost(parsed.hostname)
       || classifyResolverSource(parsed.hostname, resolver.baseDomains, resolver.intermediateDomains)
@@ -211,7 +219,33 @@ function isHardBlockedSiteFailure(result) {
       || result.code === 'UNSUPPORTED_SOURCE_HOST'
       || result.code === 'BLOCKED_HOST'
       || result.code === 'UNSUPPORTED_REDIRECT_HOST'
+      || result.code === 'BYPASS_VIP_ADMIN_ONLY'
   ));
+}
+
+async function canUseBypassVip(options = {}) {
+  const telegramId = Number(options.telegramId);
+  if (!Number.isSafeInteger(telegramId) || !options.db) return false;
+  try {
+    return await isAdmin({ from: { id: telegramId } }, options.db);
+  } catch {
+    return false;
+  }
+}
+
+async function resolveBypassVipForAdmin(sourceUrl, options = {}) {
+  if (!await canUseBypassVip(options)) {
+    return formatResolverError({ code: 'BYPASS_VIP_ADMIN_ONLY', message: ERROR_MESSAGES.BYPASS_VIP_ADMIN_ONLY });
+  }
+  try {
+    const result = await resolveBypassVip(sourceUrl, {
+      ...options,
+      verifyDownload: options.verifyDownloadImpl || verifyGeneratedDownloadUrl,
+    });
+    return enrichResolvedResult(result);
+  } catch (error) {
+    return formatResolverError(error);
+  }
 }
 
 async function resolveUrl(input, options = {}) {
@@ -224,12 +258,21 @@ async function resolveUrl(input, options = {}) {
     try {
       const result = await resolveBypassCity(parsed.href, {
         ...options,
-        verifyDownload: verifyGeneratedDownloadUrl,
+        verifyDownload: options.verifyDownloadImpl || verifyGeneratedDownloadUrl,
       });
       return enrichResolvedResult(result);
     } catch (error) {
+      if (options.signal?.aborted || error?.code === 'REQUEST_ABORTED') return formatResolverError(error);
+      // Bypass.VIP fallback is admin-only until the provider permits public redistribution.
+      if (isBypassVipSourceUrl(parsed.href) && await canUseBypassVip(options)) {
+        return resolveBypassVipForAdmin(parsed.href, options);
+      }
       return formatResolverError(error);
     }
+  }
+
+  if (isBypassVipSourceUrl(parsed.href)) {
+    return resolveBypassVipForAdmin(parsed.href, options);
   }
 
   // Unsupported arbitrary hosts stay local and fail closed without asking the
@@ -296,6 +339,17 @@ async function inspectUrl(input, options = {}) {
     normalized = normalizeHttpsUrl(parsed.href);
   } catch (error) {
     return formatResolverError(error);
+  }
+
+  if (isBypassVipSourceUrl(normalized.href)) {
+    return {
+      status: 'SUCCESS',
+      provider: 'Bypass.VIP',
+      host: normalized.hostname,
+      title: 'Supported ad-link (admin-only)',
+      options: ['Bypass.VIP API', 'Direct-file verification required'],
+      adminOnly: true,
+    };
   }
 
   if (isBypassCitySourceUrl(normalized.href)) {
@@ -374,6 +428,13 @@ function getSupportedSites() {
   return [
     { name: 'GDFlix', category: 'Download source', domains: [...resolver.baseDomains] },
     {
+      name: 'Bypass.VIP ad-links (admin-only)',
+      category: 'Shortlink resolver',
+      domains: getBypassVipSupportedDomains(),
+      adminOnly: true,
+      options: ['Official Bypass.VIP API', '500ms request spacing', 'Direct-file verification required'],
+    },
+    {
       name: 'Bypass.City shortlinks',
       category: 'Shortlink resolver',
       domains: getBypassCitySupportedDomains(),
@@ -397,4 +458,4 @@ function isConfiguredSourceUrl(rawUrl) {
   return parsed ? isConfiguredSource(parsed) : false;
 }
 
-module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites, resolveThroughWebsite, isConfiguredSourceUrl };
+module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites, resolveThroughWebsite, isConfiguredSourceUrl, isBypassVipSourceUrl };
