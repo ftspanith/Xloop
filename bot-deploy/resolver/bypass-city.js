@@ -62,12 +62,19 @@ function isBypassCitySourceUrl(rawUrl) {
   const host = url.hostname.toLowerCase().replace(/\.$/, '');
   if (isLinkvertiseHost(host)) return !isExcludedLinkvertiseUrl(url) && url.pathname !== '/';
 
-  if (STATIC_DOMAINS.some(domain => isHostWithinDomain(host, domain))) {
-    if (host === 'google.com' || host === 'www.google.com') {
-      return url.pathname === '/url' && Boolean(url.searchParams.get('url') || url.searchParams.get('q'));
+  const staticDomain = STATIC_DOMAINS.find(domain => isHostWithinDomain(host, domain));
+  if (staticDomain) {
+    if (staticDomain === 'google.com') {
+      return host === 'www.google.com'
+        && url.pathname === '/url'
+        && Boolean(url.searchParams.get('url') || url.searchParams.get('q'));
     }
-    if (host === 'justpaste.it') return /^\/redirect\/[a-z0-9]+\/?/i.test(url.pathname);
-    if (host === 'socialwolvez.com' || host.endsWith('.socialwolvez.com')) return url.pathname.startsWith('/app/l/');
+    if (staticDomain === 'justpaste.it') {
+      return host === 'justpaste.it' && /^\\/redirect\\/[a-z0-9]+\\/?/i.test(url.pathname);
+    }
+    if (staticDomain === 'socialwolvez.com') {
+      return host === 'socialwolvez.com' && url.pathname.startsWith('/app/l/');
+    }
     return true;
   }
 
