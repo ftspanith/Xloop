@@ -238,7 +238,6 @@ function normalizeHttpUrl(rawValue, baseUrl) {
     const parsed = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return '';
     if (parsed.port && parsed.port !== '80' && parsed.port !== '443') return '';
-    parsed.hash = '';
     return parsed.href;
   } catch (_) {
     return '';
@@ -509,6 +508,8 @@ function buildPageConfig(hostname) {
     hookDate: Boolean(rule && rule.hookDate),
     countdownSelectors: ['#countdown', '.seconds', '[id*="timer"]', '[class*="countdown"]'],
     forceSelectors: rule && rule.forceSelectors ? rule.forceSelectors : [],
+    mathCaptchaEl: rule && rule.mathCaptchaEl ? rule.mathCaptchaEl : '#challenge',
+    mathCaptchaInput: rule && rule.mathCaptchaInput ? rule.mathCaptchaInput : '',
     maxButtonClicks: 4,
   };
 }
