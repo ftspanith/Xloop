@@ -78,3 +78,12 @@ Server-family preference is applied before the short throughput sample: Cloudfla
 ItsFriday `https://itsfriday.apexes.workers.dev/dl/<id>` URLs are treated as worker-issued download endpoints. XLOOP follows a limited HTTPS redirect chain and returns only a verified binary/attachment response. The worker URL and any resulting destination are not cached; each click repeats verification.
 
 HubCloud host rotations include `hubcloud.ist`. The ItsFriday worker host is matched exactly, not by an untrusted substring. If a page requires interactive verification, returns a challenge, or does not expose a supported download response, XLOOP stops and leaves the original provider link available. It does not solve CAPTCHAs or bypass access controls.
+
+## Updated GDFlix and cloud mirror discovery
+
+The resolver also reads inline GDFlix script text and up to five same-origin first-party JavaScript assets (each bounded to 250 KB) to collect statically published mirror URLs. It recognizes the separately labelled Cloud Download R2, FSL V2 R2, Direct Server MGT, Worker, Instant, Fast, Cloud and Index candidates. The script parser reads string literals and published navigation URLs only; it does not execute provider JavaScript or fetch third-party advertising, tracking or analytics scripts. Option pages are only expanded when the provider page itself publishes a supported URL.
+
+HubCloud/DriveHub discovery includes additional rotated hostnames and published mirror families such as Instant 10Gbps, Cloudflare R2/Storage, S3, CF Worker, FSL V2, FastDL, FSL, HubCDN, Buzz Server, Mega, Download File and Index. Candidate exploration is bounded; mirrors on distinct hosts are tested in small parallel batches, while repeated probes to the same host are serialized and a single short 429 retry may be attempted. The fastest verified binary response wins, with provider tier used only as a tie-breaker.
+
+These upgrades do not bypass CAPTCHA, Cloudflare Turnstile, AdsGate, login, consent, or any provider-required interactive verification. If the provider requires a human step or does not publish a usable URL, XLOOP preserves the original source page for the visitor.
+
