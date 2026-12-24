@@ -284,12 +284,12 @@ function extractPageMediaMeta(html) {
 function classifyGpLinksPage(html, headers = {}, statusCode = 200) {
   const source = String(html || '');
   const $ = cheerio.load(source);
-  const visibleText = $('body').text().replace(/\\s+/g, ' ').trim();
-  const combined = source + '\\n' + visibleText;
+  const visibleText = $('body').text().replace(/\s+/g, ' ').trim();
+  const combined = source + '\n' + visibleText;
   const responseHeaders = headers && typeof headers === 'object' ? headers : {};
   const cfMitigated = String(responseHeaders['cf-mitigated'] || responseHeaders['CF-Mitigated'] || '').toLowerCase();
-  const hasChallengeMarkup = /\\/cdn-cgi\\/challenge-platform|cf-turnstile|cf-chl-/i.test(source);
-  const challengeText = /\\b(?:just a moment|checking your browser)\\b/i.test(visibleText);
+  const hasChallengeMarkup = /\/cdn-cgi\/challenge-platform|cf-turnstile|cf-chl-/i.test(source);
+  const challengeText = /\b(?:just a moment|checking your browser)\b/i.test(visibleText);
   const challengeDetected = cfMitigated === 'challenge'
     || (hasChallengeMarkup && (
       [403, 429].includes(Number(statusCode)) || challengeText
@@ -302,13 +302,13 @@ function classifyGpLinksPage(html, headers = {}, statusCode = 200) {
     };
   }
 
-  const gateHandler = /\\bgateOpenModal\\s*\\(/i.test(source);
+  const gateHandler = /\bgateOpenModal\s*\(/i.test(source);
   const paywallSignals = [
-    /\\bgplinks\\s+premium\\b/i.test(combined),
-    /\\bcontinue\\s+to\\s+pay\\b|\\bpay\\s*&\\s*subscribe\\b/i.test(combined),
-    /\\bunlock\\s+now\\s+for\\s*(?:₹|rs\\.?)/i.test(combined),
-    /\\brazorpay\\b/i.test(combined),
-    /\\bconfirm\\s+subscription\\b/i.test(combined),
+    /\bgplinks\s+premium\b/i.test(combined),
+    /\bcontinue\s+to\s+pay\b|\bpay\s*&\s*subscribe\b/i.test(combined),
+    /\bunlock\s+now\s+for\s*(?:₹|rs\.?)/i.test(combined),
+    /\brazorpay\b/i.test(combined),
+    /\bconfirm\s+subscription\b/i.test(combined),
   ].filter(Boolean).length;
 
   if (paywallSignals >= 2 || (gateHandler && paywallSignals >= 1)) {
