@@ -2,9 +2,12 @@
 
 A Telegram-first OTT catalogue intelligence bot for India + worldwide coverage.
 
-## Project status
+## Current notification layout
 
-The base project code is in `source.tar.gz`. The two `notification-patch-*.b64` files contain a compressed patch applied during Docker builds and local setup. The notification upgrade adds poster cards, original titles, and clickable IMDb/TMDB identifiers. The worker is not live until its private environment variables are configured in Render.
+Each alert includes the poster when available, title/original title, IMDb and TMDB IDs, region, availability type, and clickable provider tags for every current OTT provider detected for that title in that territory.
+
+- When a provider-specific title URL is available from Watchmode (`web_url`), the tag opens that official provider title page (for example, a Prime Video or JioHotstar title URL).
+- TMDB's Watch Provider endpoint does **not** provide per-provider deep links. It supplies a territory-specific JustWatch/TMDB availability page. If that is the only evidence source, provider tags are marked `JustWatch` and open that availability page. The bot never invents a provider URL from a movie title.
 
 ## Isolated data
 
@@ -22,17 +25,20 @@ Set these as Render environment variables (never commit `.env`):
 Optional:
 
 - `ADMIN_TELEGRAM_IDS` — comma-separated Telegram numeric user IDs allowed to approve evidence reports.
-- `WATCHMODE_API_KEY` — optional secondary catalogue source key.
-- `WATCHMODE_PAID_FEATURES=false` by default. Watchmode paid change-source and streaming release-calendar endpoints must only be enabled with a plan that includes them.
+- `WATCHMODE_API_KEY` — optional source for provider-specific `web_url` title links and broader streaming catalog data.
+- `WATCHMODE_DISCOVERY_SCAN=true` — enables Watchmode catalogue scans; review plan credits and region coverage first.
+- `WATCHMODE_REGIONS=IN,US,GB` — regions enabled by the selected Watchmode plan.
+- `WATCHMODE_PAID_FEATURES=false` by default. Watchmode change-source and streaming release-calendar endpoints must only be enabled with a plan that includes them.
 
 ## Run locally
 
 ```bash
-# inside this folder
 mkdir -p app && tar -xzf source.tar.gz -C app
-cat notification-patch-01.b64 notification-patch-02.b64 | base64 -d | gzip -d > notification-metadata.patch
+cat notification-patch-01.b64 notification-patch-02.b64 | base64 -d | gzip -d > /tmp/notification-metadata.patch
+patch -p1 -d app < /tmp/notification-metadata.patch
+base64 -d platform-links.patch.gz.b64 | gzip -d > /tmp/platform-links.patch
+patch -p1 -d app < /tmp/platform-links.patch
 cd app
-patch -p1 < ../notification-metadata.patch
 cp .env.example .env
 # fill .env locally, then:
 npm install
@@ -50,13 +56,13 @@ Create a **new Background Worker**; do not change either existing XLOOP service.
 - Runtime: Docker
 - Dockerfile path: `Dockerfile`
 
-Add the required secrets above. Keep `MONGODB_DATABASE` exactly `ott_radar`. Start with optional Watchmode paid features disabled.
+Add the required secrets above. Keep `MONGODB_DATABASE` exactly `ott_radar`. Start with optional Watchmode disabled until its API key, plan coverage, and credit limits are confirmed.
 
 ## Data coverage and verification
 
 There is no single public/official data feed that comprehensively exposes every OTT service, region, historical catalogue, dubbed audio track, and director's cut. TMDB/JustWatch provider snapshots identify where a title is available; they do not certify its audio languages or exact edition. Dub and extended-cut reports therefore enter a review queue and require an admin to approve evidence before alerts are broadcast. First snapshots establish a baseline and do not generate false “new arrival” alerts.
 
-Watchmode coverage depends on subscription and credits. Its Developer/free leaving preview is limited; paid plans are required for the full source-change feed and streaming release calendar. `WATCHMODE_REGIONS=ALL` requires a plan with access to all regions.
+Watchmode link and catalogue coverage depends on subscription, region entitlements, and credits. Review the chosen plan before enabling wide-region discovery or paid change feeds.
 
 ## Attribution
 
