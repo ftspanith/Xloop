@@ -4,7 +4,7 @@ A Telegram-first OTT catalogue intelligence bot for India + worldwide coverage.
 
 ## Project status
 
-The project code is in `source.tar.gz` in this deployment folder. It expands into a Node.js app with Telegram commands, MongoDB persistence, TMDB provider snapshots, optional Watchmode adapters, daily digests, and tests. The worker is not live until its private environment variables are configured in Render.
+The base project code is in `source.tar.gz`. The two `notification-patch-*.b64` files contain a compressed patch applied during Docker builds and local setup. The notification upgrade adds poster cards, original titles, and clickable IMDb/TMDB identifiers. The worker is not live until its private environment variables are configured in Render.
 
 ## Isolated data
 
@@ -30,7 +30,9 @@ Optional:
 ```bash
 # inside this folder
 mkdir -p app && tar -xzf source.tar.gz -C app
+cat notification-patch-01.b64 notification-patch-02.b64 | base64 -d | gzip -d > notification-metadata.patch
 cd app
+patch -p1 < ../notification-metadata.patch
 cp .env.example .env
 # fill .env locally, then:
 npm install
