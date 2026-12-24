@@ -395,6 +395,7 @@ function isGdflixResolverUrl(value) {
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
     const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
     const resolverDomains = [
+      'gplinks.co',
       'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
       'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
       'gdflix.rest', 'gdflix.me', 'gdflix.xyz', 'gdflix.lol', 'gdflix.live',
@@ -1224,15 +1225,20 @@ document.addEventListener('click', async event => {
       ? 'Resolution timed out. Please retry this file.'
       : (error && error.message) || 'The download destination could not be verified.';
 
+    const errorCode = error && error.code;
     setDownloadResolveAction(
       'dlResolveOriginalLink',
       originalUrl,
-      error && error.code === 'PROVIDER_INTERACTION_REQUIRED'
+      errorCode === 'PROVIDER_INTERACTION_REQUIRED'
         ? 'Open provider page to complete Generate Link'
-        : 'Open original provider page manually'
+        : errorCode === 'PAYWALL_REQUIRED'
+          ? 'Open GPLinks page (paid gate)'
+          : errorCode === 'PROTECTION_REQUIRED'
+            ? 'Open GPLinks page in browser'
+            : 'Open original provider page manually'
     );
     keepOverlayOpen = true;
-    if (error && error.code === 'PROVIDER_INTERACTION_REQUIRED') {
+    if (errorCode === 'PROVIDER_INTERACTION_REQUIRED') {
       const manualStep = document.getElementById('dlResolveManualStep');
       const manualInput = document.getElementById('dlResolveGeneratedUrl');
       if (manualStep) manualStep.hidden = false;
@@ -1241,6 +1247,12 @@ document.addEventListener('click', async event => {
         'The provider requires its normal on-site Generate Link step. Open the provider page in a new tab, complete that step yourself, then paste the resulting URL here. XLOOP will only verify the pasted URL; it will not automate ad clicks or bypass the gate.',
         true
       );
+      return;
+    }
+    const manualStep = document.getElementById('dlResolveManualStep');
+    if (manualStep) manualStep.hidden = true;
+    if (errorCode === 'PAYWALL_REQUIRED' || errorCode === 'PROTECTION_REQUIRED' || errorCode === 'UNSUPPORTED_PROVIDER_FLOW') {
+      updateDownloadResolveOverlay(message + ' XLOOP did not attempt payment, click ads, or bypass provider protection. You can open the original page manually.', true);
       return;
     }
     updateDownloadResolveOverlay(
