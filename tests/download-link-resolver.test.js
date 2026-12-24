@@ -22,6 +22,8 @@ const {
   isHubCloudHost,
   isItsFridayHost,
   classifyResolverSource,
+  isGpLinksHost,
+  classifyGpLinksPage,
 } = require('../utils/download-link-resolver');
 
 const publicLookup = async () => [{ address: '8.8.8.8', family: 4 }];
@@ -41,6 +43,74 @@ test('rotating GDFlix source domains and subdomains are accepted without lookali
   assert.equal(isHostWithinDomain('gdflix.vip', 'gdflix.vip'), true);
   assert.equal(isHostWithinDomain('gdflix.vip.evil.example', 'gdflix.vip'), false);
   assert.equal(isHostWithinDomain('notgdflix.vip', 'gdflix.vip'), false);
+});
+
+test('GPLinks host recognition is exact-domain scoped and appears as its own resolver provider', () => {
+  assert.equal(isGpLinksHost('gplinks.co'), true);
+  assert.equal(isGpLinksHost('www.gplinks.co'), true);
+  assert.equal(isGpLinksHost('gplinks.co.attacker.example'), false);
+  assert.equal(isGpLinksHost('notgplinks.co'), false);
+  assert.equal(classifyResolverSource('gplinks.co', ['gdflix.vip'], []), 'gplinks');
+});
+
+test('GPLinks subscription markup is reported as a paywall, not a redirect target', () => {
+  const html = [
+    '<title>Links</title>',
+    '<div onclick="gateOpenModal()">GPlinks Premium</div>',
+    '<button>Continue to Pay ₹5</button>',
+    '<h4>Unlock now for ₹5</h4>',
+    '<span>Razorpay secured</span>',
+    '<div>Confirm Subscription</div>',
+  ].join('');
+  const result = classifyGpLinksPage(html, { server: 'cloudflare', 'cf-ray': 'example' }, 200);
+  assert.equal(result.code, 'PAYWALL_REQUIRED');
+  assert.match(result.message, /paid subscription gate/i);
+});
+
+test('GPLinks Cloudflare challenge is distinct from ordinary Cloudflare proxy headers', () => {
+  const challenge = classifyGpLinksPage(
+    '<html><body>Just a moment<script src="/cdn-cgi/challenge-platform/h/b/scripts/jsd/main.js"></script></body></html>',
+    { server: 'cloudflare', 'cf-mitigated': 'challenge' },
+    200
+  );
+  assert.equal(challenge.code, 'PROTECTION_REQUIRED');
+
+  const ordinary = classifyGpLinksPage(
+    '<html><body>Links</body><script>window.__CF$cv$params={};</script></html>',
+    { server: 'cloudflare', 'cf-ray': 'example' },
+    200
+  );
+  assert.equal(ordinary.code, 'UNSUPPORTED_PROVIDER_FLOW');
+});
+
+test('GPLinks pages with a generic gate but no payment evidence request on-site interaction', () => {
+  const result = classifyGpLinksPage('<button onclick="gateOpenModal()">Continue</button>');
+  assert.equal(result.code, 'PROVIDER_INTERACTION_REQUIRED');
+});
+
+test('GPLinks resolver reports the observed payment gate without posting or probing', async () => {
+  const requests = [];
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async (url, options = {}) => {
+      requests.push({ url, method: options.method || 'GET' });
+      return htmlPage([
+        '<div onclick="gateOpenModal()">GPlinks Premium</div>',
+        '<button>Continue to Pay ₹5</button>',
+        '<h4>Unlock now for ₹5</h4>',
+        '<span>Razorpay secured</span>',
+      ].join(''));
+    },
+    probeDownload: async () => {
+      throw new Error('A payment gate must not trigger download probes');
+    },
+  });
+
+  await assert.rejects(
+    resolver.resolve('https://gplinks.co/rxWhD'),
+    error => error && error.code === 'PAYWALL_REQUIRED' && error.provider === 'gplinks'
+  );
+  assert.deepEqual(requests, [{ url: 'https://gplinks.co/rxWhD', method: 'GET' }]);
 });
 
 test('private, loopback, link-local, reserved and non-IP DNS results are blocked', () => {

@@ -10,10 +10,11 @@ const watchJs = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
 const watchHtml = fs.readFileSync(path.join(root, 'public/watch.html'), 'utf8');
 const watchCss = fs.readFileSync(path.join(root, 'public/css/watch.css'), 'utf8');
 
-test('GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their original URLs and opt into the resolver', () => {
+test('GPLinks, GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their original URLs and opt into the resolver', () => {
   assert.match(watchJs, /normalizeDownloadHttpUrl\(link\.url\)/);
   assert.match(watchJs, /data-resolve-download="true"/);
   assert.ok(watchJs.includes('function isGdflixResolverUrl(value)'));
+  assert.ok(watchJs.includes("'gplinks.co'"));
   assert.ok(watchJs.includes("'hubcloud.ist'"));
   assert.ok(watchJs.includes("'hubcloud.mov'"));
   assert.ok(watchJs.includes("'itsfriday.apexes.workers.dev'"));
@@ -22,6 +23,13 @@ test('GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their original UR
   assert.ok(watchJs.includes('hostname.endsWith'));
   assert.doesNotMatch(watchJs, /labelMatches \|\| knownGdflixHost/);
   assert.match(watchJs, /target="_blank" rel="noopener noreferrer" class="dl-download-btn"/);
+});
+
+test('GPLinks paid-gate and Cloudflare failures have dedicated UI messages and original-page actions', () => {
+  assert.match(watchJs, /errorCode === 'PAYWALL_REQUIRED'/);
+  assert.match(watchJs, /errorCode === 'PROTECTION_REQUIRED'/);
+  assert.ok(watchJs.includes('Open GPLinks page (paid gate)'));
+  assert.match(watchJs, /XLOOP did not attempt payment/);
 });
 
 test('resolver prevents provider-page navigation first and runs even when no popup is available', () => {

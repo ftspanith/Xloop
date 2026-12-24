@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const downloadsSource = fs.readFileSync(path.join(__dirname, '..', 'routes/downloads.js'), 'utf8');
 const downloadsRouter = require('../routes/downloads');
 
 const isSameOriginRequest = downloadsRouter.isSameOriginRequest;
@@ -85,4 +88,11 @@ test('generated-link API mode only falls back to the direct verifier for unconfi
   assert.match(source, /req\.body && req\.body\.mode === 'generated'/);
   assert.match(source, /error\.code !== 'UNSUPPORTED_SOURCE_HOST'/);
   assert.match(source, /verifyGeneratedDownloadUrl\(rawUrl/);
+});
+
+test('downloads API maps GPLinks paywall, protection and unknown flows to distinct statuses', () => {
+  assert.ok(downloadsSource.includes("code === 'PAYWALL_REQUIRED' ? 402"));
+  assert.ok(downloadsSource.includes("code === 'PROTECTION_REQUIRED' ? 403"));
+  assert.ok(downloadsSource.includes("code === 'UNSUPPORTED_PROVIDER_FLOW' ? 422"));
+  assert.match(downloadsSource, /provider: 'gplinks'/);
 });
