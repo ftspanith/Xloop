@@ -127,6 +127,9 @@ router.post('/resolve', async (req, res) => {
       : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' ? 422
       : code === 'RATE_LIMITED' ? 429
       : code === 'PROVIDER_INTERACTION_REQUIRED' ? 409
+      : code === 'PAYWALL_REQUIRED' ? 402
+      : code === 'PROTECTION_REQUIRED' ? 403
+      : code === 'UNSUPPORTED_PROVIDER_FLOW' ? 422
       : code === 'QUEUE_FULL' ? 503
       : 502;
     if (code === 'QUEUE_FULL') res.setHeader('Retry-After', '3');
@@ -137,6 +140,9 @@ router.post('/resolve', async (req, res) => {
       UNSUPPORTED_REDIRECT_HOST: 'The provider redirected to an unsupported destination.',
       NO_DOWNLOAD_LINK: 'No supported download destination was found. The original link can still be opened.',
       PROVIDER_INTERACTION_REQUIRED: 'This provider requires an on-site interaction before a direct link can be generated. The original provider page will open so you can complete it there.',
+      PAYWALL_REQUIRED: 'GPLinks displayed a paid subscription gate. XLOOP did not attempt payment or automate the gate; open the original provider page to review it.',
+      PROTECTION_REQUIRED: 'GPLinks presented a Cloudflare security challenge. XLOOP will not bypass it; open the original provider page in a browser.',
+      UNSUPPORTED_PROVIDER_FLOW: 'GPLinks did not expose a supported public redirect on this page. The original provider page is still available.',
       NO_WORKING_DOWNLOAD_LINK: 'The provider download mirrors were checked, but none passed direct-file verification. The original provider page is still available.',
       QUEUE_FULL: 'All download resolver slots and waiting positions are occupied. Please retry shortly.',
       REDIRECT_LOOP: 'The provider returned a redirect loop.',
@@ -152,6 +158,7 @@ router.post('/resolve', async (req, res) => {
     return res.status(status).json({
       code,
       message: messages[code] || 'The download link could not be resolved. The original link can still be opened.',
+      ...(error && error.provider === 'gplinks' ? { provider: 'gplinks' } : {}),
       ...(adDiagnostics.length ? { adDiagnostics } : {}),
     });
   } finally {
