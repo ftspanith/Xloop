@@ -45,6 +45,7 @@ const DEFAULT_INTERMEDIATE_DOMAINS = [
 // hosts. GDFLIX_REDIRECT_DOMAINS may narrow the hosts used by the supported
 // GDFlix options (Instant DL, Fast DL, Cloud, Worker and Server mirrors).
 const DEFAULT_FINAL_DOMAINS = [];
+const DEFAULT_GP_LINKS_DOMAINS = ['gplinks.co'];
 // These broad legacy providers are intentionally not treated as valid final
 // destinations for the new GDFlix option flow.
 const BLOCKED_FINAL_DOMAINS = [
@@ -96,6 +97,9 @@ const ITSFRIDAY_WORKER_HOST = 'itsfriday.apexes.workers.dev';
 function isItsFridayHost(hostname) {
   return String(hostname || '').toLowerCase().replace(/\.$/, '') === ITSFRIDAY_WORKER_HOST;
 }
+function isGpLinksHost(hostname) {
+  return DEFAULT_GP_LINKS_DOMAINS.some(domain => isHostWithinDomain(hostname, domain));
+}
 function getHubCloudDomains(domains = DEFAULT_INTERMEDIATE_DOMAINS) {
   return (domains || []).filter(domain => /^(?:hubcloud|drivehub)\./i.test(String(domain || '')));
 }
@@ -103,6 +107,7 @@ function isHubCloudHost(hostname, domains = DEFAULT_INTERMEDIATE_DOMAINS) {
   return isHostWithinAnyDomain(hostname, getHubCloudDomains(domains));
 }
 function classifyResolverSource(hostname, baseDomains, intermediateDomains) {
+  if (isGpLinksHost(hostname)) return 'gplinks';
   if (isHostWithinAnyDomain(hostname, baseDomains)) return 'gdflix';
   if (isHubCloudHost(hostname, intermediateDomains)) return 'hubcloud';
   if (isItsFridayHost(hostname)) return 'itsfriday';
@@ -273,6 +278,56 @@ function extractPageMediaMeta(html) {
   return {
     title: rawTitle.slice(0, 220),
     pageSize: sizeMatch ? sizeMatch[1].replace(/\s+/g, '').toUpperCase() : '',
+  };
+}
+
+function classifyGpLinksPage(html, headers = {}, statusCode = 200) {
+  const source = String(html || '');
+  const $ = cheerio.load(source);
+  const visibleText = $('body').text().replace(/\\s+/g, ' ').trim();
+  const combined = source + '\\n' + visibleText;
+  const responseHeaders = headers && typeof headers === 'object' ? headers : {};
+  const cfMitigated = String(responseHeaders['cf-mitigated'] || responseHeaders['CF-Mitigated'] || '').toLowerCase();
+  const hasChallengeMarkup = /\\/cdn-cgi\\/challenge-platform|cf-turnstile|cf-chl-/i.test(source);
+  const challengeText = /\\b(?:just a moment|checking your browser)\\b/i.test(visibleText);
+  const challengeDetected = cfMitigated === 'challenge'
+    || (hasChallengeMarkup && (
+      [403, 429].includes(Number(statusCode)) || challengeText
+    ));
+
+  if (challengeDetected) {
+    return {
+      code: 'PROTECTION_REQUIRED',
+      message: 'GPLinks presented a Cloudflare security challenge. XLOOP will not bypass it; open the original provider page in a browser.',
+    };
+  }
+
+  const gateHandler = /\\bgateOpenModal\\s*\\(/i.test(source);
+  const paywallSignals = [
+    /\\bgplinks\\s+premium\\b/i.test(combined),
+    /\\bcontinue\\s+to\\s+pay\\b|\\bpay\\s*&\\s*subscribe\\b/i.test(combined),
+    /\\bunlock\\s+now\\s+for\\s*(?:₹|rs\\.?)/i.test(combined),
+    /\\brazorpay\\b/i.test(combined),
+    /\\bconfirm\\s+subscription\\b/i.test(combined),
+  ].filter(Boolean).length;
+
+  if (paywallSignals >= 2 || (gateHandler && paywallSignals >= 1)) {
+    return {
+      code: 'PAYWALL_REQUIRED',
+      message: 'GPLinks displayed a paid subscription gate. XLOOP did not attempt payment or automate the gate; open the original provider page to review it.',
+    };
+  }
+
+  if (gateHandler) {
+    return {
+      code: 'PROVIDER_INTERACTION_REQUIRED',
+      message: 'GPLinks requires an on-site interaction that is not exposed as a supported public redirect.',
+    };
+  }
+
+  return {
+    code: 'UNSUPPORTED_PROVIDER_FLOW',
+    message: 'GPLinks did not expose a supported public redirect on this page. The original provider page is still available.',
   };
 }
 
@@ -1359,6 +1414,102 @@ function createDownloadLinkResolver(options = {}) {
   const probeDriveNextDownload = options.probeDriveNextDownload || options.probeDownload || ((url, probeOptions) =>
     probeFinalDownloadUrl(url, { ...probeOptions, lookupAddresses }));
 
+  async function resolveGpLinks(initial, resolveOptions = {}) {
+    const signal = resolveOptions.signal;
+    const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    const visited = new Set();
+    let current = initial;
+
+    const ensureActive = () => {
+      if (signal && signal.aborted) {
+        const error = new Error('Resolution was cancelled');
+        error.code = 'REQUEST_ABORTED';
+        throw error;
+      }
+      if (Date.now() >= deadline) {
+        const error = new Error('The overall resolution time limit was reached');
+        error.code = 'REQUEST_TIMEOUT';
+        throw error;
+      }
+    };
+
+    for (let step = 0; step <= 5; step += 1) {
+      ensureActive();
+      if (!isGpLinksHost(current.hostname)) {
+        const error = new Error('GPLinks redirected outside its configured provider domain');
+        error.code = 'UNSUPPORTED_REDIRECT_HOST';
+        error.provider = 'gplinks';
+        throw error;
+      }
+      if (visited.has(current.href)) {
+        const error = new Error('A GPLinks redirect loop was detected');
+        error.code = 'REDIRECT_LOOP';
+        error.provider = 'gplinks';
+        throw error;
+      }
+      visited.add(current.href);
+
+      const remaining = Math.max(1, deadline - Date.now());
+      const response = await requestPage(current.href, {
+        timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remaining),
+        deadline,
+        maxBytes: MAX_HTML_BYTES,
+        signal,
+      });
+      ensureActive();
+
+      const status = Number(response && response.statusCode) || 0;
+      const headers = response && response.headers || {};
+      const pageResult = classifyGpLinksPage(response && response.body, headers, status);
+
+      if (pageResult.code === 'PROTECTION_REQUIRED') {
+        const error = new Error(pageResult.message);
+        error.code = pageResult.code;
+        error.provider = 'gplinks';
+        error.statusCode = status;
+        throw error;
+      }
+
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        const location = headers.location || headers.Location;
+        if (!location) {
+          const error = new Error('GPLinks returned a redirect without a destination');
+          error.code = 'INVALID_REDIRECT';
+          error.provider = 'gplinks';
+          throw error;
+        }
+        const next = normalizeHttpsUrl(location, current.href);
+        if (!isGpLinksHost(next.hostname)) {
+          const error = new Error('GPLinks returned an external redirect that has not been verified as a direct file');
+          error.code = 'UNSUPPORTED_REDIRECT_HOST';
+          error.provider = 'gplinks';
+          throw error;
+        }
+        current = next;
+        continue;
+      }
+
+      if (status < 200 || status >= 300) {
+        const error = new Error('GPLinks returned HTTP ' + status);
+        error.code = 'UPSTREAM_STATUS';
+        error.provider = 'gplinks';
+        error.statusCode = status;
+        throw error;
+      }
+
+      const error = new Error(pageResult.message);
+      error.code = pageResult.code;
+      error.provider = 'gplinks';
+      error.statusCode = status;
+      throw error;
+    }
+
+    const error = new Error('GPLinks redirect chain exceeded the safety limit');
+    error.code = 'TOO_MANY_REDIRECTS';
+    error.provider = 'gplinks';
+    throw error;
+  }
+
   async function collectGdflixScriptCandidates(html, pageUrl, { deadline, signal } = {}) {
     const candidates = extractGdflixInlineScriptCandidates(html, pageUrl);
     const scriptUrls = extractGdflixPageScriptUrls(html, pageUrl);
@@ -1851,6 +2002,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
       const error = new Error('This URL is not on a configured download provider domain');
       error.code = 'UNSUPPORTED_SOURCE_HOST'; throw error;
     }
+    if (sourceProvider === 'gplinks') return resolveGpLinks(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'drivenext') return resolveDriveNext(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'download-wrapper') return resolveDownloadWrappers(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'hubcloud') return resolveHubCloud(initial, resolveOptions);
@@ -2388,6 +2540,8 @@ module.exports = {
   getHubCloudServerPriority,
   isHubCloudHost,
   isItsFridayHost,
+  isGpLinksHost,
+  classifyGpLinksPage,
   isDriveNextHost,
   isDriveNextLandingHost,
   isDownloadWrapperHost,
