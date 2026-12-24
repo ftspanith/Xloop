@@ -91,8 +91,8 @@ test('generated-link API mode only falls back to the direct verifier for unconfi
 });
 
 test('downloads API maps GPLinks paywall, protection and unknown flows to distinct statuses', () => {
-  assert.match(downloadsSource, /code === 'PAYWALL_REQUIRED' \\? 402/);
-  assert.match(downloadsSource, /code === 'PROTECTION_REQUIRED' \\? 403/);
-  assert.match(downloadsSource, /code === 'UNSUPPORTED_PROVIDER_FLOW' \\? 422/);
+  assert.ok(downloadsSource.includes("code === 'PAYWALL_REQUIRED' ? 402"));
+  assert.ok(downloadsSource.includes("code === 'PROTECTION_REQUIRED' ? 403"));
+  assert.ok(downloadsSource.includes("code === 'UNSUPPORTED_PROVIDER_FLOW' ? 422"));
   assert.match(downloadsSource, /provider: 'gplinks'/);
 });
