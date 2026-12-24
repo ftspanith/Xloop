@@ -28,7 +28,7 @@ test('GPLinks, GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their or
 test('GPLinks paid-gate and Cloudflare failures have dedicated UI messages and original-page actions', () => {
   assert.match(watchJs, /errorCode === 'PAYWALL_REQUIRED'/);
   assert.match(watchJs, /errorCode === 'PROTECTION_REQUIRED'/);
-  assert.match(watchJs, /Open GPLinks page \\(paid gate\\)/);
+  assert.ok(watchJs.includes('Open GPLinks page (paid gate)'));
   assert.match(watchJs, /XLOOP did not attempt payment/);
 });
 
