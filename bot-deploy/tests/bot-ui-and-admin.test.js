@@ -21,6 +21,8 @@ const {
   buildResultCardText,
   buildResultButtons,
   stripHtmlTags,
+  splitTelegramChunks,
+  safeReplyChunked,
 } = require('../bot/services/ui-progress');
 const { createResolverWorker } = require('../bot/workers/resolver-worker');
 const registerAdminCommands = require('../bot/commands/admin');
@@ -359,6 +361,8 @@ test('/ls shows compact base-domain families and distinguishes wildcard subdomai
   assert.ok(output.includes('hubcloud.* (23)'));
   assert.ok(output.includes('drivehub.* (6)'));
   assert.ok(output.includes('Base: drivenext.* (2)'));
+  assert.ok(output.includes('4x4DL — Download source'));
+  assert.ok(output.includes('4x4tools.cfd'));
   assert.ok(output.includes('itsfriday.apexes.workers.dev'));
   assert.ok(output.includes('busycdn.instadl.rest'));
   assert.ok(output.includes('fastdl-one.pages.dev'));
@@ -367,8 +371,53 @@ test('/ls shows compact base-domain families and distinguishes wildcard subdomai
   assert.ok(output.includes('Custom sites (1):'));
   assert.ok(output.includes('• Custom mirror — custom.example'));
   assert.ok(output.includes('Powered by @Janigaduu'));
+  assert.ok(output.length < 3800, `expected /ls < 3800 chars, got ${output.length}`);
   assert.equal(output.includes('Hosts: gdflix.vip, gdflix.io'), false);
   assert.equal(output.includes('tmbcloud.'), false);
+});
+
+test('splitTelegramChunks & safeReplyChunked split oversized replies cleanly under 3800 chars', async () => {
+  const longText = Array.from({ length: 120 }, (_, i) => `Line ${i + 1}: ` + 'x'.repeat(60)).join('\n');
+  const chunks = splitTelegramChunks(longText, 3800);
+  assert.ok(chunks.length >= 2);
+  assert.ok(chunks.every(chunk => chunk.length <= 3800));
+
+  const sent = [];
+  const fakeCtx = {
+    async reply(text, extra) {
+      sent.push({ text, extra });
+      return { message_id: sent.length };
+    },
+  };
+  await safeReplyChunked(fakeCtx, longText, [[{ text: 'Action', callback_data: 'x' }]], { parse_mode: 'HTML' });
+  assert.equal(sent.length, chunks.length);
+  assert.equal(sent[0].extra.reply_markup, undefined);
+  assert.ok(sent[sent.length - 1].extra.reply_markup.inline_keyboard.length === 1);
+});
+
+test('expandPackSubmissions expands GDFlix /pack/ links up to 5 child files', async () => {
+  const expanded = await registerUserCommands.expandPackSubmissions(
+    ['https://gdflix.dev/pack/season1'],
+    async () => ({
+      status: 'SUCCESS',
+      files: [
+        'https://gdflix.dev/file/ep1',
+        'https://gdflix.dev/file/ep2',
+        'https://gdflix.dev/file/ep3',
+        'https://gdflix.dev/file/ep4',
+        'https://gdflix.dev/file/ep5',
+        'https://gdflix.dev/file/ep6',
+      ],
+    })
+  );
+  assert.equal(expanded.length, 5);
+  assert.deepEqual(expanded, [
+    'https://gdflix.dev/file/ep1',
+    'https://gdflix.dev/file/ep2',
+    'https://gdflix.dev/file/ep3',
+    'https://gdflix.dev/file/ep4',
+    'https://gdflix.dev/file/ep5',
+  ]);
 });
 
 test('worker updates statusMessageId in-place with animated completion card', async () => {

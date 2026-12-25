@@ -11,6 +11,7 @@ const {
   escapeHtml,
   stripHtmlTags,
   safeReply,
+  safeReplyChunked,
   safeEditMessage,
 } = require('../services/ui-progress');
 const { getSupportedSites, inspectUrl, isConfiguredSourceUrl } = require('../../resolver');
@@ -110,12 +111,10 @@ async function showJobs(ctx, db) {
     return `${index + 1}. ${String(job.status || 'queued').toUpperCase()}${modeTag}${detail}${fileLine}\n${job.sourceUrl}\n${date}`;
   });
   const text = branded(`Your recent jobs\n\n${lines.join('\n\n')}`);
-  for (let offset = 0; offset < text.length; offset += 3800) {
-    await ctx.reply(text.slice(offset, offset + 3800), { disable_web_page_preview: true });
-  }
+  await safeReplyChunked(ctx, text, undefined, { disable_web_page_preview: true });
 }
 
-function compactDomainFamilies(domains) {
+function compactDomainFamilies(domains, { maxEntries = 0 } = {}) {
   const unique = [...new Set((Array.isArray(domains) ? domains : [])
     .map(domain => String(domain || '').trim().toLowerCase())
     .filter(Boolean))];
@@ -138,6 +137,10 @@ function compactDomainFamilies(domains) {
       labels.push(domain);
     }
   }
+  if (maxEntries > 0 && labels.length > maxEntries) {
+    const hidden = labels.length - maxEntries;
+    return `${labels.slice(0, maxEntries).join(' · ')} · +${hidden} more`;
+  }
   return labels.join(' · ') || 'Not published';
 }
 
@@ -157,9 +160,10 @@ function formatResolverProviders(sites, customSites = []) {
   for (const site of mainSites) {
     const supportsSubdomains = ['Download source', 'Cloud mirror resolver'].includes(site.category);
     const hostLabel = site.category === 'Worker redirect' ? 'Host' : 'Base';
+    const maxEntries = site.category === 'Shortlink resolver' ? 12 : 0;
     lines.push(
       `• ${site.name} — ${site.category}`,
-      `  ${hostLabel}: ${compactDomainFamilies(site.domains)}`,
+      `  ${hostLabel}: ${compactDomainFamilies(site.domains, { maxEntries })}`,
       `  Subdomains: ${supportsSubdomains ? 'Supported for listed bases' : 'Exact host only'}`
     );
 
@@ -204,22 +208,45 @@ async function showSites(ctx, db) {
   const admin = await isAdmin(ctx, db);
   const sites = getSupportedSites().filter(site => !site.adminOnly || admin);
   const text = formatResolverProviders(sites, configuredSites);
-  return ctx.reply(text, { disable_web_page_preview: true });
+  return safeReplyChunked(ctx, text, undefined, { disable_web_page_preview: true });
+}
+
+async function expandPackSubmissions(urls, inspectFn = inspectUrl) {
+  const expanded = [];
+  for (const url of urls) {
+    let pathname = '';
+    try { pathname = new URL(url).pathname || ''; } catch {}
+    if (/^\/packs?\/[A-Za-z0-9_-]+/i.test(pathname)) {
+      try {
+        const info = await inspectFn(url);
+        if (info?.status === 'SUCCESS' && Array.isArray(info.files) && info.files.length) {
+          for (const child of info.files) {
+            if (expanded.length >= MAX_BATCH_URLS) break;
+            expanded.push(child);
+          }
+          continue;
+        }
+      } catch {
+        // Fall through to single URL queuing on inspect failure.
+      }
+    }
+    if (expanded.length < MAX_BATCH_URLS) expanded.push(url);
+  }
+  return expanded;
 }
 
 async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null) {
   const maintenance = await getMaintenanceState(db);
   if (maintenance.enabled && !(await isAdmin(ctx, db))) {
     const notice = formatMaintenanceUserNotice(maintenance);
-    return ctx.reply(notice, { parse_mode: 'HTML', disable_web_page_preview: true }).catch(
-      () => ctx.reply(stripHtmlTags(notice), { disable_web_page_preview: true })
-    );
+    return safeReplyChunked(ctx, notice, undefined, { parse_mode: 'HTML', disable_web_page_preview: true });
   }
 
   try {
+    const queueUrls = mode === 'resolve' ? await expandPackSubmissions(urls) : urls;
     const created = [];
-    for (let index = 0; index < urls.length; index += 1) {
-      const url = urls[index];
+    for (let index = 0; index < queueUrls.length; index += 1) {
+      const url = queueUrls[index];
       const initialText = buildProgressText({
         mode,
         stageIndex: 0,
@@ -303,7 +330,7 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
     '<b>Xloop Commands</b>\n\n' +
     '/start - Open the main menu\n' +
     '/menu - Open the main menu\n' +
-    '/b URL - Resolve GDFlix, HubCloud, DriveNext, ItsFriday, or wrapper links (supports up to 5 links)\n' +
+    '/b URL - Resolve GDFlix (/file & /pack), HubCloud, DriveNext, 4x4DL, ItsFriday, or shortlinks (up to 5)\n' +
     '/verify URL - Verify a generated direct download link after a provider step\n' +
     '/info URL - Preview file metadata &amp; detected server options\n' +
     '/q - View your recent jobs\n' +
@@ -331,11 +358,7 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
     '/requeue, /addsite, /remsite, /setcontact, /setcommands, /setname, /setdescription, /setabout, /errorstatus, /errorlog';
 
   async function replyHtml(ctx, htmlText, rows) {
-    try {
-      return await safeReply(ctx, htmlText, rows, { parse_mode: 'HTML', disable_web_page_preview: true });
-    } catch {
-      return safeReply(ctx, stripHtmlTags(htmlText), rows, { disable_web_page_preview: true });
-    }
+    return safeReplyChunked(ctx, htmlText, rows, { parse_mode: 'HTML', disable_web_page_preview: true });
   }
 
   bot.start(ctx => replyHtml(
@@ -414,7 +437,7 @@ module.exports = function registerUserCommands(bot, db, options = {}) {
       format ? `Format: ${format}` : '',
       info.options.length ? `Detected options:\n• ${info.options.join('\n• ')}` : 'Detected options: none published directly',
     ].filter(Boolean);
-    return ctx.reply(branded(lines.join('\n')), { disable_web_page_preview: true });
+    return safeReplyChunked(ctx, branded(lines.join('\n')), undefined, { disable_web_page_preview: true });
   });
 
   bot.command('cancel', async ctx => {
@@ -495,3 +518,4 @@ module.exports.formatResolverProviders = formatResolverProviders;
 module.exports.compactDomainFamilies = compactDomainFamilies;
 module.exports.extractSubmittedUrls = extractSubmittedUrls;
 module.exports.extractMessageUrls = extractMessageUrls;
+module.exports.expandPackSubmissions = expandPackSubmissions;

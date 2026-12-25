@@ -10,6 +10,9 @@ const {
   extractDownloadOptions,
   extractHubCloudServerLinks,
   extractFilenameFromUrl,
+  isFourXFourHost,
+  extractGdflixPackLinks,
+  extractFourXFourPackLinks,
 } = require('./core/utils/download-link-resolver');
 const {
   DRIVENEXT_ROOT_DOMAINS,
@@ -103,6 +106,7 @@ function isConfiguredSource(parsed) {
     isBypassCitySourceUrl(parsed.href)
       || isBypassVipSourceUrl(parsed.href)
       || isIndianShortlinkSourceUrl(parsed.href)
+      || isFourXFourHost(parsed.hostname)
       || isDriveNextHost(parsed.hostname)
       || isDownloadWrapperHost(parsed.hostname)
       || classifyResolverSource(parsed.hostname, resolver.baseDomains, resolver.intermediateDomains)
@@ -391,11 +395,13 @@ async function inspectUrl(input, options = {}) {
     };
   }
 
-  const provider = isDriveNextHost(normalized.hostname)
-    ? 'drivenext'
-    : isDownloadWrapperHost(normalized.hostname)
-      ? 'download-wrapper'
-      : classifyResolverSource(normalized.hostname, resolver.baseDomains, resolver.intermediateDomains);
+  const provider = isFourXFourHost(normalized.hostname)
+    ? '4x4dl'
+    : isDriveNextHost(normalized.hostname)
+      ? 'drivenext'
+      : isDownloadWrapperHost(normalized.hostname)
+        ? 'download-wrapper'
+        : classifyResolverSource(normalized.hostname, resolver.baseDomains, resolver.intermediateDomains);
 
   if (!provider) {
     return { status: 'FAILED', code: 'UNSUPPORTED_SOURCE_HOST', message: ERROR_MESSAGES.UNSUPPORTED_SOURCE_HOST };
@@ -403,6 +409,54 @@ async function inspectUrl(input, options = {}) {
 
   const requestPage = options.requestPage || requestHtmlPage;
   try {
+    if (provider === '4x4dl') {
+      const packMatch = normalized.pathname.match(/^\/packs?\/([A-Za-z0-9_-]+)/i);
+      if (packMatch) {
+        const res = await requestPage(`${normalized.origin}/api/packs/${encodeURIComponent(packMatch[1])}`, {
+          timeoutMs: 12000,
+          maxBytes: 256 * 1024,
+          headers: { accept: 'application/json' },
+          signal: options.signal,
+        });
+        let json = null;
+        try { json = JSON.parse(String(res?.body || '')); } catch (_) {}
+        const files = extractFourXFourPackLinks(json, normalized.href);
+        const title = String(json?.title || json?.name || '4x4DL Pack').trim();
+        return {
+          status: 'SUCCESS',
+          provider: '4x4dl-pack',
+          host: normalized.hostname,
+          httpStatus: Number(res?.statusCode) || 200,
+          title,
+          sizeLabel: '',
+          releaseMeta: extractReleaseTags(title),
+          options: files.map(f => f.label).slice(0, 12),
+          files: files.map(f => f.href),
+        };
+      }
+      const dlMatch = normalized.pathname.match(/^\/dl\/([A-Za-z0-9_-]+)/i);
+      if (dlMatch) {
+        const res = await requestPage(`${normalized.origin}/api/dl/${encodeURIComponent(dlMatch[1])}`, {
+          timeoutMs: 12000,
+          maxBytes: 128 * 1024,
+          headers: { accept: 'application/json' },
+          signal: options.signal,
+        });
+        let json = null;
+        try { json = JSON.parse(String(res?.body || '')); } catch (_) {}
+        const title = String(json?.title || '').trim();
+        return {
+          status: 'SUCCESS',
+          provider: '4x4dl',
+          host: normalized.hostname,
+          httpStatus: Number(res?.statusCode) || 200,
+          title,
+          sizeLabel: Number(json?.sizeBytes) > 0 ? enrichResolvedResult({ resolvedUrl: 'https://example.com', contentLength: Number(json.sizeBytes) }).sizeLabel : '',
+          releaseMeta: extractReleaseTags(title),
+          options: json?.expired ? ['Link Expired'] : json?.requiresPassword ? ['Password Protected'] : ['4x4DL Direct Stream'],
+        };
+      }
+    }
     let current = normalized;
     const visited = new Set();
     let response = null;
@@ -428,6 +482,20 @@ async function inspectUrl(input, options = {}) {
     const body = String(response?.body || '');
     const pageMeta = extractPageMediaMeta(body);
     const filename = pageMeta.title || extractFilenameFromUrl(current.href);
+    if (provider === 'gdflix' && /^\/pack\/[A-Za-z0-9_-]+/i.test(current.pathname)) {
+      const packFiles = extractGdflixPackLinks(body, current.href, resolver.baseDomains);
+      return {
+        status: 'SUCCESS',
+        provider: 'gdflix-pack',
+        host: current.hostname,
+        httpStatus: statusCode,
+        title: filename,
+        sizeLabel: pageMeta.pageSize || '',
+        releaseMeta: extractReleaseTags(filename),
+        options: packFiles.map(f => f.label).slice(0, 12),
+        files: packFiles.map(f => f.href),
+      };
+    }
     let optionsList = [];
     if (provider === 'gdflix') {
       optionsList = extractDownloadOptions(body, current.href).map(item => item.label || item.optionType);
@@ -482,6 +550,7 @@ function getSupportedSites() {
       options: ['Instant 10Gbps', 'Cloudflare / R2 / S3', 'CF Worker', 'FSL V2', 'FastDL', 'HubCDN', 'other published mirrors'],
     },
     { name: 'DriveNext', category: 'Download source', domains: [...DRIVENEXT_ROOT_DOMAINS] },
+    { name: '4x4DL', category: 'Download source', domains: ['4x4tools.cfd'] },
     { name: 'ItsFriday', category: 'Worker redirect', domains: ['itsfriday.apexes.workers.dev'] },
     { name: 'Known download wrappers', category: 'Wrapper handoff', domains: [...DOWNLOAD_WRAPPER_SOURCE_HOSTS] },
     { name: 'DriveNext landing pages', category: 'Wrapper handoff', domains: [...DRIVE_NEXT_LANDING_HOSTS] },

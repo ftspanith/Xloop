@@ -1,5 +1,7 @@
 'use strict';
 
+require('./setup-env');
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createResolverWorker } = require('../bot/workers/resolver-worker');

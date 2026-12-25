@@ -93,8 +93,12 @@ function isHostWithinAnyDomain(hostname, domains) {
 }
 
 const ITSFRIDAY_WORKER_HOST = 'itsfriday.apexes.workers.dev';
+const FOURXFOUR_ROOT_DOMAINS = ['4x4tools.cfd'];
 function isItsFridayHost(hostname) {
   return String(hostname || '').toLowerCase().replace(/\.$/, '') === ITSFRIDAY_WORKER_HOST;
+}
+function isFourXFourHost(hostname) {
+  return isHostWithinAnyDomain(hostname, FOURXFOUR_ROOT_DOMAINS);
 }
 function getHubCloudDomains(domains = DEFAULT_INTERMEDIATE_DOMAINS) {
   return (domains || []).filter(domain => /^(?:hubcloud|drivehub)\./i.test(String(domain || '')));
@@ -106,6 +110,7 @@ function classifyResolverSource(hostname, baseDomains, intermediateDomains) {
   if (isHostWithinAnyDomain(hostname, baseDomains)) return 'gdflix';
   if (isHubCloudHost(hostname, intermediateDomains)) return 'hubcloud';
   if (isItsFridayHost(hostname)) return 'itsfriday';
+  if (isFourXFourHost(hostname)) return '4x4dl';
   return '';
 }
 
@@ -312,6 +317,80 @@ function extractInlineWorkerUrls(html, currentUrl, seenSet) {
     out.push(target);
   }
   return out;
+}
+
+function extractGdflixPackLinks(html, pageUrl, baseDomains = DEFAULT_BASE_DOMAINS) {
+  const $ = cheerio.load(String(html || ''));
+  const files = [];
+  const seen = new Set();
+
+  $('a[href], [data-href], [data-url]').each((_, element) => {
+    const node = $(element);
+    const rawHref = node.attr('href') || node.attr('data-href') || node.attr('data-url') || '';
+    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+    let target;
+    try {
+      target = normalizeHttpsUrl(rawHref, pageUrl);
+    } catch (_) {
+      return;
+    }
+    if (!isHostWithinAnyDomain(target.hostname, baseDomains)) return;
+    if (!/^\/file\/[A-Za-z0-9_-]+\/?$/i.test(target.pathname)) return;
+    if (seen.has(target.href)) return;
+    seen.add(target.href);
+
+    const row = node.closest('tr, li, .list-group-item, .card').first();
+    const label = [
+      node.attr('title'),
+      node.attr('aria-label'),
+      node.text(),
+      row.length ? row.text() : '',
+    ]
+      .map(v => String(v || '').replace(/\s+/g, ' ').trim())
+      .find(v => v && v.length > 1) || target.pathname;
+
+    files.push({
+      href: target.href,
+      label: label.slice(0, 140),
+    });
+  });
+
+  return files;
+}
+
+function extractFourXFourPackLinks(payload, baseUrl) {
+  if (!payload || typeof payload !== 'object') return [];
+  const origin = (() => {
+    try { return new URL(baseUrl).origin; } catch (_) { return ''; }
+  })();
+  if (!origin) return [];
+  const rawItems = Array.isArray(payload.items)
+    ? payload.items
+    : Array.isArray(payload.files)
+      ? payload.files
+      : Array.isArray(payload.links)
+        ? payload.links
+        : [];
+  const files = [];
+  const seen = new Set();
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'object') continue;
+    const slug = String(item.slug || item.fileSlug || '').trim();
+    const rawHref = item.url || item.href || (slug ? `${origin}/dl/${encodeURIComponent(slug)}` : '');
+    if (!rawHref) continue;
+    let target;
+    try {
+      target = normalizeHttpsUrl(rawHref, origin);
+    } catch (_) {
+      continue;
+    }
+    if (!isFourXFourHost(target.hostname) || seen.has(target.href)) continue;
+    seen.add(target.href);
+    const label = String(item.title || item.filename || item.name || slug || target.pathname)
+      .replace(/\s+/g, ' ').trim().slice(0, 140);
+    files.push({ href: target.href, label });
+  }
+  return files;
 }
 
 function classifyDownloadOption(value) {
@@ -1826,6 +1905,155 @@ async function withHubCloudProbeLock(rawUrl, task) {
     return resolveItsFridayPages(initial, { ...resolveOptions, deadline });
   }
 
+  async function resolveFourXFour(initial, resolveOptions = {}, depth = 0) {
+    const signal = resolveOptions.signal;
+    const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    if (signal && signal.aborted) {
+      const error = new Error('Resolution was cancelled');
+      error.code = 'REQUEST_ABORTED';
+      throw error;
+    }
+
+    const packMatch = initial.pathname.match(/^\/packs?\/([A-Za-z0-9_-]+)/i);
+    if (packMatch && depth < 1) {
+      const packSlug = packMatch[1];
+      const packApi = `${initial.origin}/api/packs/${encodeURIComponent(packSlug)}`;
+      const packRes = await requestPage(packApi, {
+        timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+        deadline,
+        maxBytes: 256 * 1024,
+        headers: { accept: 'application/json', referer: initial.href },
+        signal,
+      });
+      if (Number(packRes.statusCode) >= 200 && Number(packRes.statusCode) < 300) {
+        let packJson = null;
+        try { packJson = JSON.parse(String(packRes.body || '')); } catch (_) {}
+        const files = extractFourXFourPackLinks(packJson, initial.href);
+        for (const item of files.slice(0, 3)) {
+          try {
+            const child = await resolveFourXFour(normalizeHttpsUrl(item.href, initial.href), { signal, deadline }, depth + 1);
+            if (child && child.resolvedUrl) {
+              child.packFiles = files.map(f => f.href);
+              return child;
+            }
+          } catch (err) {
+            if (err && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT', 'PROVIDER_INTERACTION_REQUIRED'].includes(err.code)) throw err;
+          }
+        }
+      }
+      const error = new Error('No working download links were found in this 4x4DL pack.');
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    }
+
+    const dlMatch = initial.pathname.match(/^\/dl\/([A-Za-z0-9_-]+)/i);
+    if (!dlMatch) {
+      const error = new Error('No downloadable slug found on this 4x4DL URL.');
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    }
+    const slug = dlMatch[1];
+    const metaApi = `${initial.origin}/api/dl/${encodeURIComponent(slug)}`;
+    const metaRes = await requestPage(metaApi, {
+      timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+      deadline,
+      maxBytes: 128 * 1024,
+      headers: { accept: 'application/json', referer: initial.href },
+      signal,
+    });
+    if (Number(metaRes.statusCode) < 200 || Number(metaRes.statusCode) >= 300) {
+      const error = new Error('4x4DL metadata endpoint returned HTTP ' + metaRes.statusCode);
+      error.code = 'UPSTREAM_STATUS';
+      error.statusCode = Number(metaRes.statusCode) || 0;
+      throw error;
+    }
+
+    let metaJson = null;
+    try { metaJson = JSON.parse(String(metaRes.body || '')); } catch (_) {}
+    if (!metaJson || typeof metaJson !== 'object') {
+      const error = new Error('4x4DL returned invalid metadata payload.');
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    }
+    if (metaJson.redirect) {
+      const redirected = normalizeHttpsUrl(metaJson.redirect, initial.href);
+      if (isFourXFourHost(redirected.hostname) && depth < 1) {
+        return resolveFourXFour(redirected, { signal, deadline }, depth + 1);
+      }
+    }
+    if (metaJson.expired || (metaJson.downloadsRemaining !== null && metaJson.downloadsRemaining !== undefined && Number(metaJson.downloadsRemaining) <= 0)) {
+      const error = new Error(metaJson.expired ? 'This 4x4DL link has expired.' : 'This 4x4DL link has reached its download limit.');
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    }
+    if (metaJson.requiresPassword) {
+      const error = new Error('This 4x4DL link requires a password.');
+      error.code = 'PROVIDER_INTERACTION_REQUIRED';
+      throw error;
+    }
+
+    const ticketApi = `${initial.origin}/api/dl/${encodeURIComponent(slug)}/ticket`;
+    const ticketRes = await requestPage(ticketApi, {
+      method: 'POST',
+      body: '{}',
+      timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+      deadline,
+      maxBytes: 128 * 1024,
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        origin: initial.origin,
+        referer: initial.href,
+      },
+      signal,
+    });
+    if (Number(ticketRes.statusCode) < 200 || Number(ticketRes.statusCode) >= 300) {
+      const error = new Error('4x4DL ticket generation failed with HTTP ' + ticketRes.statusCode);
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      error.statusCode = Number(ticketRes.statusCode) || 0;
+      throw error;
+    }
+
+    let ticketJson = null;
+    try { ticketJson = JSON.parse(String(ticketRes.body || '')); } catch (_) {}
+    const streamUrl = String(ticketJson?.streamUrl || '').trim();
+    if (!streamUrl) {
+      const error = new Error('4x4DL did not return a download stream URL.');
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    }
+    const normalizedStream = normalizeHttpsUrl(streamUrl, initial.href);
+    const probe = await probeDriveNextDownload(normalizedStream.href, {
+      signal,
+      deadline,
+      maxRedirects: 5,
+    });
+    if (!probe || !probe.ok || !probe.resolvedUrl) {
+      const error = new Error('4x4DL stream endpoint did not pass direct-file verification.');
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    }
+    const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+    return {
+      resolvedUrl: resolved.href,
+      host: probe.host || resolved.hostname,
+      option: '4x4dl',
+      optionLabel: '4x4DL Direct',
+      via: '4x4dl-ticket',
+      redirects: Number(probe.redirects) || 0,
+      verified: true,
+      filename: String(probe.filename || metaJson.title || '').trim() || extractFilenameFromUrl(resolved.href),
+      contentLength: Number(probe.contentLength) || Number(metaJson.sizeBytes) || 0,
+      contentType: String(probe.contentType || metaJson.mimeType || ''),
+      speedMbps: Number(probe.speedMbps) || 0,
+      pageTitle: String(metaJson.title || '').trim(),
+      sourceProvider: '4x4dl',
+      providerChain: ['4x4dl'],
+      pagesVisited: 2,
+      candidatesChecked: 1,
+    };
+  }
+
   async function resolve(rawUrl, resolveOptions = {}) {
     const signal = resolveOptions.signal;
     const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
@@ -1855,6 +2083,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
     if (sourceProvider === 'download-wrapper') return resolveDownloadWrappers(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'hubcloud') return resolveHubCloud(initial, resolveOptions);
     if (sourceProvider === 'itsfriday') return resolveItsFriday(initial, resolveOptions);
+    if (sourceProvider === '4x4dl') return resolveFourXFour(initial, { ...resolveOptions, deadline });
 
     let current = initial;
     const visited = new Set();
@@ -2157,6 +2386,14 @@ async function withHubCloudProbeLock(rawUrl, task) {
               const result = await probeCandidate(generated, 'cloud', candidate.label);
               if (result) return result;
             }
+            const cloudHtml = String(cloudPage.response.body || '');
+            if (/challenges\.cloudflare\.com\/turnstile|cf-turnstile/i.test(cloudHtml)
+                && /cf_token\s*=\s*['"]\s*['"]|cf-turnstile/i.test(cloudHtml)
+                && !nestedInteractionError) {
+              const gateErr = new Error('This GDFlix Cloud page requires Cloudflare Turnstile verification in your browser before generating a link.');
+              gateErr.code = 'PROVIDER_INTERACTION_REQUIRED';
+              nestedInteractionError = gateErr;
+            }
           } catch (error) {
             if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
           }
@@ -2340,6 +2577,28 @@ async function withHubCloudProbeLock(rawUrl, task) {
         return winner;
       }
 
+      if (/^\/pack\/[A-Za-z0-9_-]+/i.test(current.pathname) && !resolveOptions._packChild) {
+        const packFiles = extractGdflixPackLinks(response.body, current.href, baseDomains);
+        for (const packItem of packFiles.slice(0, 3)) {
+          ensureActive();
+          try {
+            const epResult = await resolve(packItem.href, {
+              ...resolveOptions,
+              _packChild: true,
+            });
+            if (epResult && epResult.resolvedUrl) {
+              epResult.packFiles = packFiles.map(f => f.href);
+              return epResult;
+            }
+          } catch (packError) {
+            if (packError && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(packError.code)) throw packError;
+            if (packError && packError.code === 'PROVIDER_INTERACTION_REQUIRED' && !nestedInteractionError) {
+              nestedInteractionError = packError;
+            }
+          }
+        }
+      }
+
       if (nestedInteractionError) throw nestedInteractionError;
 
       const error = new Error(candidateCount
@@ -2388,9 +2647,12 @@ module.exports = {
   getHubCloudServerPriority,
   isHubCloudHost,
   isItsFridayHost,
+  isFourXFourHost,
   isDriveNextHost,
   isDriveNextLandingHost,
   isDownloadWrapperHost,
+  extractGdflixPackLinks,
+  extractFourXFourPackLinks,
   extractDriveNextCandidates,
   extractDriveNextScriptCandidates,
   extractDriveNextZipDiskCandidates,

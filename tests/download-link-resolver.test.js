@@ -21,6 +21,9 @@ const {
   getHubCloudServerPriority,
   isHubCloudHost,
   isItsFridayHost,
+  isFourXFourHost,
+  extractGdflixPackLinks,
+  extractFourXFourPackLinks,
   classifyResolverSource,
 } = require('../utils/download-link-resolver');
 
@@ -1630,5 +1633,118 @@ test('HubCloud reports downloadQuotaExceeded explicitly when direct workers retu
   await assert.rejects(
     resolver.resolve(hubUrl),
     err => err && err.code === 'NO_WORKING_DOWNLOAD_LINK' && /quota exceeded/i.test(err.message)
+  );
+});
+
+test('4x4DL resolves /dl/<slug> via ticket API and /packs/<slug> expands episode list', async () => {
+  assert.equal(isFourXFourHost('dl.4x4tools.cfd'), true);
+  assert.equal(isFourXFourHost('fake-4x4tools.cfd'), false);
+
+  const packLinks = extractFourXFourPackLinks({
+    items: [
+      { slug: 'ep01slug', title: 'Show.S01E01.1080p.mkv' },
+      { slug: 'ep02slug', title: 'Show.S01E02.1080p.mkv' },
+    ],
+  }, 'https://dl.4x4tools.cfd/packs/pack1');
+  assert.deepEqual(packLinks.map(item => item.href), [
+    'https://dl.4x4tools.cfd/dl/ep01slug',
+    'https://dl.4x4tools.cfd/dl/ep02slug',
+  ]);
+
+  const dlUrl = 'https://dl.4x4tools.cfd/dl/vbe6rft';
+  const streamUrl = 'https://dl.4x4tools.cfd/api/dl/vbe6rft/stream?ticket=tk-123';
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async (url, reqOpts = {}) => {
+      if (url === 'https://dl.4x4tools.cfd/api/packs/pack1') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ items: [{ slug: 'vbe6rft', title: 'Show.S01E01.mkv' }] }),
+        };
+      }
+      if (url === 'https://dl.4x4tools.cfd/api/dl/vbe6rft') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title: 'Show.S01E01.mkv', sizeBytes: 104857600, mimeType: 'video/x-matroska' }),
+        };
+      }
+      if (url === 'https://dl.4x4tools.cfd/api/dl/vbe6rft/ticket' && reqOpts.method === 'POST') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ streamUrl }),
+        };
+      }
+      throw new Error('Unexpected 4x4DL URL: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === streamUrl) {
+        return {
+          ok: true,
+          resolvedUrl: 'https://cdn-edge.4x4tools.cfd/files/Show.S01E01.mkv',
+          host: 'cdn-edge.4x4tools.cfd',
+          filename: 'Show.S01E01.mkv',
+          contentLength: 104857600,
+          contentType: 'video/x-matroska',
+          speedMbps: 84.2,
+        };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const directResult = await resolver.resolve(dlUrl);
+  assert.equal(directResult.verified, true);
+  assert.equal(directResult.sourceProvider, '4x4dl');
+  assert.equal(directResult.filename, 'Show.S01E01.mkv');
+
+  const packResult = await resolver.resolve('https://dl.4x4tools.cfd/packs/pack1');
+  assert.equal(packResult.verified, true);
+  assert.deepEqual(packResult.packFiles, ['https://dl.4x4tools.cfd/dl/vbe6rft']);
+});
+
+test('GDFlix /pack/<id> expands /file/ links and /cloud/ Turnstile reports PROVIDER_INTERACTION_REQUIRED', async () => {
+  const packUrl = 'https://gdflix.dev/pack/b9Be8vz2nk';
+  const ep1 = 'https://gdflix.dev/file/ep1FileId';
+  const cloudPageUrl = 'https://gdflix.dev/cloud/ep1FileId';
+  const directWorker = 'https://worker-ep1.sample.workers.dev/ep1.mkv';
+
+  const extracted = extractGdflixPackLinks(
+    `<div class="list-group"><a href="/file/ep1FileId">Episode 1</a><a href="/file/ep2FileId">Episode 2</a></div>`,
+    packUrl
+  );
+  assert.deepEqual(extracted.map(item => item.href), [
+    'https://gdflix.dev/file/ep1FileId',
+    'https://gdflix.dev/file/ep2FileId',
+  ]);
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === packUrl) return htmlPage(`<a href="/file/ep1FileId">Ep 1</a>`);
+      if (url === ep1) return htmlPage(`<a href="${directWorker}">Fast Cloud DL</a>`);
+      if (url === 'https://gdflix.dev/file/gated123') return htmlPage(`<a href="${cloudPageUrl}">Cloud Download</a>`);
+      if (url === cloudPageUrl) {
+        return htmlPage(`
+          <html><head><script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script></head>
+          <body><div class="cf-turnstile" data-sitekey="0x4AAA"></div><script>const cf_token = "";</script></body></html>
+        `);
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async url => url === directWorker
+      ? { ok: true, resolvedUrl: url, host: 'worker-ep1.sample.workers.dev', filename: 'ep1.mkv', speedMbps: 42 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const packRes = await resolver.resolve(packUrl);
+  assert.equal(packRes.resolvedUrl, directWorker);
+  assert.deepEqual(packRes.packFiles, [ep1]);
+
+  await assert.rejects(
+    resolver.resolve('https://gdflix.dev/file/gated123'),
+    err => err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && /Turnstile/i.test(err.message)
   );
 });

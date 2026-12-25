@@ -90,7 +90,7 @@ async function main() {
     db,
     bot,
     reportError,
-    concurrency: Number(process.env.RESOLVER_WORKER_CONCURRENCY || 2),
+    concurrency: Math.max(1, Number(process.env.RESOLVER_WORKER_CONCURRENCY) || 1),
     pollIntervalMs: Number(process.env.RESOLVER_WORKER_POLL_MS || 1500),
   });
 

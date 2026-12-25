@@ -14,7 +14,7 @@ const INDIAN_SHORTLINK_HOSTS = Object.freeze([
   'shrinkme.io', 'shrinkme.us', 'shrinkme.site', 'shrinkme.cc', 'shrinkme.vip',
   'shrinkme.dev', 'shrinkme.ink', 'shrinkme.click', 'shrinkforearn.in',
   'droplink.co', 'lksfy.in', 'lksfy.com', 'linkshortify.in', 'linkshortify.com',
-  'vplink.in', 'count.vipurl.in', 'jrlinks.in', 'rocklinks.in', 'go.tnshort.net',
+  'vplink.in', 'arolinks.com', 'pipefitter.in', 'count.vipurl.in', 'jrlinks.in', 'rocklinks.in', 'go.tnshort.net',
   'indianshortner.com', '4hi.in', 'btcut.io', 'linkslice.io', 'zshort.io',
   'easy4skip.com', 'lkfms.pro', 'shrinkearn.com', 'clk.wiki', 'clk.kim', 'clk.sh',
   'clk.asia', 'dekhe.click', 'freemodsapp.in', 'seturl.in', 'beinglink.in',
@@ -109,9 +109,10 @@ const SITE_RULES = Object.freeze([
   },
   {
     id: 'vplink',
-    hosts: ['vplink.in', 'techmint.in'],
-    selectors: ['#btn-main', '#gotolink', 'a.get-link', 'button.btn-primary'],
+    hosts: ['vplink.in', 'techmint.in', 'arolinks.com', 'pipefitter.in'],
+    selectors: ['#btn-main', '#gotolink', 'a.get-link', 'button.btn-primary', 'a[href*="get-link"]', 'form#go-link button[type="submit"]'],
     hookTimers: true,
+    hookDate: true,
   },
   {
     id: 'tpi-turnstile',
@@ -238,8 +239,33 @@ const DESTINATION_KEYS = Object.freeze([
   'downloadUrl', 'download_url', 'directUrl', 'direct_url', 'fileUrl', 'file_url',
 ]);
 
+const IDLE_BROWSER_CLOSE_MS = 25_000;
 let sharedBrowserPromise = null;
+let sharedBrowserInstance = null;
+let idleBrowserTimer = null;
+let activeBrowserUsers = 0;
 let browserQueue = Promise.resolve();
+
+function clearIdleBrowserTimer() {
+  if (idleBrowserTimer) {
+    clearTimeout(idleBrowserTimer);
+    idleBrowserTimer = null;
+  }
+}
+
+function scheduleIdleBrowserClose() {
+  clearIdleBrowserTimer();
+  if (activeBrowserUsers > 0 || !sharedBrowserInstance) return;
+  idleBrowserTimer = setTimeout(async () => {
+    idleBrowserTimer = null;
+    if (activeBrowserUsers > 0 || !sharedBrowserInstance) return;
+    const browserToClose = sharedBrowserInstance;
+    sharedBrowserInstance = null;
+    sharedBrowserPromise = null;
+    await browserToClose.close().catch(() => {});
+  }, IDLE_BROWSER_CLOSE_MS);
+  if (typeof idleBrowserTimer.unref === 'function') idleBrowserTimer.unref();
+}
 
 function normalizeHttpUrl(rawValue, baseUrl) {
   const raw = String(rawValue || '').trim();
@@ -1082,12 +1108,23 @@ async function runSerialized(task) {
 }
 
 async function getBrowser(options = {}) {
+  clearIdleBrowserTimer();
   if (options.browser) return { browser: options.browser, owned: false };
   if (typeof options.browserFactory === 'function') {
     return { browser: await options.browserFactory(), owned: true };
   }
   if (sharedBrowserPromise) {
-    try { return { browser: await sharedBrowserPromise, owned: false }; } catch (_) { sharedBrowserPromise = null; }
+    try {
+      const existing = await sharedBrowserPromise;
+      if (existing && existing.connected !== false) {
+        return { browser: existing, owned: false };
+      }
+      sharedBrowserPromise = null;
+      sharedBrowserInstance = null;
+    } catch (_) {
+      sharedBrowserPromise = null;
+      sharedBrowserInstance = null;
+    }
   }
   sharedBrowserPromise = (async () => {
     let puppeteer = options.puppeteer;
@@ -1125,20 +1162,33 @@ async function getBrowser(options = {}) {
       '--disable-dev-shm-usage', '--disable-gpu', '--disable-background-networking',
       '--disable-default-apps', '--disable-extensions', '--disable-sync',
       '--disable-translate', '--no-first-run', '--no-default-browser-check',
+      '--no-zygote', '--renderer-process-limit=1', '--mute-audio',
+      '--disable-features=TranslateUI', '--js-flags=--max-old-space-size=160',
     ];
     if (process.env.PUPPETEER_NO_SANDBOX === '1'
       || (typeof process.getuid === 'function' && process.getuid() === 0)) {
       args.push('--no-sandbox', '--disable-setuid-sandbox');
     }
-    return puppeteer.launch({
+    const launched = await puppeteer.launch({
       headless: true,
       executablePath,
       args,
       defaultViewport: { width: 1280, height: 900 },
     });
+    sharedBrowserInstance = launched;
+    if (typeof launched?.on === 'function') {
+      launched.on('disconnected', () => {
+        if (sharedBrowserInstance === launched) {
+          sharedBrowserInstance = null;
+          sharedBrowserPromise = null;
+        }
+      });
+    }
+    return launched;
   })();
   try { return { browser: await sharedBrowserPromise, owned: false }; } catch (error) {
     sharedBrowserPromise = null;
+    sharedBrowserInstance = null;
     throw error;
   }
 }
@@ -1254,7 +1304,10 @@ async function tryRekoniseApi(sourceUrl, options = {}) {
 
 async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()) {
   return runSerialized(async () => {
-    const { browser, owned } = await getBrowser(options);
+    activeBrowserUsers += 1;
+    clearIdleBrowserTimer();
+    let browser = null;
+    let owned = false;
     let page;
     const networkCandidates = [];
     const timeoutMs = Math.max(5000, Math.min(60000, Number(options.timeoutMs) || 45000));
@@ -1263,6 +1316,7 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
     let lastChallenge = '';
     let lastDiagnostics = null;
     try {
+      ({ browser, owned } = await getBrowser(options));
       page = await browser.newPage();
       if (typeof page.setDefaultNavigationTimeout === 'function') page.setDefaultNavigationTimeout(Math.min(15000, timeoutMs));
       const host = new URL(sourceUrl).hostname;
@@ -1364,8 +1418,10 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
       failure.cause = error;
       throw failure;
     } finally {
+      activeBrowserUsers = Math.max(0, activeBrowserUsers - 1);
       if (page) await page.close().catch(() => {});
       if (owned && browser && typeof browser.close === 'function') await browser.close().catch(() => {});
+      else scheduleIdleBrowserClose();
     }
   });
 }
@@ -1379,7 +1435,6 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
   }
 
   const attempted = new Set();
-  const parsed = new URL(sourceUrl);
   const directCandidates = extractDestinationFromUrl(sourceUrl);
   const directSuccess = await verifyCandidates(directCandidates, sourceUrl, options, attempted);
   if (directSuccess) return directSuccess;
@@ -1389,22 +1444,35 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
   if (apiSuccess) return apiSuccess;
 
   const requestPage = options.requestPage || requestHtmlPage;
+  let browserEntryUrl = sourceUrl;
   try {
-    const response = await requestPage(sourceUrl, {
-      timeoutMs: 12000,
-      maxBytes: 1_500_000,
-      signal: options.signal,
-    });
-    const adlinkflySuccess = await resolveAdlinkflyForm(sourceUrl, response, {
-      ...options,
-      requestPage,
-    });
-    if (adlinkflySuccess) {
-      return makeSuccess(adlinkflySuccess, sourceUrl, 'adlinkfly-form-post', 'AdLinkFly');
+    let staticUrl = sourceUrl;
+    const seenStatic = new Set();
+    for (let hop = 0; hop < 3 && !seenStatic.has(staticUrl); hop += 1) {
+      seenStatic.add(staticUrl);
+      const response = await requestPage(staticUrl, {
+        timeoutMs: 12000,
+        maxBytes: 1_500_000,
+        signal: options.signal,
+      });
+      const adlinkflySuccess = await resolveAdlinkflyForm(staticUrl, response, {
+        ...options,
+        requestPage,
+      });
+      if (adlinkflySuccess) {
+        return makeSuccess(adlinkflySuccess, sourceUrl, 'adlinkfly-form-post', 'AdLinkFly');
+      }
+      const candidates = extractPageCandidates(response && response.body, staticUrl);
+      const staticSuccess = await verifyCandidates(candidates, sourceUrl, options, attempted);
+      if (staticSuccess) return staticSuccess;
+
+      const nextHop = candidates.find(item =>
+        item && item.href && !seenStatic.has(item.href) && isIndianShortlinkSourceUrl(item.href)
+      );
+      if (!nextHop) break;
+      staticUrl = nextHop.href;
+      browserEntryUrl = staticUrl;
     }
-    const candidates = extractPageCandidates(response && response.body, sourceUrl);
-    const staticSuccess = await verifyCandidates(candidates, sourceUrl, options, attempted);
-    if (staticSuccess) return staticSuccess;
   } catch (error) {
     if (error && ['PROVIDER_INTERACTION_REQUIRED', 'REQUEST_ABORTED'].includes(error.code)) {
       throw error;
@@ -1412,10 +1480,13 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
     // Browser execution is the fallback for JS-only providers and changed markup.
   }
 
-  return resolveWithBrowser(sourceUrl, options, attempted);
+  return resolveWithBrowser(browserEntryUrl, options, attempted);
 }
 
 function resetBrowserForTests() {
+  clearIdleBrowserTimer();
+  activeBrowserUsers = 0;
+  sharedBrowserInstance = null;
   sharedBrowserPromise = null;
   browserQueue = Promise.resolve();
 }

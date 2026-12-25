@@ -612,3 +612,50 @@ test('integrates the AdLinkFly form lane before launching the browser fallback',
   assert.equal(result.resolvedUrl, 'https://cdn.example/adlinkfly-final.mkv');
   assert.equal(browserLaunched, false);
 });
+
+test('recognizes arolinks.com & pipefitter.in and traverses multi-hop static shortlinks before launching Chrome', async () => {
+  assert.equal(isIndianShortlinkSourceUrl('https://arolinks.com/k8eh'), true);
+  assert.equal(isIndianShortlinkSourceUrl('https://pipefitter.in/step2'), true);
+
+  let browserLaunched = false;
+  const result = await resolveIndianShortlink('https://arolinks.com/k8eh', {
+    waitMs: 0,
+    requestPage: async (url, options = {}) => {
+      if (url === 'https://arolinks.com/k8eh') {
+        return {
+          statusCode: 200,
+          headers: {},
+          body: '<html><body><a href="https://pipefitter.in/step2">Continue</a></body></html>',
+        };
+      }
+      if (url === 'https://pipefitter.in/step2' && options.method !== 'POST') {
+        return {
+          statusCode: 200,
+          headers: {},
+          body: '<html><body><form id="go-link" method="post" action="/links/go">'
+            + '<input type="hidden" name="_token" value="tok2">'
+            + '<input type="hidden" name="link" value="pay2">'
+            + '</form></body></html>',
+        };
+      }
+      if (url === 'https://pipefitter.in/links/go' && options.method === 'POST') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'success', url: 'https://cdn.example/arolinks-hop.mkv' }),
+        };
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    verifyDownload: async url => url === 'https://cdn.example/arolinks-hop.mkv' ? fakeVerified(url) : null,
+    browserFactory: async () => {
+      browserLaunched = true;
+      throw new Error('Browser should not launch after static multi-hop resolution succeeds.');
+    },
+  });
+
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.provider, 'AdLinkFly');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/arolinks-hop.mkv');
+  assert.equal(browserLaunched, false);
+});

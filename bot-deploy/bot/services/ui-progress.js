@@ -197,6 +197,50 @@ async function safeReply(ctx, text, replyMarkupOrRows, extra = {}) {
   }
 }
 
+function splitTelegramChunks(text, maxLen = 3800) {
+  const raw = String(text || '');
+  if (!raw) return [''];
+  const limit = Math.max(200, Math.min(4000, Number(maxLen) || 3800));
+  if (raw.length <= limit) return [raw];
+
+  const chunks = [];
+  let remaining = raw;
+  while (remaining.length > limit) {
+    let sliceAt = remaining.lastIndexOf('\n', limit);
+    if (sliceAt < Math.floor(limit * 0.4)) {
+      sliceAt = remaining.lastIndexOf(' ', limit);
+    }
+    if (sliceAt < Math.floor(limit * 0.3)) {
+      sliceAt = limit;
+    }
+    chunks.push(remaining.slice(0, sliceAt).trimEnd());
+    remaining = remaining.slice(sliceAt).trimStart();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks.filter(Boolean);
+}
+
+async function safeReplyChunked(ctx, text, replyMarkupOrRows, extra = {}) {
+  const chunks = splitTelegramChunks(text, 3800);
+  let last = null;
+  for (let i = 0; i < chunks.length; i += 1) {
+    const chunk = chunks[i];
+    const markup = i === chunks.length - 1 ? replyMarkupOrRows : undefined;
+    try {
+      last = await safeReply(ctx, chunk, markup, extra);
+    } catch (error) {
+      const msg = String(error?.response?.description || error?.message || '');
+      if (extra?.parse_mode && /can't parse entities|unsupported/i.test(msg)) {
+        const { parse_mode, ...plainExtra } = extra;
+        last = await safeReply(ctx, stripHtmlTags(chunk), markup, plainExtra);
+      } else {
+        throw error;
+      }
+    }
+  }
+  return last;
+}
+
 async function safeEditMessage(ctx, text, replyMarkupOrRows, extra = {}) {
   const reply_markup = normalizeInlineKeyboard(replyMarkupOrRows);
   const emptyFallback = replyMarkupOrRows ? { reply_markup: { inline_keyboard: [] } } : {};
@@ -513,6 +557,8 @@ module.exports = {
   stripHtmlTags,
   stripMarkupStyles,
   safeReply,
+  splitTelegramChunks,
+  safeReplyChunked,
   safeEditMessage,
   createProgressAnimator,
 };

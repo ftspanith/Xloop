@@ -183,3 +183,55 @@ test('bot resolver catalog recognizes rotated GDFlix/HubCloud hosts and extracts
   assert.equal(inspected.status, 'SUCCESS');
   assert.deepEqual(inspected.options, ['Worker Link 1', 'FSL V2']);
 });
+
+test('bot resolver catalog recognizes 4x4DL and inspectUrl extracts GDFlix & 4x4DL pack episodes', async () => {
+  const names = getSupportedSites().map(site => site.name);
+  assert.ok(names.includes('4x4DL'));
+  assert.equal(isConfiguredSourceUrl('https://dl.4x4tools.cfd/dl/vbe6rft'), true);
+  assert.equal(isConfiguredSourceUrl('https://dl.4x4tools.cfd/packs/series1'), true);
+
+  const gdPack = await inspectUrl('https://gdflix.dev/pack/b9Be8vz2nk', {
+    requestPage: async () => ({
+      statusCode: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      body: '<title>GDFlix | Season 1 Pack</title>' +
+        '<a href="/file/ep01">S01E01</a>' +
+        '<a href="/file/ep02">S01E02</a>',
+    }),
+  });
+  assert.equal(gdPack.status, 'SUCCESS');
+  assert.equal(gdPack.provider, 'gdflix-pack');
+  assert.deepEqual(gdPack.files, [
+    'https://gdflix.dev/file/ep01',
+    'https://gdflix.dev/file/ep02',
+  ]);
+
+  const dl4x4 = await inspectUrl('https://dl.4x4tools.cfd/dl/vbe6rft', {
+    requestPage: async url => ({
+      statusCode: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Sample.2026.1080p.mkv',
+        sizeBytes: 2147483648,
+      }),
+    }),
+  });
+  assert.equal(dl4x4.status, 'SUCCESS');
+  assert.equal(dl4x4.provider, '4x4dl');
+  assert.equal(dl4x4.title, 'Sample.2026.1080p.mkv');
+  assert.equal(dl4x4.sizeLabel, '2 GB');
+
+  const pack4x4 = await inspectUrl('https://dl.4x4tools.cfd/packs/pack1', {
+    requestPage: async () => ({
+      statusCode: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Show S01',
+        items: [{ slug: 'ep1', title: 'Show.S01E01.mkv' }],
+      }),
+    }),
+  });
+  assert.equal(pack4x4.status, 'SUCCESS');
+  assert.equal(pack4x4.provider, '4x4dl-pack');
+  assert.deepEqual(pack4x4.files, ['https://dl.4x4tools.cfd/dl/ep1']);
+});

@@ -6,7 +6,7 @@ const {
   formatMaintenanceEndBroadcast,
 } = require('../services/maintenance');
 const { branded, FOOTER, formatAnnouncement } = require('../services/branding');
-const { safeReply, safeEditMessage, escapeHtml, stripHtmlTags } = require('../services/ui-progress');
+const { safeReply, safeReplyChunked, safeEditMessage, escapeHtml, stripHtmlTags } = require('../services/ui-progress');
 const { clearNonAdminUserChats, trackChatMessage } = require('../services/message-expiry');
 const { ADMIN_IDS } = require('../../config/mongo-env');
 const { recoverStaleQueueJobs } = require('../../database/mongo');
@@ -457,8 +457,8 @@ module.exports = function registerAdminCommands(bot, db) {
   bot.command('errorlog', async ctx => {
     if (!await checkAdmin(ctx)) return;
     const items = await db.collection('error_events').find({}).sort({ createdAt: -1 }).limit(10).toArray();
-    const lines = items.map((item, i) => `${i + 1}. ${item.createdAt?.toISOString() || ''}\n${item.stage}\n${item.message}`);
-    return ctx.reply(branded(lines.join('\n\n') || 'No recorded errors.'));
+    const lines = items.map((item, i) => `${i + 1}. ${item.createdAt?.toISOString() || ''}\n${item.stage}\n${String(item.message || '').slice(0, 300)}`);
+    return safeReplyChunked(ctx, branded(lines.join('\n\n') || 'No recorded errors.'), undefined, { disable_web_page_preview: true });
   });
 
   async function startChatCleanAll(ctx, { fullScan = false, minSequentialId = 1 } = {}) {
