@@ -20,7 +20,13 @@ const {
   extractHubCloudServerLinks,
   getHubCloudServerPriority,
   isHubCloudHost,
+  isTmbCloudHost,
   isItsFridayHost,
+  isFourXFourHost,
+  extractGdflixPackLinks,
+  extractFourXFourPackLinks,
+  extractDriveNextPackLinks,
+  extractTmbCloudPackLinks,
   classifyResolverSource,
 } = require('../utils/download-link-resolver');
 
@@ -1484,4 +1490,368 @@ test('GDFlix /zfile/ index pages expand and HubCloud single-atob links decode sa
   assert.equal(cleanOptions[0].label, 'CLOUD DOWNLOAD [R2]');
   assert.equal(cleanOptions[0].optionType, 'cloud');
   assert.equal(classifyResolverSource('gdflix.xyz', createDownloadLinkResolver().baseDomains, []), 'gdflix');
+});
+
+test('GDFlix extracts workers.dev links, inline script worker URLs, and extra server labels beyond 7 candidates', async () => {
+  const pageUrl = 'https://gdflix.lol/file/many-workers';
+  const w1 = 'https://worker-one.sample.workers.dev/dl/film.mkv';
+  const w2 = 'https://worker-two.sample.workers.dev/dl/film.mkv';
+  const scriptWorker = 'https://cdn-script.sample.workers.dev/dl/film.mkv';
+  const fslSrv = 'https://fsl-srv.example/film.mkv';
+  const html = [
+    `<a href="https://instant.example/1">Instant DL</a>`,
+    `<a href="https://fast.example/1">Fast DL</a>`,
+    `<a href="https://cloud.example/1">Cloud Download</a>`,
+    `<a href="https://direct.example/1">Direct DL</a>`,
+    `<a href="${w1}">Worker Link 1</a>`,
+    `<a href="${w2}">Server 2</a>`,
+    `<a href="${fslSrv}">FSL Server</a>`,
+    `<a href="https://hubcdn.example/1">HubCDN</a>`,
+    `<a href="https://telegram.me/joinchat/ignored">Telegram</a>`,
+    `<script>const hiddenMirror = "${scriptWorker}";</script>`,
+  ].join('');
+
+  const extracted = extractDownloadOptions(html, pageUrl);
+  assert.ok(extracted.some(item => item.href === w1 && item.optionType === 'worker'));
+  assert.ok(extracted.some(item => item.href === w2 && item.optionType === 'worker'));
+  assert.ok(extracted.some(item => item.href === scriptWorker && item.optionType === 'worker'));
+  assert.ok(extracted.some(item => item.href === fslSrv && item.optionType === 'server'));
+  assert.equal(extracted.some(item => /telegram\.me/.test(item.href)), false);
+
+  const probed = [];
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async () => htmlPage(html),
+    probeDownload: async url => {
+      probed.push(url);
+      if (url === scriptWorker) {
+        return { ok: true, resolvedUrl: url, host: 'cdn-script.sample.workers.dev', redirects: 0, speedMbps: 88.4 };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.ok(probed.length >= 9, 'checks more than the legacy 7-candidate limit');
+  assert.equal(result.resolvedUrl, scriptWorker);
+  assert.equal(result.option, 'worker');
+});
+
+test('GDFlix 302 into rotated HubCloud delegates cleanly and HubCloud force-scrapes intermediate HTML mirror pages', async () => {
+  const gdUrl = 'https://gdflix.click/file/redirect-to-hub';
+  const hubUrl = 'https://hubcloud.dad/drive/force123';
+  const hubGen = 'https://hub.gamerxyt.com/hubcloud.php?host=hubcloud&id=force123';
+  const mirrorLanding = 'https://mirror-wrap.sample.workers.dev/view/force123';
+  const finalWorker = 'https://pub-force.sample.r2.dev/Forced.Movie.2026.1080p.mkv';
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === gdUrl) return { statusCode: 302, headers: { location: hubUrl }, body: '' };
+      if (url === hubUrl) return htmlPage(`<a id="download" href="${hubGen}">Continue</a>`);
+      if (url === hubGen) {
+        return htmlPage(`<div class="card"><a href="${mirrorLanding}">Worker Link 1</a></div>`);
+      }
+      if (url === mirrorLanding) {
+        return htmlPage(`<a class="btn btn-success" href="${finalWorker}">Download Direct</a>`);
+      }
+      throw new Error('Unexpected page: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === mirrorLanding) return { ok: false, statusCode: 200, reason: 'not-a-file-response' };
+      if (url === finalWorker) {
+        return { ok: true, resolvedUrl: url, host: 'pub-force.sample.r2.dev', redirects: 0, speedMbps: 72.1 };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(gdUrl);
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, finalWorker);
+  assert.equal(result.filename, 'Forced.Movie.2026.1080p.mkv');
+});
+
+test('GDFlix /wfile/ index expands ?type=1 subtabs with clean CF Worker labels and strips GDFlix | / HubCloud wrapper titles', async () => {
+  const pageUrl = 'https://new12.gdflix.io/file/wfile-subtab';
+  const wfileUrl = 'https://new12.gdflix.io/wfile/wfile-subtab';
+  const type1Url = 'https://new12.gdflix.io/wfile/wfile-subtab?type=1';
+  const deadWorker = 'https://dead-w.sample.workers.dev/hash/new12.gdflix.io/Movie.mkv';
+  const liveWorker = 'https://live-w.sample.workers.dev/hash/new12.gdflix.io/Movie.mkv';
+
+  const gdMeta = extractPageMediaMeta(
+    '<html><head><title>GDFlix | Clean.Film.2026.mkv</title></head><body><h3>File Information</h3></body></html>'
+  );
+  assert.equal(gdMeta.title, 'Clean.Film.2026.mkv');
+
+  const hubMeta = extractPageMediaMeta(
+    '<h2><div class="card"><div class="card-header">Clean.Hub.2026.mkv</div><div class="card-body">File Size 12.5 GB</div></div></h2>'
+  );
+  assert.equal(hubMeta.title, 'Clean.Hub.2026.mkv');
+  assert.equal(hubMeta.pageSize, '12.5GB');
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) return htmlPage(`<a href="${wfileUrl}">GD Index Links</a>`);
+      if (url === wfileUrl) {
+        return htmlPage([
+          `<a class="btn btn-outline-info" href="${type1Url}">Server 1</a>`,
+          `<a class="btn btn-success" href="${deadWorker}">Download</a>`,
+        ].join(''));
+      }
+      if (url === type1Url) {
+        return htmlPage(`<a class="btn btn-success" href="${liveWorker}">Download</a>`);
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === liveWorker) {
+        return { ok: true, resolvedUrl: url, host: 'live-w.sample.workers.dev', redirects: 0, speedMbps: 50.5 };
+      }
+      return { ok: false, statusCode: 403, reason: 'http-status' };
+    },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, liveWorker);
+  assert.equal(result.optionLabel, 'CF Worker');
+});
+
+test('HubCloud reports downloadQuotaExceeded explicitly when direct workers return HTTP 403 quota limit', async () => {
+  const hubUrl = 'https://hubcloud.mov/video/quota123';
+  const genUrl = 'https://gamerxyt.com/hubcloud.php?host=hubvid&id=quota123';
+  const workerUrl = 'https://quota.sample.workers.dev/hash/Film.mkv';
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === hubUrl) return htmlPage(`<a href="${genUrl}">Generate Direct Download Link</a>`);
+      if (url === genUrl) return htmlPage(`<a href="${workerUrl}">Download File [10 GB]</a>`);
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async () => ({ ok: false, statusCode: 403, reason: 'download-quota-exceeded' }),
+  });
+
+  await assert.rejects(
+    resolver.resolve(hubUrl),
+    err => err && err.code === 'NO_WORKING_DOWNLOAD_LINK' && /quota exceeded/i.test(err.message)
+  );
+});
+
+test('4x4DL resolves /dl/<slug> via ticket API and /packs/<slug> expands episode list', async () => {
+  assert.equal(isFourXFourHost('dl.4x4tools.cfd'), true);
+  assert.equal(isFourXFourHost('fake-4x4tools.cfd'), false);
+
+  const packLinks = extractFourXFourPackLinks({
+    items: [
+      { slug: 'ep01slug', title: 'Show.S01E01.1080p.mkv' },
+      { slug: 'ep02slug', title: 'Show.S01E02.1080p.mkv' },
+    ],
+  }, 'https://dl.4x4tools.cfd/packs/pack1');
+  assert.deepEqual(packLinks.map(item => item.href), [
+    'https://dl.4x4tools.cfd/dl/ep01slug',
+    'https://dl.4x4tools.cfd/dl/ep02slug',
+  ]);
+
+  const dlUrl = 'https://dl.4x4tools.cfd/dl/vbe6rft';
+  const streamUrl = 'https://dl.4x4tools.cfd/api/dl/vbe6rft/stream?ticket=tk-123';
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async (url, reqOpts = {}) => {
+      if (url === 'https://dl.4x4tools.cfd/api/packs/pack1') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ items: [{ slug: 'vbe6rft', title: 'Show.S01E01.mkv' }] }),
+        };
+      }
+      if (url === 'https://dl.4x4tools.cfd/api/dl/vbe6rft') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title: 'Show.S01E01.mkv', sizeBytes: 104857600, mimeType: 'video/x-matroska' }),
+        };
+      }
+      if (url === 'https://dl.4x4tools.cfd/api/dl/vbe6rft/ticket' && reqOpts.method === 'POST') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ streamUrl }),
+        };
+      }
+      throw new Error('Unexpected 4x4DL URL: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === streamUrl) {
+        return {
+          ok: true,
+          resolvedUrl: 'https://cdn-edge.4x4tools.cfd/files/Show.S01E01.mkv',
+          host: 'cdn-edge.4x4tools.cfd',
+          filename: 'Show.S01E01.mkv',
+          contentLength: 104857600,
+          contentType: 'video/x-matroska',
+          speedMbps: 84.2,
+        };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const directResult = await resolver.resolve(dlUrl);
+  assert.equal(directResult.verified, true);
+  assert.equal(directResult.sourceProvider, '4x4dl');
+  assert.equal(directResult.filename, 'Show.S01E01.mkv');
+
+  const packResult = await resolver.resolve('https://dl.4x4tools.cfd/packs/pack1');
+  assert.equal(packResult.verified, true);
+  assert.deepEqual(packResult.packFiles, ['https://dl.4x4tools.cfd/dl/vbe6rft']);
+});
+
+test('GDFlix /pack/<id> expands /file/ links and /cloud/ Turnstile reports PROVIDER_INTERACTION_REQUIRED', async () => {
+  const packUrl = 'https://gdflix.dev/pack/b9Be8vz2nk';
+  const ep1 = 'https://gdflix.dev/file/ep1FileId';
+  const cloudPageUrl = 'https://gdflix.dev/cloud/ep1FileId';
+  const directWorker = 'https://worker-ep1.sample.workers.dev/ep1.mkv';
+
+  const extracted = extractGdflixPackLinks(
+    `<div class="list-group"><a href="/file/ep1FileId">Episode 1</a><a href="/file/ep2FileId">Episode 2</a></div>`,
+    packUrl
+  );
+  assert.deepEqual(extracted.map(item => item.href), [
+    'https://gdflix.dev/file/ep1FileId',
+    'https://gdflix.dev/file/ep2FileId',
+  ]);
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === packUrl) return htmlPage(`<a href="/file/ep1FileId">Ep 1</a>`);
+      if (url === ep1) return htmlPage(`<a href="${directWorker}">Fast Cloud DL</a>`);
+      if (url === 'https://gdflix.dev/file/gated123') return htmlPage(`<a href="${cloudPageUrl}">Cloud Download</a>`);
+      if (url === cloudPageUrl) {
+        return htmlPage(`
+          <html><head><script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script></head>
+          <body><div class="cf-turnstile" data-sitekey="0x4AAA"></div><script>const cf_token = "";</script></body></html>
+        `);
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async url => url === directWorker
+      ? { ok: true, resolvedUrl: url, host: 'worker-ep1.sample.workers.dev', filename: 'ep1.mkv', speedMbps: 42 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const packRes = await resolver.resolve(packUrl);
+  assert.equal(packRes.resolvedUrl, directWorker);
+  assert.deepEqual(packRes.packFiles, [ep1]);
+
+  await assert.rejects(
+    resolver.resolve('https://gdflix.dev/file/gated123'),
+    err => err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && /Turnstile/i.test(err.message)
+  );
+});
+
+test('HubCloud TBOX extracts JSON-escaped workers and play4u R2 URLs while skipping app-store links', async () => {
+  const hubUrl = 'https://hubcloud.mov/drive/tbox1';
+  const genUrl = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=tbox1';
+  const tboxUrl = 'https://hubcloud.mov/drive/zd/tboxtok';
+  const r2Url = 'https://pub-r2.example.r2.dev/movie.mkv';
+  const tboxWorker = 'https://ddl2.tbox-test.workers.dev/hash/movie.mkv.zip';
+  const play4uB64 = Buffer.from(r2Url, 'utf8').toString('base64');
+  const probedUrls = [];
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === hubUrl) return htmlPage(`<a href="${genUrl}">Generate Direct Download Link</a>`);
+      if (url === genUrl) {
+        return htmlPage([
+          `<a href="${tboxUrl}">Download [TBOX Server]</a>`,
+          `<a href="https://hubcloud.mov/play4u/index.html?u=${encodeURIComponent(play4uB64)}">Watch Online</a>`,
+        ].join(''));
+      }
+      if (url === tboxUrl) {
+        return htmlPage([
+          `<a href="https://play.google.com/store/apps/details?id=com.rarlab.rar">Android · RAR</a>`,
+          `<a href="https://www.win-rar.com/download.html">Windows · WinRAR</a>`,
+          `<script>var S = {"state":"ready","link":"${tboxWorker.replace(/\//g, '\\/')}"};</script>`,
+        ].join(''));
+      }
+      throw new Error('Unexpected page: ' + url);
+    },
+    probeDownload: async url => {
+      probedUrls.push(url);
+      if (url === tboxWorker) {
+        return { ok: true, resolvedUrl: url, host: 'ddl2.tbox-test.workers.dev', filename: 'movie.mkv.zip', speedMbps: 88 };
+      }
+      if (url === r2Url) {
+        return { ok: true, resolvedUrl: url, host: 'pub-r2.example.r2.dev', filename: 'movie.mkv', speedMbps: 65 };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(hubUrl);
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, tboxWorker);
+  assert.equal(probedUrls.some(u => /play\.google\.com|win-rar\.com/.test(u)), false);
+  assert.ok(probedUrls.includes(r2Url));
+});
+
+test('GDFlix /wfile/ rotates to ?type=2 when initial & ?type=1 workers return HTTP 403', async () => {
+  const pageUrl = 'https://new12.gdflix.io/file/rotate1';
+  const wfileUrl = 'https://new12.gdflix.io/wfile/rotate1';
+  const type1Url = 'https://new12.gdflix.io/wfile/rotate1?type=1';
+  const type2Url = 'https://new12.gdflix.io/wfile/rotate1?type=2';
+  const dead0 = 'https://w0.sample.workers.dev/film.mkv';
+  const dead1 = 'https://w1.sample.workers.dev/film.mkv';
+  const live2 = 'https://w2.sample.workers.dev/film.mkv';
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) return htmlPage(`<a href="${wfileUrl}">GD Index Links</a>`);
+      if (url === wfileUrl) return htmlPage(`<a href="${type1Url}">Server 1</a><a href="${dead0}">Download</a>`);
+      if (url === type1Url) return htmlPage(`<a href="${dead1}">Download</a>`);
+      if (url === type2Url) return htmlPage(`<a href="${live2}">Download</a>`);
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async url => url === live2
+      ? { ok: true, resolvedUrl: url, host: 'w2.sample.workers.dev', filename: 'film.mkv', speedMbps: 75 }
+      : { ok: false, statusCode: 403, reason: 'http-status' },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, live2);
+});
+
+test('TMBCloud /drivepacks/ extracts /download/ episodes and Turnstile files report PROVIDER_INTERACTION_REQUIRED', async () => {
+  assert.equal(isTmbCloudHost('tmbcloud.dev'), true);
+  assert.equal(isTmbCloudHost('tmbcloud.lol'), true);
+  assert.equal(isTmbCloudHost('not-tmbcloud.dev'), false);
+
+  const packHtml = `<a href="https://tmbcloud.lol/download/EP01">Ep 1</a><a href="https://tmbcloud.lol/download/EP02">Ep 2</a>`;
+  assert.deepEqual(
+    extractTmbCloudPackLinks(packHtml, 'https://tmbcloud.lol/links/pack1').map(x => x.href),
+    ['https://tmbcloud.lol/download/EP01', 'https://tmbcloud.lol/download/EP02']
+  );
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === 'https://tmbcloud.dev/drivepacks/P1') return { statusCode: 302, headers: { location: 'https://tmbcloud.lol/links/pack1' }, body: '' };
+      if (url === 'https://tmbcloud.lol/links/pack1') return htmlPage(packHtml);
+      if (url === 'https://tmbcloud.lol/download/EP01' || url === 'https://tmbcloud.lol/download/EP02') {
+        return htmlPage(`<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script><script>let cf_turnstile_response="";</script>`);
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async () => ({ ok: false }),
+  });
+
+  await assert.rejects(
+    resolver.resolve('https://tmbcloud.dev/drivepacks/P1'),
+    err => err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && /TMBCloud/i.test(err.message)
+  );
 });

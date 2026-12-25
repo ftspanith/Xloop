@@ -408,7 +408,9 @@ function isGdflixResolverUrl(value) {
       'hubcloud.day', 'hubcloud.lat', 'hubcloud.ink',
       'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
       'drivehub.cfd', 'drivehub.vip',
+      'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.cloud', 'tmbcloud.lol',
       'drivenext.cfd', 'drivenext.store',
+      '4x4tools.cfd',
     ];
     return hostname === 'itsfriday.apexes.workers.dev'
       || resolverDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain));
@@ -623,6 +625,8 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
           else if (/filepress|fpgo/.test(hn)) hostLabel = 'FilePress';
           else if (/filebee/.test(hn)) hostLabel = 'FileBee';
           else if (/drivenext/.test(hn)) hostLabel = 'DriveNext';
+          else if (/4x4tools/.test(hn))  hostLabel = '4x4DL';
+          else if (/tmbcloud/.test(hn))  hostLabel = 'TMBCloud';
           else if (/appdrive/.test(hn)) hostLabel = 'AppDrive';
           else if (/drivehub/.test(hn)) hostLabel = 'DriveHub';
           else if (/pixeldrain/.test(hn)) hostLabel = 'PixelDrain';
