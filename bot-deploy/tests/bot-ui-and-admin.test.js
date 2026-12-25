@@ -1111,3 +1111,50 @@ test('retryTelegramCall retries transient ECONNRESET startup errors and fails fa
   );
   assert.equal(fatalCalls, 1);
 });
+
+test('multi-link /b submissions tag the exact user message and label each queued card', async () => {
+  const db = createInMemoryDb();
+  const bot = createFakeBot();
+  registerUserCommands(bot, db);
+
+  const ctx = await bot.dispatchCommand('b', {
+    from: { id: 888 },
+    chat: { id: 888, type: 'private' },
+    message: {
+      text: '/b https://gdflix.dev/file/one123 https://hubcloud.foo/drive/two456',
+      message_id: 777,
+    },
+  });
+
+  assert.equal(ctx.replies.length, 2);
+  assert.deepEqual(ctx.replies[0].extra.reply_parameters, {
+    message_id: 777,
+    allow_sending_without_reply: true,
+  });
+  assert.deepEqual(ctx.replies[1].extra.reply_parameters, {
+    message_id: 777,
+    allow_sending_without_reply: true,
+  });
+  assert.ok(ctx.replies[0].text.includes('[1/2] gdflix.dev'));
+  assert.ok(ctx.replies[1].text.includes('[2/2] hubcloud.foo'));
+
+  const jobs = await db.collection('jobs').find({}).toArray();
+  assert.equal(jobs.length, 2);
+  assert.equal(jobs[0].sourceMessageId, 777);
+  assert.equal(jobs[0].batchLabel, '[1/2] gdflix.dev');
+  assert.equal(jobs[1].batchLabel, '[2/2] hubcloud.foo');
+
+  const { replyWithFallback } = require('../bot/services/ui-progress');
+  const seenExtras = [];
+  const res = await replyWithFallback(async extra => {
+    seenExtras.push(extra);
+    if (extra.reply_parameters) {
+      const err = new Error('Bad Request: reply_parameters unsupported');
+      err.response = { error_code: 400 };
+      throw err;
+    }
+    return { message_id: 99 };
+  }, { reply_parameters: { message_id: 555, allow_sending_without_reply: true }, parse_mode: 'HTML' });
+  assert.equal(res.message_id, 99);
+  assert.equal(seenExtras[1].reply_to_message_id, 555);
+});

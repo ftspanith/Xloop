@@ -1480,6 +1480,12 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
     // Browser execution is the fallback for JS-only providers and changed markup.
   }
 
+  if (options.allowBrowser === false) {
+    const error = new Error('This shortlink requires headless Chrome and has been handed off to the Render background worker.');
+    error.code = 'BROWSER_WORKER_REQUIRED';
+    throw error;
+  }
+
   return resolveWithBrowser(browserEntryUrl, options, attempted);
 }
 

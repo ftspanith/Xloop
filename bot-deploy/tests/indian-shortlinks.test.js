@@ -659,3 +659,20 @@ test('recognizes arolinks.com & pipefitter.in and traverses multi-hop static sho
   assert.equal(result.resolvedUrl, 'https://cdn.example/arolinks-hop.mkv');
   assert.equal(browserLaunched, false);
 });
+
+test('allowBrowser=false throws BROWSER_WORKER_REQUIRED instead of launching Chrome on serverless', async () => {
+  let browserLaunched = false;
+  await assert.rejects(
+    resolveIndianShortlink('https://gplinks.co/js-only', {
+      allowBrowser: false,
+      requestPage: async () => ({ statusCode: 200, headers: {}, body: '<html><body><div id="wait">Please wait</div></body></html>' }),
+      verifyDownload: async () => null,
+      browserFactory: async () => {
+        browserLaunched = true;
+        throw new Error('Must not launch Chrome when allowBrowser=false');
+      },
+    }),
+    err => err && err.code === 'BROWSER_WORKER_REQUIRED'
+  );
+  assert.equal(browserLaunched, false);
+});

@@ -123,6 +123,7 @@ function buildProgressText({
   frameIndex = 0,
   jobCount = 1,
   quoteIndex = 0,
+  itemLabel = '',
 } = {}) {
   const stages = mode === 'verify' ? VERIFY_STAGES : RESOLVE_STAGES;
   const stage = stages[Math.max(0, Math.min(stages.length - 1, stageIndex))];
@@ -131,9 +132,11 @@ function buildProgressText({
   const title = mode === 'verify' ? 'Xloop Link Verifier' : 'Xloop Link Resolver';
   const quote = pickQuote(quoteIndex);
   const queueNote = jobCount > 1 ? `Queue: ${jobCount} links` : '';
+  const safeItemLabel = String(itemLabel || '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
   const lines = [
     `<b>${escapeHtml(title)}</b>`,
+    ...(safeItemLabel ? [`<code>${escapeHtml(safeItemLabel)}</code>`] : []),
     '',
     `${spinner} <code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}</b>`,
     `<i>${escapeHtml(stage.status)}</i>`,
@@ -184,14 +187,66 @@ function isStyleOrMarkupError(error) {
   return /style|button|reply_markup|inline_keyboard/i.test(desc);
 }
 
+function extractReplyMessageId(ctxOrId) {
+  if (typeof ctxOrId === 'number' || typeof ctxOrId === 'string') {
+    const id = Number(ctxOrId);
+    return Number.isSafeInteger(id) && id > 0 ? id : 0;
+  }
+  const id = Number(ctxOrId?.message?.message_id ?? ctxOrId?.message_id);
+  return Number.isSafeInteger(id) && id > 0 ? id : 0;
+}
+
+function withReplyTo(ctxOrId, extra = {}) {
+  if (extra.reply_parameters || extra.reply_to_message_id) return extra;
+  const messageId = extractReplyMessageId(ctxOrId);
+  if (!messageId) return extra;
+  return {
+    ...extra,
+    reply_parameters: {
+      message_id: messageId,
+      allow_sending_without_reply: true,
+    },
+  };
+}
+
+function isReplyParamError(error) {
+  const desc = String(error?.response?.description || error?.description || error?.message || '');
+  return /reply_parameters|message to be replied not found|reply_to_message_id/i.test(desc);
+}
+
+async function replyWithFallback(sendFn, extra = {}) {
+  try {
+    return await sendFn(extra);
+  } catch (error) {
+    if (extra?.reply_parameters && isReplyParamError(error)) {
+      const { reply_parameters, ...rest } = extra;
+      const legacyId = Number(reply_parameters.message_id);
+      if (Number.isSafeInteger(legacyId) && legacyId > 0) {
+        try {
+          return await sendFn({ ...rest, reply_to_message_id: legacyId });
+        } catch (legacyErr) {
+          if (isReplyParamError(legacyErr)) {
+            return sendFn(rest);
+          }
+          throw legacyErr;
+        }
+      }
+      return sendFn(rest);
+    }
+    throw error;
+  }
+}
+
 async function safeReply(ctx, text, replyMarkupOrRows, extra = {}) {
   const reply_markup = normalizeInlineKeyboard(replyMarkupOrRows);
+  const fullExtra = withReplyTo(ctx, { ...extra, ...(reply_markup ? { reply_markup } : {}) });
   try {
-    return await ctx.reply(text, { ...extra, ...(reply_markup ? { reply_markup } : {}) });
+    return await replyWithFallback(opts => ctx.reply(text, opts), fullExtra);
   } catch (error) {
     if (reply_markup && isStyleOrMarkupError(error)) {
       const stripped = stripMarkupStyles(reply_markup);
-      return ctx.reply(text, { ...extra, ...(stripped ? { reply_markup: stripped } : {}) });
+      const strippedExtra = withReplyTo(ctx, { ...extra, ...(stripped ? { reply_markup: stripped } : {}) });
+      return replyWithFallback(opts => ctx.reply(text, opts), strippedExtra);
     }
     throw error;
   }
@@ -462,6 +517,7 @@ function createProgressAnimator({
   jobId,
   mode = 'resolve',
   intervalMs = 2600,
+  itemLabel = '',
 } = {}) {
   if (!bot?.telegram?.editMessageText || !chatId || !messageId) {
     return { start() {}, async stop() {} };
@@ -487,6 +543,7 @@ function createProgressAnimator({
       jobCount: 1,
       jobIds: [jobId],
       quoteIndex: seed + Math.floor(tick / 2),
+      itemLabel,
     });
     const reply_markup = buildProgressReplyMarkup([jobId], { includeStyles });
     try {
@@ -556,6 +613,8 @@ module.exports = {
   escapeHtml,
   stripHtmlTags,
   stripMarkupStyles,
+  withReplyTo,
+  replyWithFallback,
   safeReply,
   splitTelegramChunks,
   safeReplyChunked,

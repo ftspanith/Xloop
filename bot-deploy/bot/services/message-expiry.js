@@ -361,7 +361,7 @@ async function playVanishAnimation({
   return editedAny;
 }
 
-function createExpiryManager({ db, bot, delayMs = AUTO_DELETE_DELAY_MS, vanishFrameDelayMs } = {}) {
+function createExpiryManager({ db, bot, delayMs = AUTO_DELETE_DELAY_MS, vanishFrameDelayMs, persistenceOnly = false } = {}) {
   const timers = new Set();
   const effectiveDelay = Math.max(0, Number(delayMs) || 0);
   const effectiveVanishDelay = Number.isFinite(Number(vanishFrameDelayMs))
@@ -465,6 +465,10 @@ function createExpiryManager({ db, bot, delayMs = AUTO_DELETE_DELAY_MS, vanishFr
       insertedId = saved?.insertedId || null;
     } catch {
       // Still schedule in-memory timer even if DB lacks message_expiry collection.
+    }
+
+    if (persistenceOnly && insertedId) {
+      return true;
     }
 
     const timer = setTimeout(async () => {

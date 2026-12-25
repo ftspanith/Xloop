@@ -6,9 +6,13 @@ const { branded } = require('../services/branding');
 const {
   buildResultCardText,
   buildResultButtons,
+  buildProgressText,
+  buildProgressReplyMarkup,
   formatHeadlineLine,
   createProgressAnimator,
   stripHtmlTags,
+  withReplyTo,
+  replyWithFallback,
 } = require('../services/ui-progress');
 const { AUTO_DELETE_DELAY_MS, createExpiryManager, trackChatMessage } = require('../services/message-expiry');
 
@@ -75,13 +79,21 @@ function createResolverWorker({
   leaseMs = 5 * 60 * 1000,
   concurrency = 1,
   autoDeleteDelayMs = AUTO_DELETE_DELAY_MS,
+  allowBrowser = true,
+  persistenceOnlyExpiry = false,
+  onBrowserDeferred = null,
 } = {}) {
   if (!db || !bot) throw new TypeError('Resolver worker requires db and bot.');
 
   const workerId = randomUUID();
   const controllers = new Set();
   const waiters = new Set();
-  const expiryManager = createExpiryManager({ db, bot, delayMs: autoDeleteDelayMs });
+  const expiryManager = createExpiryManager({
+    db,
+    bot,
+    delayMs: autoDeleteDelayMs,
+    persistenceOnly: persistenceOnlyExpiry,
+  });
   let started = false;
   let stopped = false;
   let loops = [];
@@ -104,13 +116,15 @@ function createResolverWorker({
 
   async function claimNext() {
     const now = new Date();
+    const filter = {
+      ...(allowBrowser ? {} : { workerTarget: { $ne: 'render' } }),
+      $or: [
+        { status: 'pending' },
+        { status: 'processing', lockUntil: { $lt: now } },
+      ],
+    };
     const claimed = await db.collection('queue').findOneAndUpdate(
-      {
-        $or: [
-          { status: 'pending' },
-          { status: 'processing', lockUntil: { $lt: now } },
-        ],
-      },
+      filter,
       {
         $set: {
           status: 'processing',
@@ -188,11 +202,15 @@ function createResolverWorker({
       let shouldRetryPlainSend = false;
       for (const reply_markup of variants) {
         try {
-          const sent = await bot.telegram.sendMessage(targetChatId, body, {
+          const sendOpts = withReplyTo(job.sourceMessageId, {
             disable_web_page_preview: true,
             ...(mode ? { parse_mode: mode } : {}),
             ...(reply_markup ? { reply_markup } : {}),
           });
+          const sent = await replyWithFallback(
+            opts => bot.telegram.sendMessage(targetChatId, body, opts),
+            sendOpts
+          );
           return {
             status: 'sent',
             chatId: targetChatId,
@@ -238,6 +256,7 @@ function createResolverWorker({
       messageId: job.statusMessageId,
       jobId,
       mode: job.mode === 'verify' ? 'verify' : 'resolve',
+      itemLabel: job.batchLabel || '',
     });
 
     try {
@@ -245,10 +264,58 @@ function createResolverWorker({
       animator.start();
 
       const runner = job.mode === 'verify' ? verify : resolve;
-      const result = await runner(job.sourceUrl, { signal: controller.signal, telegramId: job.telegramId, db });
+      const result = await runner(job.sourceUrl, {
+        signal: controller.signal,
+        telegramId: job.telegramId,
+        db,
+        allowBrowser,
+      });
       const durationMs = Date.now() - startedAt;
 
       await animator.stop();
+
+      if (!allowBrowser && result?.code === 'BROWSER_WORKER_REQUIRED') {
+        await db.collection('queue').updateOne(
+          { jobId, workerId },
+          {
+            $set: { status: 'pending', workerTarget: 'render', updatedAt: new Date() },
+            $unset: { lockUntil: '', lockedAt: '', workerId: '' },
+          }
+        );
+        await updateJob(jobId, {
+          status: 'queued',
+          workerTarget: 'render',
+          deferredReason: 'browser-required',
+        });
+        if (job.chatId && job.statusMessageId && typeof bot?.telegram?.editMessageText === 'function') {
+          const handoffText = buildProgressText({
+            mode: job.mode === 'verify' ? 'verify' : 'resolve',
+            stageIndex: 1,
+            frameIndex: 2,
+            jobCount: 1,
+            quoteIndex: 1,
+            itemLabel: job.batchLabel
+              ? `${job.batchLabel} · Cloud Chrome`
+              : 'Handed off to Chrome worker',
+          });
+          const handoffMarkup = buildProgressReplyMarkup([jobId], { includeStyles: true });
+          await bot.telegram.editMessageText(
+            job.chatId,
+            job.statusMessageId,
+            undefined,
+            handoffText,
+            {
+              parse_mode: 'HTML',
+              disable_web_page_preview: true,
+              ...(handoffMarkup ? { reply_markup: handoffMarkup } : {}),
+            }
+          ).catch(() => {});
+        }
+        if (typeof onBrowserDeferred === 'function') {
+          await Promise.resolve(onBrowserDeferred(job)).catch(() => {});
+        }
+        return;
+      }
 
       if (result.status === 'SUCCESS' && result.verified === true && typeof result.resolvedUrl === 'string' && /^https:\/\//i.test(result.resolvedUrl)) {
         const metadata = persistableMetadata(result);

@@ -8,12 +8,17 @@ async function enqueueJob(db, ctx, sourceUrl, options = {}) {
   const now = new Date();
   const chatId = options.chatId ?? ctx.chat?.id ?? ctx.from.id;
   const statusMessageId = options.statusMessageId ?? null;
+  const rawSourceMsgId = Number(options.sourceMessageId ?? ctx?.message?.message_id);
+  const sourceMessageId = Number.isSafeInteger(rawSourceMsgId) && rawSourceMsgId > 0 ? rawSourceMsgId : null;
+  const batchLabel = options.batchLabel ? String(options.batchLabel).slice(0, 80) : null;
 
   const job = {
     jobId,
     telegramId: ctx.from.id,
     chatId,
     statusMessageId,
+    sourceMessageId,
+    ...(batchLabel ? { batchLabel } : {}),
     username: ctx.from.username || null,
     sourceUrl,
     mode,
@@ -30,6 +35,8 @@ async function enqueueJob(db, ctx, sourceUrl, options = {}) {
       telegramId: ctx.from.id,
       chatId,
       statusMessageId,
+      sourceMessageId,
+      ...(batchLabel ? { batchLabel } : {}),
       sourceUrl,
       mode,
       status: 'pending',

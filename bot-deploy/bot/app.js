@@ -6,7 +6,7 @@ const { trackUser } = require('./middleware/user-tracker');
 const { isAdmin } = require('./services/access');
 const { getMaintenanceState, formatMaintenanceUserNotice } = require('./services/maintenance');
 const { trackChatMessage } = require('./services/message-expiry');
-const { stripHtmlTags } = require('./services/ui-progress');
+const { stripHtmlTags, withReplyTo } = require('./services/ui-progress');
 const { reportError } = require('./services/error-monitor');
 const registerUserCommands = require('./commands/user');
 const registerAdminCommands = require('./commands/admin');
@@ -80,8 +80,9 @@ async function createConfiguredBot(db, options = {}) {
           await ctx.answerCbQuery('Bot is currently under maintenance.', { show_alert: true }).catch(() => {});
         }
         if (ctx.chat?.type === 'private' || ctx.callbackQuery) {
-          await ctx.reply(notice, { parse_mode: 'HTML', disable_web_page_preview: true }).catch(async () => {
-            await ctx.reply(stripHtmlTags(notice), { disable_web_page_preview: true }).catch(() => {});
+          const replyOpts = withReplyTo(ctx, { parse_mode: 'HTML', disable_web_page_preview: true });
+          await ctx.reply(notice, replyOpts).catch(async () => {
+            await ctx.reply(stripHtmlTags(notice), withReplyTo(ctx, { disable_web_page_preview: true })).catch(() => {});
           });
         }
         return;

@@ -1,9 +1,35 @@
 'use strict';
 
 const { waitUntil } = require('@vercel/functions');
-const { safeSecretMatch, readJsonBody } = require('../bot/http-helpers');
+const { safeSecretMatch, readJsonBody, retryTelegramCall, isTransientTelegramError } = require('../bot/http-helpers');
 
 let runtimePromise;
+
+function resolveRenderWakeUrl() {
+  const explicit = String(process.env.RENDER_WORKER_WAKE_URL || '').trim();
+  if (explicit) return explicit;
+  const external = String(process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, '');
+  return external ? `${external}/worker/wake` : '';
+}
+
+async function wakeRenderWorker(fetchImpl = globalThis.fetch) {
+  const wakeUrl = resolveRenderWakeUrl();
+  if (!wakeUrl || typeof fetchImpl !== 'function') return false;
+  const secret = String(process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  try {
+    const res = await fetchImpl(wakeUrl, {
+      method: /\/health$/i.test(wakeUrl) ? 'GET' : 'POST',
+      headers: {
+        accept: 'application/json',
+        ...(secret ? { 'x-xloop-wake-secret': secret } : {}),
+      },
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(3000) : undefined,
+    });
+    return Boolean(res && res.ok);
+  } catch {
+    return false;
+  }
+}
 
 async function getDefaultRuntime() {
   if (!runtimePromise) {
@@ -16,13 +42,20 @@ async function getDefaultRuntime() {
       const db = await connectDB();
       await recoverStaleQueueJobs(db).catch(() => 0);
       const bot = await createConfiguredBot(db, { syncCommands: false });
-      bot.botInfo = await bot.telegram.getMe();
+      try {
+        bot.botInfo = await retryTelegramCall(() => bot.telegram.getMe(), { attempts: 3, delayMs: 800 });
+      } catch (error) {
+        if (!isTransientTelegramError(error)) throw error;
+      }
       const worker = createResolverWorker({
         db,
         bot,
         reportError,
         concurrency: 1,
         pollIntervalMs: 250,
+        allowBrowser: false,
+        persistenceOnlyExpiry: true,
+        onBrowserDeferred: () => wakeRenderWorker(),
       });
       return { db, bot, worker, reportError };
     })();
@@ -49,14 +82,20 @@ function createTelegramWebhookHandler({
   getRuntime = getDefaultRuntime,
   webhookSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim(),
   scheduleBackground = waitUntil,
-  maxDrainJobs = 3,
+  maxDrainJobs = Number(process.env.VERCEL_MAX_DRAIN_JOBS || 3),
+  wakeWorker = wakeRenderWorker,
 } = {}) {
   return async function handleTelegramWebhook(req, res) {
     if (req.method === 'GET') {
       res.statusCode = 200;
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'no-store');
-      res.end(JSON.stringify({ status: 'ok', service: 'xloop-telegrambot', mode: 'vercel-webhook' }));
+      res.end(JSON.stringify({
+        status: 'ok',
+        service: 'xloop-telegrambot',
+        mode: 'vercel-hybrid-webhook',
+        renderWakeConfigured: Boolean(resolveRenderWakeUrl()),
+      }));
       return;
     }
 
@@ -82,13 +121,18 @@ function createTelegramWebhookHandler({
       await runtime.bot.handleUpdate(update);
 
       if (runtime.worker && typeof scheduleBackground === 'function') {
-        scheduleBackground(
-          drainPendingQueue(runtime.worker, maxDrainJobs).catch(error => {
+        scheduleBackground((async () => {
+          try {
+            const drained = await drainPendingQueue(runtime.worker, maxDrainJobs);
+            if (drained > 0 || resolveRenderWakeUrl()) {
+              await Promise.resolve(wakeWorker()).catch(() => false);
+            }
+          } catch (error) {
             if (runtime?.db && runtime?.bot && runtime?.reportError) {
               return runtime.reportError({ db: runtime.db, bot: runtime.bot, error, context: { stage: 'vercel-queue-drain' } });
             }
-          })
-        );
+          }
+        })());
       }
 
       res.statusCode = 200;
@@ -111,3 +155,5 @@ function createTelegramWebhookHandler({
 module.exports = createTelegramWebhookHandler();
 module.exports.createTelegramWebhookHandler = createTelegramWebhookHandler;
 module.exports.drainPendingQueue = drainPendingQueue;
+module.exports.wakeRenderWorker = wakeRenderWorker;
+module.exports.resolveRenderWakeUrl = resolveRenderWakeUrl;

@@ -259,3 +259,68 @@ test('worker schedules and executes 30s auto-delete on delivered download cards'
   const defaultExpiry = createExpiryManager({ db, bot });
   defaultExpiry.stop();
 });
+
+test('worker defers BROWSER_WORKER_REQUIRED to Render when allowBrowser=false and tags fallback sendMessage', async () => {
+  const db = makeFakeDb(
+    { jobId: 'job-defer-1', telegramId: 401, chatId: 401, statusMessageId: 50, sourceMessageId: 49, batchLabel: 'gplinks.co', sourceUrl: 'https://gplinks.co/abc', status: 'pending', priority: 0, createdAt: new Date() },
+    { jobId: 'job-defer-1', telegramId: 401, chatId: 401, statusMessageId: 50, sourceMessageId: 49, status: 'queued' }
+  );
+  let deferredCalls = 0;
+  const edited = [];
+  const sent = [];
+  const bot = {
+    telegram: {
+      async editMessageText(id, msgId, _inlineId, text, extra) {
+        edited.push({ id, msgId, text, extra });
+        return { message_id: msgId };
+      },
+      async sendMessage(id, text, extra) {
+        sent.push({ id, text, extra });
+        return { message_id: 51 };
+      },
+    },
+  };
+
+  const vercelWorker = createResolverWorker({
+    db,
+    bot,
+    allowBrowser: false,
+    persistenceOnlyExpiry: true,
+    onBrowserDeferred: () => { deferredCalls += 1; },
+    resolve: async () => ({ status: 'FAILED', code: 'BROWSER_WORKER_REQUIRED', message: 'Needs Chrome' }),
+  });
+
+  const worked = await vercelWorker.processNext();
+  assert.equal(worked, true);
+  assert.equal(deferredCalls, 1);
+  assert.equal(db.queue.status, 'pending');
+  assert.equal(db.queue.workerTarget, 'render');
+  assert.equal(db.job.status, 'queued');
+  assert.equal(db.job.deferredReason, 'browser-required');
+  assert.ok(edited.some(e => e.text.includes('Cloud Chrome')));
+
+  const noEditDb = makeFakeDb(
+    { jobId: 'job-reply-1', telegramId: 402, chatId: 402, statusMessageId: null, sourceMessageId: 400, sourceUrl: 'https://gdflix.dev/file/x', status: 'pending', priority: 0, createdAt: new Date() },
+    { jobId: 'job-reply-1', telegramId: 402, chatId: 402, statusMessageId: null, sourceMessageId: 400, status: 'queued' }
+  );
+  const replyWorker = createResolverWorker({
+    db: noEditDb,
+    bot,
+    autoDeleteDelayMs: 0,
+    resolve: async () => ({
+      status: 'SUCCESS',
+      verified: true,
+      resolvedUrl: 'https://cdn.example/Tagged.mkv',
+      sourceProvider: 'gdflix',
+      optionLabel: 'Instant DL',
+      filename: 'Tagged.mkv',
+      sizeLabel: '1.5 GB',
+    }),
+  });
+  await replyWorker.processNext();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].extra.reply_parameters, {
+    message_id: 400,
+    allow_sending_without_reply: true,
+  });
+});

@@ -16,6 +16,10 @@ const { dispatchPendingStartupBroadcast } = require('./services/startup-broadcas
 
 const PORT = Number(process.env.PORT || 10000);
 const WEBHOOK_PATH = '/telegram/webhook';
+const WAKE_PATH = '/worker/wake';
+const HYBRID_WORKER_ONLY = /^(?:1|true|yes)$/i.test(String(
+  process.env.HYBRID_WORKER_ONLY || process.env.DISABLE_WEBHOOK_REGISTRATION || ''
+).trim());
 
 let server;
 let bot;
@@ -27,6 +31,7 @@ async function handleRequest(req, res) {
   const pathname = new URL(req.url || '/', 'http://localhost').pathname;
 
   if (req.method === 'GET' && pathname === '/health') {
+    if (worker) worker.poke();
     try {
       await db.command({ ping: 1 });
       const [pending, processing] = await Promise.all([
@@ -34,11 +39,29 @@ async function handleRequest(req, res) {
         db.collection('queue').countDocuments({ status: 'processing' }),
       ]);
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ status: 'ok', service: 'xloop-telegrambot', queue: { pending, processing } }));
+      res.end(JSON.stringify({
+        status: 'ok',
+        service: 'xloop-telegrambot',
+        hybridWorkerOnly: HYBRID_WORKER_ONLY,
+        queue: { pending, processing },
+      }));
     } catch {
       res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify({ status: 'degraded', service: 'xloop-telegrambot' }));
     }
+    return;
+  }
+
+  if ((req.method === 'POST' || req.method === 'GET') && pathname === WAKE_PATH) {
+    const providedSecret = req.headers['x-xloop-wake-secret'] || req.headers['x-telegram-bot-api-secret-token'];
+    if (!safeSecretMatch(providedSecret, TELEGRAM_WEBHOOK_SECRET)) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    if (worker) worker.poke();
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, woken: true }));
     return;
   }
 
@@ -122,29 +145,34 @@ async function main() {
   const externalHost = (process.env.RENDER_EXTERNAL_HOSTNAME || '').trim();
   const configuredWebhook = (process.env.WEBHOOK_URL || '').trim();
   const webhookUrl = configuredWebhook || (externalHost ? `https://${externalHost}${WEBHOOK_PATH}` : '');
-  if (!webhookUrl || !webhookUrl.startsWith('https://')) {
-    throw new Error('Render HTTPS webhook URL is unavailable. Set WEBHOOK_URL or RENDER_EXTERNAL_HOSTNAME.');
-  }
 
-  let currentWebhookUrl = '';
-  try {
-    const info = await retryTelegramCall(() => bot.telegram.getWebhookInfo(), { attempts: 3, delayMs: 1000 });
-    currentWebhookUrl = String(info?.url || '');
-  } catch (error) {
-    console.warn('Could not read existing webhook info:', error.message);
-  }
-  if (currentWebhookUrl !== webhookUrl) {
+  if (HYBRID_WORKER_ONLY) {
+    console.log('Hybrid worker mode active: skipping Telegram webhook registration on Render.');
+  } else {
+    if (!webhookUrl || !webhookUrl.startsWith('https://')) {
+      throw new Error('Render HTTPS webhook URL is unavailable. Set WEBHOOK_URL or RENDER_EXTERNAL_HOSTNAME.');
+    }
+
+    let currentWebhookUrl = '';
     try {
-      await retryTelegramCall(() => bot.telegram.setWebhook(webhookUrl, {
-        secret_token: TELEGRAM_WEBHOOK_SECRET,
-        allowed_updates: ['message', 'callback_query'],
-        drop_pending_updates: false,
-      }), { attempts: 3, delayMs: 1000 });
+      const info = await retryTelegramCall(() => bot.telegram.getWebhookInfo(), { attempts: 3, delayMs: 1000 });
+      currentWebhookUrl = String(info?.url || '');
     } catch (error) {
-      if (currentWebhookUrl || isTransientTelegramError(error)) {
-        console.warn('setWebhook skipped/deferred:', error.message);
-      } else {
-        throw error;
+      console.warn('Could not read existing webhook info:', error.message);
+    }
+    if (currentWebhookUrl !== webhookUrl) {
+      try {
+        await retryTelegramCall(() => bot.telegram.setWebhook(webhookUrl, {
+          secret_token: TELEGRAM_WEBHOOK_SECRET,
+          allowed_updates: ['message', 'callback_query'],
+          drop_pending_updates: false,
+        }), { attempts: 3, delayMs: 1000 });
+      } catch (error) {
+        if (currentWebhookUrl || isTransientTelegramError(error)) {
+          console.warn('setWebhook skipped/deferred:', error.message);
+        } else {
+          throw error;
+        }
       }
     }
   }
@@ -162,7 +190,9 @@ async function main() {
   }
 
   worker.start();
-  console.log(`Xloop Telegram Bot webhook active on ${webhookUrl.replace(WEBHOOK_PATH, WEBHOOK_PATH)}; resolver worker active.`);
+  console.log(HYBRID_WORKER_ONLY
+    ? 'Xloop Telegram Bot Render Chrome/background worker active (hybrid mode).'
+    : `Xloop Telegram Bot webhook active on ${webhookUrl.replace(WEBHOOK_PATH, WEBHOOK_PATH)}; resolver worker active.`);
 }
 
 process.once('SIGINT', () => void shutdown('SIGINT'));

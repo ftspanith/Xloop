@@ -13,6 +13,8 @@ const {
   safeReply,
   safeReplyChunked,
   safeEditMessage,
+  withReplyTo,
+  replyWithFallback,
 } = require('../services/ui-progress');
 const { getSupportedSites, inspectUrl, isConfiguredSourceUrl } = require('../../resolver');
 
@@ -244,26 +246,36 @@ async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null)
 
   try {
     const queueUrls = mode === 'resolve' ? await expandPackSubmissions(urls) : urls;
+    const sourceMessageId = Number(ctx?.message?.message_id) || null;
     const created = [];
     for (let index = 0; index < queueUrls.length; index += 1) {
       const url = queueUrls[index];
+      let urlHost = '';
+      try { urlHost = new URL(url).hostname; } catch {}
+      const batchLabel = queueUrls.length > 1
+        ? `[${index + 1}/${queueUrls.length}] ${urlHost || 'link'}`
+        : (urlHost || '');
       const initialText = buildProgressText({
         mode,
         stageIndex: 0,
         frameIndex: 0,
         jobCount: 1,
         quoteIndex: index,
+        itemLabel: batchLabel,
       });
-      const sent = await ctx.reply(initialText, {
+      const replyOpts = withReplyTo(sourceMessageId, {
         parse_mode: 'HTML',
         disable_web_page_preview: true,
       });
+      const sent = await replyWithFallback(opts => ctx.reply(initialText, opts), replyOpts);
       let jobId;
       try {
         jobId = await enqueueJob(db, ctx, url, {
           mode,
           chatId: sent?.chat?.id ?? ctx.chat?.id ?? ctx.from.id,
           statusMessageId: sent?.message_id ?? null,
+          sourceMessageId,
+          batchLabel,
         });
       } catch (enqueueError) {
         if (sent?.chat?.id && sent?.message_id) {
@@ -286,6 +298,7 @@ async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null)
           jobCount: 1,
           jobIds: [jobId],
           quoteIndex: index,
+          itemLabel: batchLabel,
         });
         const markup = buildProgressReplyMarkup([jobId]);
         try {
@@ -319,7 +332,7 @@ async function enqueueUserUrls(ctx, db, rawInput, mode = 'resolve', onEnqueue = 
     const usage = mode === 'verify'
       ? 'Usage: /verify https://example.com/generated-link'
       : 'Usage: /b https://example.com/link';
-    return ctx.reply(branded(`Please send a valid HTTP or HTTPS URL.\n${usage}`));
+    return safeReply(ctx, branded(`Please send a valid HTTP or HTTPS URL.\n${usage}`));
   }
   return enqueueUrlList(ctx, db, urls, mode, onEnqueue);
 }

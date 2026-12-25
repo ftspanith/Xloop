@@ -72,6 +72,7 @@ const ERROR_MESSAGES = Object.freeze({
   INDIAN_SHORTLINK_BROWSER_UNAVAILABLE: 'Chrome for Puppeteer is not installed on this worker. Redeploy after installing the pinned browser and configuring the shared Puppeteer cache directory.',
   INDIAN_SHORTLINK_BROWSER_ERROR: 'The browser could not complete this shortlink page.',
   INDIAN_SHORTLINK_UNSUPPORTED_URL: 'This shortlink host is not supported by the Indian shortlink adapter.',
+  BROWSER_WORKER_REQUIRED: 'This shortlink requires headless Chrome and is queued for the Render background worker.',
 });
 
 function parseHttpUrl(input) {
@@ -299,9 +300,13 @@ async function resolveUrl(input, options = {}) {
   }
 
   if (isIndianShortlinkSourceUrl(parsed.href)) {
+    const allowBrowser = options.allowBrowser !== undefined
+      ? Boolean(options.allowBrowser)
+      : process.env.VERCEL !== '1';
     try {
       const result = await resolveIndianShortlink(parsed.href, {
         ...options,
+        allowBrowser,
         verifyDownload: options.verifyDownloadImpl || verifyGeneratedDownloadUrl,
       });
       return enrichResolvedResult(result);

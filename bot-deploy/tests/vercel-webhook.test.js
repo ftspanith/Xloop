@@ -18,14 +18,16 @@ function makeRes() {
   };
 }
 
-test('vercel webhook accepts valid update, verifies optional secret, and drains queue via waitUntil', async () => {
+test('vercel webhook accepts valid update, verifies optional secret, and drains queue + wakes Render via waitUntil', async () => {
   const handled = [];
   const bgPromises = [];
   let processCalls = 0;
+  let wakeCalls = 0;
 
   const handler = createTelegramWebhookHandler({
     webhookSecret: 'super-secret-token',
     scheduleBackground: p => bgPromises.push(p),
+    wakeWorker: async () => { wakeCalls += 1; return true; },
     getRuntime: async () => ({
       db: {},
       bot: { async handleUpdate(u) { handled.push(u); } },
@@ -50,6 +52,33 @@ test('vercel webhook accepts valid update, verifies optional secret, and drains 
 
   await Promise.all(bgPromises);
   assert.equal(processCalls, 2);
+  assert.equal(wakeCalls, 1);
+});
+
+test('wakeRenderWorker posts wake secret when RENDER_WORKER_WAKE_URL is set', async () => {
+  const { wakeRenderWorker } = require('../api/telegram');
+  const prevUrl = process.env.RENDER_WORKER_WAKE_URL;
+  const prevSec = process.env.TELEGRAM_WEBHOOK_SECRET;
+  process.env.RENDER_WORKER_WAKE_URL = 'https://xloop-telegrambot-live.onrender.com/worker/wake';
+  process.env.TELEGRAM_WEBHOOK_SECRET = 'a'.repeat(32);
+  try {
+    let seenUrl = '';
+    let seenOpts = null;
+    const ok = await wakeRenderWorker(async (url, opts) => {
+      seenUrl = url;
+      seenOpts = opts;
+      return { ok: true, status: 200 };
+    });
+    assert.equal(ok, true);
+    assert.equal(seenUrl, 'https://xloop-telegrambot-live.onrender.com/worker/wake');
+    assert.equal(seenOpts.method, 'POST');
+    assert.equal(seenOpts.headers['x-xloop-wake-secret'], 'a'.repeat(32));
+  } finally {
+    if (prevUrl === undefined) delete process.env.RENDER_WORKER_WAKE_URL;
+    else process.env.RENDER_WORKER_WAKE_URL = prevUrl;
+    if (prevSec === undefined) delete process.env.TELEGRAM_WEBHOOK_SECRET;
+    else process.env.TELEGRAM_WEBHOOK_SECRET = prevSec;
+  }
 });
 
 test('drainPendingQueue caps drained items per invocation', async () => {
