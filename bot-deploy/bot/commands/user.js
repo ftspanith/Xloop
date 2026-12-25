@@ -146,62 +146,131 @@ function compactDomainFamilies(domains, { maxEntries = 0 } = {}) {
   return labels.join(' · ') || 'Not published';
 }
 
+function formatDomainCodeList(domains, { maxEntries = 0 } = {}) {
+  const unique = [...new Set((Array.isArray(domains) ? domains : [])
+    .map(domain => String(domain || '').trim().toLowerCase())
+    .filter(Boolean))];
+  const familyCounts = new Map();
+  for (const domain of unique) {
+    const family = domain.split('.')[0];
+    familyCounts.set(family, (familyCounts.get(family) || 0) + 1);
+  }
+
+  const emitted = new Set();
+  const parts = [];
+  for (const domain of unique) {
+    const family = domain.split('.')[0];
+    const count = familyCounts.get(family) || 0;
+    if (count > 1) {
+      if (emitted.has(family)) continue;
+      emitted.add(family);
+      parts.push(`<code>${escapeHtml(family)}.*</code> (${count})`);
+    } else {
+      parts.push(`<code>${escapeHtml(domain)}</code>`);
+    }
+  }
+  if (maxEntries > 0 && parts.length > maxEntries) {
+    return `${parts.slice(0, maxEntries).join(', ')}, +${parts.length - maxEntries} more`;
+  }
+  return parts.join(', ') || '<code>Configured dynamically</code>';
+}
+
 function formatResolverProviders(sites, customSites = []) {
   const entries = Array.isArray(sites) ? sites : [];
   const configuredSites = Array.isArray(customSites) ? customSites : [];
-  const wrapperSites = entries.filter(site => site.category === 'Wrapper handoff');
-  const mainSites = entries.filter(site => site.category !== 'Wrapper handoff');
-  const wrapperHosts = [...new Set(wrapperSites.flatMap(site => site.domains || []))];
-  const groupCount = mainSites.length + (wrapperHosts.length ? 1 : 0);
+  const byName = new Map(entries.map(site => [site.name, site]));
+  const totalHosts = [...new Set(entries.flatMap(site => site.domains || []))].length;
+
   const lines = [
-    'Xloop Resolver',
-    `${groupCount} provider groups · automatic host matching`,
+    '<b>Xloop Supported Sites</b>',
+    `<i>${totalHosts}+ domains active · paste any link or use <code>/b URL</code> (up to 5)</i>`,
     '',
+    '<b>Cloud &amp; File Hosts</b>',
   ];
 
-  for (const site of mainSites) {
-    const supportsSubdomains = ['Download source', 'Cloud mirror resolver'].includes(site.category);
-    const hostLabel = site.category === 'Worker redirect' ? 'Host' : 'Base';
-    const maxEntries = site.category === 'Shortlink resolver' ? 12 : 0;
+  const gdflix = byName.get('GDFlix');
+  if (gdflix) {
     lines.push(
-      `• ${site.name} — ${site.category}`,
-      `  ${hostLabel}: ${compactDomainFamilies(site.domains, { maxEntries })}`,
-      `  Subdomains: ${supportsSubdomains ? 'Supported for listed bases' : 'Exact host only'}`
+      `• <b>GDFlix</b> — ${formatDomainCodeList(gdflix.domains)} <i>(+ subdomains)</i>`,
+      '  <i>Direct files, season packs, Instant / Cloud / Index mirrors</i>'
     );
-
-    if (site.name === 'GDFlix') {
-      lines.push('  Modes: Instant DL · Cloud · Fast DL · Index');
-    } else if (site.name === 'DriveNext') {
-      lines.push('  Modes: InstantDL v3 · ZipDisk');
-    } else if (Array.isArray(site.options) && site.options.length) {
-      const mirrors = site.options
-        .filter(option => !/other published mirrors/i.test(option))
-        .map(option => String(option).replace('Instant 10Gbps', '10Gbps').replace('Cloudflare / R2 / S3', 'Cloudflare/R2/S3'));
-      lines.push(`  Mirrors: ${mirrors.join(' · ')}`);
-    }
-    lines.push('');
   }
 
-  if (wrapperHosts.length) {
+  const hubcloud = byName.get('HubCloud / DriveHub');
+  if (hubcloud) {
     lines.push(
-      '• Known download wrappers — handoff only',
-      `  Hosts: ${wrapperHosts.join(' · ')}`,
-      '  Subdomains: Exact host only',
-      ''
+      `• <b>HubCloud / DriveHub</b> — ${formatDomainCodeList(hubcloud.domains)} <i>(+ subdomains)</i>`,
+      '  <i>10Gbps, Cloudflare R2 / S3, CF Worker, FSL V2, FastDL, HubCDN</i>'
+    );
+  }
+
+  const fourxfour = byName.get('4x4DL');
+  if (fourxfour) {
+    lines.push(
+      `• <b>4x4DL</b> — ${formatDomainCodeList(fourxfour.domains)} <i>(+ subdomains)</i>`,
+      '  <i>Direct downloads &amp; episode packs</i>'
+    );
+  }
+
+  const drivenext = byName.get('DriveNext');
+  if (drivenext) {
+    lines.push(
+      `• <b>DriveNext</b> — ${formatDomainCodeList(drivenext.domains)} <i>(+ subdomains)</i>`,
+      '  <i>Cloud R2, ZipDisk, InstantDL, MEGA &amp; season packs</i>'
+    );
+  }
+
+  const itsfriday = byName.get('ItsFriday');
+  const wrappers = byName.get('Known download wrappers');
+  const wrapperHosts = [...new Set([...(itsfriday?.domains || []), ...(wrappers?.domains || [])])];
+  if (wrapperHosts.length) {
+    lines.push(`• <b>Direct Mirrors &amp; Wrappers</b> — ${formatDomainCodeList(wrapperHosts)}`);
+  }
+
+  const shortlinks = byName.get('Indian + global shortlinks');
+  const bypassCity = byName.get('Bypass.City shortlinks');
+  const bypassVip = byName.get('Bypass.VIP ad-links (admin-only)');
+  if (shortlinks || bypassCity || bypassVip) {
+    lines.push('', '<b>Shortlinks &amp; Ad-Links</b>');
+  }
+  if (shortlinks) {
+    const count = (shortlinks.domains || []).length;
+    lines.push(
+      `• <b>Indian &amp; Global Shortlinks</b> (${count} hosts)`,
+      `  ${formatDomainCodeList(shortlinks.domains, { maxEntries: 9 })}`
+    );
+  }
+  if (bypassCity) {
+    const count = (bypassCity.domains || []).length;
+    lines.push(
+      `• <b>Global Ad-Links</b> (${count} hosts)`,
+      `  ${formatDomainCodeList(bypassCity.domains, { maxEntries: 8 })}`
+    );
+  }
+  if (bypassVip) {
+    const count = (bypassVip.domains || []).length;
+    lines.push(
+      `• <b>Admin Ad-Links</b> (${count} hosts, admin only)`,
+      `  ${formatDomainCodeList(bypassVip.domains, { maxEntries: 7 })}`
     );
   }
 
   if (configuredSites.length) {
-    lines.push(`Custom sites (${configuredSites.length}):`);
+    lines.push('', `<b>Custom Sites (${configuredSites.length})</b>`);
     for (const site of configuredSites) {
       const name = String(site.name || site.key || site.domain || 'Configured site').trim();
       const domain = String(site.domain || '').trim();
-      lines.push(`• ${name}${domain && domain !== name ? ` — ${domain}` : ''}`);
+      lines.push(`• ${escapeHtml(name)}${domain && domain !== name ? ` — <code>${escapeHtml(domain)}</code>` : ''}`);
     }
-    lines.push('');
   }
 
-  return branded(lines.join('\n').trim());
+  lines.push(
+    '',
+    '<blockquote><i>Have a manual verification link? Complete it in browser, then send the final URL with <code>/verify URL</code>.</i>\n' +
+      `<b>${escapeHtml(FOOTER)}</b></blockquote>`
+  );
+
+  return lines.join('\n');
 }
 
 async function showSites(ctx, db) {
@@ -210,7 +279,7 @@ async function showSites(ctx, db) {
   const admin = await isAdmin(ctx, db);
   const sites = getSupportedSites().filter(site => !site.adminOnly || admin);
   const text = formatResolverProviders(sites, configuredSites);
-  return safeReplyChunked(ctx, text, undefined, { disable_web_page_preview: true });
+  return safeReplyChunked(ctx, text, undefined, { parse_mode: 'HTML', disable_web_page_preview: true });
 }
 
 async function expandPackSubmissions(urls, inspectFn = inspectUrl) {

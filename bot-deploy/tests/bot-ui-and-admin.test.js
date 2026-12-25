@@ -341,7 +341,7 @@ test('ui-progress renders single-line headline, animated scan bar, blue copy but
   assert.equal(stripHtmlTags(longCardText).includes(longUrl), false);
 });
 
-test('/ls shows compact base-domain families and distinguishes wildcard subdomains from exact wrapper hosts', async () => {
+test('/ls shows clean user-friendly supported site groups without technical internal jargon', async () => {
   const db = createInMemoryDb({
     sites: [{ name: 'Custom mirror', domain: 'custom.example', enabled: true }],
   });
@@ -353,28 +353,28 @@ test('/ls shows compact base-domain families and distinguishes wildcard subdomai
     message: { text: '/ls', message_id: 1 },
   });
   assert.equal(ctx.replies.length, 1);
+  assert.equal(ctx.replies[0].extra.parse_mode, 'HTML');
 
   const output = ctx.replies[0].text;
-  assert.ok(output.includes('GDFlix — Download source'));
-  assert.ok(output.includes('gdflix.* (20)'));
-  assert.ok(output.includes('Subdomains: Supported for listed bases'));
-  assert.ok(output.includes('gdlink.dev'));
-  assert.ok(output.includes('hubcloud.* (23)'));
-  assert.ok(output.includes('drivehub.* (6)'));
-  assert.ok(output.includes('Base: drivenext.* (2)'));
-  assert.ok(output.includes('4x4DL — Download source'));
-  assert.ok(output.includes('4x4tools.cfd'));
-  assert.ok(output.includes('itsfriday.apexes.workers.dev'));
-  assert.ok(output.includes('busycdn.instadl.rest'));
-  assert.ok(output.includes('fastdl-one.pages.dev'));
-  assert.ok(output.includes('Exact host only'));
-  assert.ok(output.includes('Cloudflare/R2/S3'));
-  assert.ok(output.includes('Custom sites (1):'));
-  assert.ok(output.includes('• Custom mirror — custom.example'));
+  assert.ok(output.includes('<b>Xloop Supported Sites</b>'));
+  assert.ok(output.includes('<b>Cloud &amp; File Hosts</b>'));
+  assert.ok(output.includes('<b>Shortlinks &amp; Ad-Links</b>'));
+  assert.ok(output.includes('<code>gdflix.*</code> (20)'));
+  assert.ok(output.includes('<code>gdlink.dev</code>'));
+  assert.ok(output.includes('<code>hubcloud.*</code> (23)'));
+  assert.ok(output.includes('<code>drivehub.*</code> (6)'));
+  assert.ok(output.includes('<code>4x4tools.cfd</code>'));
+  assert.ok(output.includes('<code>drivenext.*</code> (2)'));
+  assert.ok(output.includes('<code>itsfriday.apexes.workers.dev</code>'));
+  assert.ok(output.includes('<code>busycdn.instadl.rest</code>'));
+  assert.ok(output.includes('<code>fastdl-one.pages.dev</code>'));
+  assert.ok(output.includes('Indian &amp; Global Shortlinks'));
+  assert.ok(output.includes('Custom Sites (1)'));
+  assert.ok(output.includes('Custom mirror — <code>custom.example</code>'));
   assert.ok(output.includes('Powered by @Janigaduu'));
   assert.ok(output.length < 3800, `expected /ls < 3800 chars, got ${output.length}`);
-  assert.equal(output.includes('Hosts: gdflix.vip, gdflix.io'), false);
-  assert.equal(output.includes('tmbcloud.'), false);
+  assert.equal(output.includes('Admin Ad-Links'), false);
+  assert.equal(/userscript|adblock test hooks|request spacing|handoff only|Exact host only|tmbcloud\./i.test(output), false);
 });
 
 test('splitTelegramChunks & safeReplyChunked split oversized replies cleanly under 3800 chars', async () => {
