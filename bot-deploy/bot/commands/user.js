@@ -8,6 +8,8 @@ const { branded, FOOTER } = require('../services/branding');
 const {
   buildProgressText,
   buildProgressReplyMarkup,
+  pickSituationQuote,
+  formatFooterBlockquote,
   escapeHtml,
   stripHtmlTags,
   safeReply,
@@ -175,48 +177,50 @@ function formatDomainCodeList(domains, { maxEntries = 0 } = {}) {
   return parts.join(', ') || '<code>Configured dynamically</code>';
 }
 
-function formatResolverProviders(sites, customSites = []) {
+function formatResolverProviders(sites, customSites = [], options = {}) {
   const entries = Array.isArray(sites) ? sites : [];
   const configuredSites = Array.isArray(customSites) ? customSites : [];
   const byName = new Map(entries.map(site => [site.name, site]));
   const totalHosts = [...new Set(entries.flatMap(site => site.domains || []))].length;
+  const quoteSeed = Number.isInteger(options.quoteIndex) ? options.quoteIndex : 0;
+  const lsTip = pickSituationQuote('ls', quoteSeed);
 
   const lines = [
     '<b>Xloop Supported Sites</b>',
     `<i>${totalHosts}+ domains active · paste any link or use <code>/b URL</code> (up to 5)</i>`,
     '',
-    '<b>Cloud &amp; File Hosts</b>',
+    '<b>[ Cloud &amp; File Hosts ]</b>',
   ];
 
   const gdflix = byName.get('GDFlix');
   if (gdflix) {
     lines.push(
-      `• <b>GDFlix</b> — ${formatDomainCodeList(gdflix.domains)} <i>(+ subdomains)</i>`,
-      '  <i>Direct files, season packs, Instant / Cloud / Index mirrors</i>'
+      `• <b>GDFlix</b> — ${formatDomainCodeList(gdflix.domains)} <i>(+subdomains)</i>`,
+      '  └ <i>Files, season packs, Instant, Cloud &amp; Index mirrors</i>'
     );
   }
 
   const hubcloud = byName.get('HubCloud / DriveHub');
   if (hubcloud) {
     lines.push(
-      `• <b>HubCloud / DriveHub</b> — ${formatDomainCodeList(hubcloud.domains)} <i>(+ subdomains)</i>`,
-      '  <i>10Gbps, Cloudflare R2 / S3, CF Worker, FSL V2, FastDL, HubCDN</i>'
+      `• <b>HubCloud / DriveHub</b> — ${formatDomainCodeList(hubcloud.domains)} <i>(+subdomains)</i>`,
+      '  └ <i>10Gbps, R2/S3, CF Worker, FSL V2, FastDL, HubCDN</i>'
     );
   }
 
   const fourxfour = byName.get('4x4DL');
   if (fourxfour) {
     lines.push(
-      `• <b>4x4DL</b> — ${formatDomainCodeList(fourxfour.domains)} <i>(+ subdomains)</i>`,
-      '  <i>Direct downloads &amp; episode packs</i>'
+      `• <b>4x4DL</b> — ${formatDomainCodeList(fourxfour.domains)} <i>(+subdomains)</i>`,
+      '  └ <i>Direct downloads &amp; episode packs</i>'
     );
   }
 
   const drivenext = byName.get('DriveNext');
   if (drivenext) {
     lines.push(
-      `• <b>DriveNext</b> — ${formatDomainCodeList(drivenext.domains)} <i>(+ subdomains)</i>`,
-      '  <i>Cloud R2, ZipDisk, InstantDL, MEGA &amp; season packs</i>'
+      `• <b>DriveNext</b> — ${formatDomainCodeList(drivenext.domains)} <i>(+subdomains)</i>`,
+      '  └ <i>Cloud R2, ZipDisk, InstantDL, MEGA &amp; packs</i>'
     );
   }
 
@@ -224,39 +228,42 @@ function formatResolverProviders(sites, customSites = []) {
   const wrappers = byName.get('Known download wrappers');
   const wrapperHosts = [...new Set([...(itsfriday?.domains || []), ...(wrappers?.domains || [])])];
   if (wrapperHosts.length) {
-    lines.push(`• <b>Direct Mirrors &amp; Wrappers</b> — ${formatDomainCodeList(wrapperHosts)}`);
+    lines.push(
+      '• <b>Direct Mirrors &amp; Wrappers</b>',
+      `  └ ${formatDomainCodeList(wrapperHosts)}`
+    );
   }
 
   const shortlinks = byName.get('Indian + global shortlinks');
   const bypassCity = byName.get('Bypass.City shortlinks');
   const bypassVip = byName.get('Bypass.VIP ad-links (admin-only)');
   if (shortlinks || bypassCity || bypassVip) {
-    lines.push('', '<b>Shortlinks &amp; Ad-Links</b>');
+    lines.push('', '<b>[ Shortlinks &amp; Ad-Links ]</b>');
   }
   if (shortlinks) {
     const count = (shortlinks.domains || []).length;
     lines.push(
-      `• <b>Indian &amp; Global Shortlinks</b> (${count} hosts)`,
-      `  ${formatDomainCodeList(shortlinks.domains, { maxEntries: 9 })}`
+      `• <b>Indian &amp; Global Shortlinks</b> · <i>${count} hosts</i>`,
+      `  └ ${formatDomainCodeList(shortlinks.domains, { maxEntries: 9 })}`
     );
   }
   if (bypassCity) {
     const count = (bypassCity.domains || []).length;
     lines.push(
-      `• <b>Global Ad-Links</b> (${count} hosts)`,
-      `  ${formatDomainCodeList(bypassCity.domains, { maxEntries: 8 })}`
+      `• <b>Global Ad-Links</b> · <i>${count} hosts</i>`,
+      `  └ ${formatDomainCodeList(bypassCity.domains, { maxEntries: 8 })}`
     );
   }
   if (bypassVip) {
     const count = (bypassVip.domains || []).length;
     lines.push(
-      `• <b>Admin Ad-Links</b> (${count} hosts, admin only)`,
-      `  ${formatDomainCodeList(bypassVip.domains, { maxEntries: 7 })}`
+      `• <b>Admin Ad-Links</b> · <i>${count} hosts, admin only</i>`,
+      `  └ ${formatDomainCodeList(bypassVip.domains, { maxEntries: 7 })}`
     );
   }
 
   if (configuredSites.length) {
-    lines.push('', `<b>Custom Sites (${configuredSites.length})</b>`);
+    lines.push('', `<b>[ Custom Sites · ${configuredSites.length} ]</b>`);
     for (const site of configuredSites) {
       const name = String(site.name || site.key || site.domain || 'Configured site').trim();
       const domain = String(site.domain || '').trim();
@@ -266,8 +273,10 @@ function formatResolverProviders(sites, customSites = []) {
 
   lines.push(
     '',
-    '<blockquote><i>Have a manual verification link? Complete it in browser, then send the final URL with <code>/verify URL</code>.</i>\n' +
-      `<b>${escapeHtml(FOOTER)}</b></blockquote>`
+    '<b>Quick Commands</b>',
+    '<code>/b URL</code> resolve · <code>/info URL</code> preview · <code>/verify URL</code> verify file · <code>/q</code> status',
+    '',
+    formatFooterBlockquote(lsTip, { quoted: false })
   );
 
   return lines.join('\n');
@@ -278,7 +287,8 @@ async function showSites(ctx, db) {
     .find({ enabled: { $ne: false } }).sort({ name: 1 }).limit(40).toArray();
   const admin = await isAdmin(ctx, db);
   const sites = getSupportedSites().filter(site => !site.adminOnly || admin);
-  const text = formatResolverProviders(sites, configuredSites);
+  const msgSeed = Number(ctx?.message?.message_id) || Math.floor(Date.now() / 1000);
+  const text = formatResolverProviders(sites, configuredSites, { quoteIndex: msgSeed });
   return safeReplyChunked(ctx, text, undefined, { parse_mode: 'HTML', disable_web_page_preview: true });
 }
 
@@ -324,12 +334,13 @@ async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null)
       const batchLabel = queueUrls.length > 1
         ? `[${index + 1}/${queueUrls.length}] ${urlHost || 'link'}`
         : (urlHost || '');
+      const quoteSeed = (Number(sourceMessageId) || 0) + index;
       const initialText = buildProgressText({
         mode,
         stageIndex: 0,
         frameIndex: 0,
         jobCount: 1,
-        quoteIndex: index,
+        quoteIndex: quoteSeed,
         itemLabel: batchLabel,
       });
       const replyOpts = withReplyTo(sourceMessageId, {
@@ -366,7 +377,7 @@ async function enqueueUrlList(ctx, db, urls, mode = 'resolve', onEnqueue = null)
           frameIndex: 1,
           jobCount: 1,
           jobIds: [jobId],
-          quoteIndex: index,
+          quoteIndex: quoteSeed,
           itemLabel: batchLabel,
         });
         const markup = buildProgressReplyMarkup([jobId]);

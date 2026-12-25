@@ -138,10 +138,60 @@ async function resolveThroughWebsite(input, options = {}) {
   const controller = new AbortController();
   const removeAbortListener = attachAbortSignal(controller, options.signal);
   let timedOut = false;
+  let host = 'provider page';
+  try { host = new URL(input).hostname; } catch (_) {}
+  const emitStep = payload => {
+    try {
+      if (typeof options.onProgress === 'function') options.onProgress(payload);
+    } catch (_) {}
+  };
   const timeout = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, SITE_RESOLVER_TIMEOUT_MS);
+
+  const stageTimers = [];
+  if (typeof options.onProgress === 'function') {
+    if (options.mode === 'generated') {
+      emitStep({
+        pct: 36,
+        label: 'Checking Link',
+        status: `Opening ${host} to verify it gives a real download file...`,
+        quoteKey: 'verifying',
+      });
+      stageTimers.push(setTimeout(() => {
+        emitStep({
+          pct: 76,
+          label: 'Testing Speed',
+          status: `Checking file name, file size, and download speed on ${host}...`,
+          quoteKey: 'speed_test',
+        });
+      }, 2200));
+    } else {
+      emitStep({
+        pct: 28,
+        label: 'Opening Page',
+        status: `Opening ${host} and reading file details & servers...`,
+        quoteKey: 'connecting',
+      });
+      stageTimers.push(setTimeout(() => {
+        emitStep({
+          pct: 54,
+          label: 'Checking Servers',
+          status: `Looking through download servers on ${host} (Instant, Cloud, R2, Index)...`,
+          quoteKey: 'scanning',
+        });
+      }, 2200));
+      stageTimers.push(setTimeout(() => {
+        emitStep({
+          pct: 78,
+          label: 'Testing Speed',
+          status: `Testing working mirrors on ${host} to pick the fastest link...`,
+          quoteKey: 'speed_test',
+        });
+      }, 4800));
+    }
+  }
 
   try {
     if (controller.signal.aborted) {
@@ -203,6 +253,7 @@ async function resolveThroughWebsite(input, options = {}) {
       verified: payload.verified === true,
     });
   } finally {
+    for (const timer of stageTimers) clearTimeout(timer);
     clearTimeout(timeout);
     removeAbortListener();
   }
@@ -220,13 +271,13 @@ async function resolveLocally(input, options = {}, mode = 'resolve') {
     let result;
     if (mode === 'generated') {
       try {
-        result = await activeResolver.resolve(input, { signal: options.signal });
+        result = await activeResolver.resolve(input, { signal: options.signal, onProgress: options.onProgress });
       } catch (error) {
         if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
-        result = await verifyGeneratedDownloadUrl(input, { signal: options.signal });
+        result = await verifyGeneratedDownloadUrl(input, { signal: options.signal, onProgress: options.onProgress });
       }
     } else {
-      result = await activeResolver.resolve(input, { signal: options.signal });
+      result = await activeResolver.resolve(input, { signal: options.signal, onProgress: options.onProgress });
     }
     if (!result || !result.resolvedUrl) {
       return { status: 'FAILED', code: 'NO_WORKING_DOWNLOAD_LINK', message: ERROR_MESSAGES.NO_WORKING_DOWNLOAD_LINK };
@@ -351,6 +402,16 @@ async function resolveUrl(input, options = {}) {
         || error?.code === 'REQUEST_TIMEOUT'
         || error?.code === 'NO_WORKING_DOWNLOAD_LINK'
         || error?.code === 'UPSTREAM_STATUS') {
+      try {
+        if (typeof options.onProgress === 'function') {
+          options.onProgress({
+            pct: 44,
+            label: 'Backup Scan',
+            status: `Running deep direct check on ${parsed.hostname} for extra mirrors...`,
+            quoteKey: 'scanning',
+          });
+        }
+      } catch (_) {}
       const local = await resolveLocally(parsed.href, options, 'resolve');
       if (local.status === 'SUCCESS' || local.status === 'INTERACTION_REQUIRED'
           || (local.code === 'NO_WORKING_DOWNLOAD_LINK' && /quota exceeded/i.test(String(local.message || '')))) {

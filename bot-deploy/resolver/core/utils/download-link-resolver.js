@@ -1440,6 +1440,16 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
 
 async function verifyGeneratedDownloadUrl(rawUrl, options = {}) {
   const target = normalizeHttpsUrl(rawUrl);
+  try {
+    if (typeof options.onProgress === 'function') {
+      options.onProgress({
+        pct: 48,
+        label: 'Checking Link',
+        status: `Opening ${target.hostname} to make sure it gives a real file...`,
+        quoteKey: 'verifying',
+      });
+    }
+  } catch (_) {}
   const probeDownload = options.probeDownload || ((url, probeOptions) =>
     probeFinalDownloadUrl(url, {
       ...probeOptions,
@@ -1460,6 +1470,16 @@ async function verifyGeneratedDownloadUrl(rawUrl, options = {}) {
     throw error;
   }
   const resolved = normalizeHttpsUrl(probe.resolvedUrl);
+  try {
+    if (typeof options.onProgress === 'function') {
+      options.onProgress({
+        pct: 92,
+        label: 'Almost Ready',
+        status: 'File link verified — building your Download buttons...',
+        quoteKey: 'speed_test',
+      });
+    }
+  } catch (_) {}
   return {
     resolvedUrl: resolved.href,
     host: probe.host || resolved.hostname,
@@ -1711,16 +1731,33 @@ async function withHubCloudProbeLock(rawUrl, task) {
   async function resolveHubCloud(initial, resolveOptions = {}) {
     const signal = resolveOptions.signal;
     const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    const emitStep = payload => {
+      try {
+        if (typeof resolveOptions.onProgress === 'function') resolveOptions.onProgress(payload);
+      } catch (_) {}
+    };
     const ensureActive = () => {
       if (signal && signal.aborted) { const error = new Error('Resolution was cancelled'); error.code = 'REQUEST_ABORTED'; throw error; }
       if (Date.now() >= deadline) { const error = new Error('The overall resolution time limit was reached'); error.code = 'REQUEST_TIMEOUT'; throw error; }
     };
+    emitStep({
+      pct: 32,
+      label: 'Opening Page',
+      status: `Opening ${initial.hostname} and looking for the server page...`,
+      quoteKey: 'connecting',
+    });
     const initialPage = await fetchHubCloudPage(initial.href, deadline, signal);
     let linksPage = initialPage;
     const externalPublishedLinks = [];
     const downloadPageUrl = extractHubCloudDownloadPageLink(initialPage.response.body, initialPage.url);
     if (downloadPageUrl && downloadPageUrl !== initialPage.url) {
       const next = normalizeHttpsUrl(downloadPageUrl, initialPage.url);
+      emitStep({
+        pct: 48,
+        label: 'Reading Mirrors',
+        status: 'Opening HubCloud server list (R2, FSL, Worker, 10Gbps)...',
+        quoteKey: 'scanning',
+      });
       if (isHubCloudHost(next.hostname, intermediateDomains)) {
         linksPage = await fetchHubCloudPage(next.href, deadline, signal, initialPage.url, initialPage.cookieHeader);
       } else if (isHubCloudGeneratorUrl(next.href, intermediateDomains)) {
@@ -1810,6 +1847,15 @@ async function withHubCloudProbeLock(rawUrl, task) {
         - (b.serverPriority == null ? 11 : Number(b.serverPriority))
       )
       .slice(0, 18);
+
+    if (unique.length) {
+      emitStep({
+        pct: 72,
+        label: 'Testing Speed',
+        status: `Testing ${unique.length} HubCloud server${unique.length === 1 ? '' : 's'} to find the fastest download...`,
+        quoteKey: 'speed_test',
+      });
+    }
 
     async function probeOneWithRetry(candidateUrl) {
       return withHubCloudProbeLock(candidateUrl, async () => {
@@ -1969,6 +2015,16 @@ async function withHubCloudProbeLock(rawUrl, task) {
   async function resolveItsFriday(initial, resolveOptions = {}) {
     const signal = resolveOptions.signal;
     const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    try {
+      if (typeof resolveOptions.onProgress === 'function') {
+        resolveOptions.onProgress({
+          pct: 36,
+          label: 'Checking Link',
+          status: `Following ${initial.hostname} link and checking download speed...`,
+          quoteKey: 'connecting',
+        });
+      }
+    } catch (_) {}
     if (signal && signal.aborted) {
       const error = new Error('Resolution was cancelled');
       error.code = 'REQUEST_ABORTED';
@@ -2012,6 +2068,11 @@ async function withHubCloudProbeLock(rawUrl, task) {
   async function resolveFourXFour(initial, resolveOptions = {}, depth = 0) {
     const signal = resolveOptions.signal;
     const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    const emitStep = payload => {
+      try {
+        if (typeof resolveOptions.onProgress === 'function') resolveOptions.onProgress(payload);
+      } catch (_) {}
+    };
     if (signal && signal.aborted) {
       const error = new Error('Resolution was cancelled');
       error.code = 'REQUEST_ABORTED';
@@ -2020,6 +2081,12 @@ async function withHubCloudProbeLock(rawUrl, task) {
 
     const packMatch = initial.pathname.match(/^\/packs?\/([A-Za-z0-9_-]+)/i);
     if (packMatch && depth < 1) {
+      emitStep({
+        pct: 45,
+        label: 'Reading Pack',
+        status: 'Opening 4x4DL pack and reading episode links...',
+        quoteKey: 'pack',
+      });
       const packSlug = packMatch[1];
       const packApi = `${initial.origin}/api/packs/${encodeURIComponent(packSlug)}`;
       const packRes = await requestPage(packApi, {
@@ -2057,6 +2124,12 @@ async function withHubCloudProbeLock(rawUrl, task) {
       throw error;
     }
     const slug = dlMatch[1];
+    emitStep({
+      pct: 36,
+      label: 'Opening 4x4DL',
+      status: 'Reading 4x4DL file details and requesting direct link...',
+      quoteKey: 'connecting',
+    });
     const metaApi = `${initial.origin}/api/dl/${encodeURIComponent(slug)}`;
     const metaRes = await requestPage(metaApi, {
       timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
@@ -2127,6 +2200,12 @@ async function withHubCloudProbeLock(rawUrl, task) {
       throw error;
     }
     const normalizedStream = normalizeHttpsUrl(streamUrl, initial.href);
+    emitStep({
+      pct: 78,
+      label: 'Testing Speed',
+      status: 'Testing 4x4DL download speed and confirming file details...',
+      quoteKey: 'speed_test',
+    });
     const probe = await probeDriveNextDownload(normalizedStream.href, {
       signal,
       deadline,
@@ -2214,6 +2293,11 @@ async function withHubCloudProbeLock(rawUrl, task) {
   async function resolve(rawUrl, resolveOptions = {}) {
     const signal = resolveOptions.signal;
     const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
+    const emitStep = payload => {
+      try {
+        if (typeof resolveOptions.onProgress === 'function') resolveOptions.onProgress(payload);
+      } catch (_) {}
+    };
     const ensureActive = () => {
       if (signal && signal.aborted) {
         const error = new Error('Resolution was cancelled');
@@ -2247,6 +2331,12 @@ async function withHubCloudProbeLock(rawUrl, task) {
     const visited = new Set();
     let pageRedirects = 0;
     let candidateCount = 0;
+    emitStep({
+      pct: 24,
+      label: 'Opening Page',
+      status: `Opening ${initial.hostname} and reading file name & size...`,
+      quoteKey: 'connecting',
+    });
 
     for (let step = 0; step <= MAX_REDIRECTS; step += 1) {
       ensureActive();
@@ -2317,6 +2407,14 @@ async function withHubCloudProbeLock(rawUrl, task) {
       }
       const candidates = [...candidateMap.values()].slice(0, MAX_PARALLEL_CANDIDATES);
       candidateCount += candidates.length;
+      if (candidates.length) {
+        emitStep({
+          pct: 52,
+          label: 'Checking Servers',
+          status: `Found ${candidates.length} download options on ${current.hostname} — testing speed & links...`,
+          quoteKey: 'scanning',
+        });
+      }
       const byType = new Map();
       for (const candidate of candidates) {
         if (!byType.has(candidate.optionType)) byType.set(candidate.optionType, []);
@@ -2614,6 +2712,12 @@ async function withHubCloudProbeLock(rawUrl, task) {
             // Live GDFlix /wfile/ rotates fresh CF workers on ?type=2 and ?type=3
             // even when only ?type=1 is linked in the markup.
             if (/\/wfile\//i.test(parsed.pathname) && (mergedMap.size > 0 || visitedIndexPages.size > 1)) {
+              emitStep({
+                pct: 68,
+                label: 'Checking Index',
+                status: 'Checking extra Index server tabs for faster backup mirrors...',
+                quoteKey: 'scanning',
+              });
               for (const extraType of ['2', '3']) {
                 if (visitedIndexPages.size >= 5) break;
                 const extraUrl = new URL(parsed.href);
@@ -2766,6 +2870,12 @@ async function withHubCloudProbeLock(rawUrl, task) {
       }
 
       if (/^\/pack\/[A-Za-z0-9_-]+/i.test(current.pathname) && !resolveOptions._packChild) {
+        emitStep({
+          pct: 60,
+          label: 'Reading Pack',
+          status: 'Opening season pack and checking episode links inside...',
+          quoteKey: 'pack',
+        });
         const packFiles = extractGdflixPackLinks(response.body, current.href, baseDomains);
         for (const packItem of packFiles.slice(0, 3)) {
           ensureActive();

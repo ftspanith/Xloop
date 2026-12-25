@@ -13,16 +13,20 @@ const {
 } = require('../bot/services/maintenance');
 const {
   MAX_COPY_TEXT_LENGTH,
+  SITUATIONAL_QUOTES,
   renderProgressBar,
   renderAnimatedProgressBar,
+  pickSituationQuote,
   buildProgressText,
   buildVanishFrames,
   formatHeadlineLine,
   buildResultCardText,
+  buildFailureCardText,
   buildResultButtons,
   stripHtmlTags,
   splitTelegramChunks,
   safeReplyChunked,
+  createProgressAnimator,
 } = require('../bot/services/ui-progress');
 const { createResolverWorker } = require('../bot/workers/resolver-worker');
 const registerAdminCommands = require('../bot/commands/admin');
@@ -295,9 +299,26 @@ test('ui-progress renders single-line headline, animated scan bar, blue copy but
   });
   assert.ok(progress.includes('55%'));
   assert.ok(progress.includes('Scanning'));
-  assert.ok(progress.includes('Powered by @Janigaduu'));
+  assert.ok(progress.includes('</blockquote>\n<b>Powered by @Janigaduu</b>'));
+  assert.equal(progress.includes('<b>Powered by @Janigaduu</b></blockquote>'), false);
   assert.equal(progress.includes('Job:'), false);
   assert.equal(progress.includes('12345678'), false);
+
+  const liveStageProgress = buildProgressText({
+    mode: 'resolve',
+    frameIndex: 1,
+    itemLabel: 'gplinks.co',
+    stageOverride: {
+      pct: 62,
+      label: 'Waiting Timer',
+      status: 'Waiting for page timer on gplinks.co to unlock the link button...',
+      quoteKey: 'shortlink',
+    },
+  });
+  assert.ok(liveStageProgress.includes('62%'));
+  assert.ok(liveStageProgress.includes('Waiting Timer'));
+  assert.ok(liveStageProgress.includes('Waiting for page timer on gplinks.co'));
+  assert.ok(liveStageProgress.includes('</blockquote>\n<b>Powered by @Janigaduu</b>'));
 
   const headline = formatHeadlineLine(
     { filename: 'Awesome\nMovie.2026.1080p.mkv', resolvedUrl: 'https://cdn.example/file.mkv' },
@@ -319,7 +340,8 @@ test('ui-progress renders single-line headline, animated scan bar, blue copy but
   assert.equal(cardText.includes('<b>└ Download Link :</b>\n\n'), false);
   assert.ok(cardText.includes('<b>└ Download Link :</b>\n<b>└─ Cloudflare R2</b> <i>(95.4 Mbps)</i>'));
   assert.ok(cardText.includes('<blockquote><i>“'));
-  assert.ok(cardText.includes('<b>Powered by @Janigaduu</b></blockquote>'));
+  assert.ok(cardText.includes('</blockquote>\n<b>Powered by @Janigaduu</b>'));
+  assert.equal(cardText.includes('<b>Powered by @Janigaduu</b></blockquote>'), false);
   assert.ok(cardText.includes(`<b><a href="${shortUrl}">Link</a></b>`));
   assert.equal(stripHtmlTags(cardText).includes(shortUrl), false);
 
@@ -357,8 +379,8 @@ test('/ls shows clean user-friendly supported site groups without technical inte
 
   const output = ctx.replies[0].text;
   assert.ok(output.includes('<b>Xloop Supported Sites</b>'));
-  assert.ok(output.includes('<b>Cloud &amp; File Hosts</b>'));
-  assert.ok(output.includes('<b>Shortlinks &amp; Ad-Links</b>'));
+  assert.ok(output.includes('<b>[ Cloud &amp; File Hosts ]</b>'));
+  assert.ok(output.includes('<b>[ Shortlinks &amp; Ad-Links ]</b>'));
   assert.ok(output.includes('<code>gdflix.*</code> (20)'));
   assert.ok(output.includes('<code>gdlink.dev</code>'));
   assert.ok(output.includes('<code>hubcloud.*</code> (23)'));
@@ -369,12 +391,100 @@ test('/ls shows clean user-friendly supported site groups without technical inte
   assert.ok(output.includes('<code>busycdn.instadl.rest</code>'));
   assert.ok(output.includes('<code>fastdl-one.pages.dev</code>'));
   assert.ok(output.includes('Indian &amp; Global Shortlinks'));
-  assert.ok(output.includes('Custom Sites (1)'));
+  assert.ok(output.includes('<b>[ Custom Sites · 1 ]</b>'));
   assert.ok(output.includes('Custom mirror — <code>custom.example</code>'));
-  assert.ok(output.includes('Powered by @Janigaduu'));
+  assert.ok(output.includes('<b>Quick Commands</b>'));
+  assert.ok(output.includes('<blockquote><i>'));
+  assert.ok(output.includes('</blockquote>\n<b>Powered by @Janigaduu</b>'));
+  assert.equal(output.includes('<b>Powered by @Janigaduu</b></blockquote>'), false);
   assert.ok(output.length < 3800, `expected /ls < 3800 chars, got ${output.length}`);
   assert.equal(output.includes('Admin Ad-Links'), false);
   assert.equal(/userscript|adblock test hooks|request spacing|handoff only|Exact host only|tmbcloud\./i.test(output), false);
+});
+
+test('situational quotes, live animator reportStage, and HTML failure cards match each scenario', async () => {
+  for (const key of ['ls', 'queued', 'connecting', 'shortlink', 'chrome_handoff', 'scanning', 'speed_test', 'verifying', 'pack', 'success', 'interaction_required', 'unsupported', 'failed', 'vanished']) {
+    assert.ok(Array.isArray(SITUATIONAL_QUOTES[key]) && SITUATIONAL_QUOTES[key].length >= 3, `expected >= 3 quotes for ${key}`);
+    const picked = pickSituationQuote(key, 0);
+    assert.ok(typeof picked === 'string' && picked.length > 10);
+  }
+  assert.ok(pickSituationQuote('interaction_required', 0).includes('/verify URL'));
+  assert.ok(pickSituationQuote('ls', 0).includes('/verify URL'));
+
+  const interactionCard = buildFailureCardText({
+    situation: 'interaction_required',
+    reason: 'Open the original link and finish verification in your browser.',
+  });
+  assert.ok(interactionCard.includes('<b>Action Needed in Browser</b>'));
+  assert.ok(interactionCard.includes('</blockquote>\n<b>Powered by @Janigaduu</b>'));
+  assert.equal(interactionCard.includes('<b>Powered by @Janigaduu</b></blockquote>'), false);
+
+  const edits = [];
+  const animator = createProgressAnimator({
+    bot: {
+      telegram: {
+        async editMessageText(_c, _m, _i, text) { edits.push(text); },
+      },
+    },
+    chatId: 901,
+    messageId: 77,
+    jobId: 'job-live-step',
+    minEditGapMs: 0,
+    intervalMs: 5000,
+    itemLabel: 'gdflix.dev',
+  });
+  animator.start();
+  animator.reportStage({
+    pct: 52,
+    label: 'Checking Servers',
+    status: 'Found 4 download options on gdflix.dev — testing speed & links...',
+    quoteKey: 'scanning',
+  });
+  await new Promise(resolve => setTimeout(resolve, 15));
+  await animator.stop();
+  assert.ok(edits.some(text => text.includes('Found 4 download options on gdflix.dev')));
+  assert.ok(edits.some(text => text.includes('52%')));
+
+  // Worker passes live onProgress steps and delivers separated footer on interaction_required failure cards.
+  const db = createInMemoryDb({
+    queue: [{
+      jobId: 'job-worker-live-1',
+      telegramId: 902,
+      chatId: 902,
+      statusMessageId: 88,
+      sourceUrl: 'https://gplinks.co/demo',
+      status: 'pending',
+      priority: 0,
+      createdAt: new Date(),
+    }],
+    jobs: [{ jobId: 'job-worker-live-1', telegramId: 902, chatId: 902, statusMessageId: 88, status: 'queued' }],
+  });
+  const workerEdits = [];
+  const worker = createResolverWorker({
+    db,
+    bot: {
+      telegram: {
+        async editMessageText(_c, _m, _i, text) { workerEdits.push(text); },
+        async sendMessage(_c, text) { workerEdits.push(text); },
+      },
+    },
+    pollIntervalMs: 5,
+    resolve: async (_url, opts) => {
+      opts.onProgress({
+        pct: 64,
+        label: 'Waiting Timer',
+        status: 'Waiting for page timer on gplinks.co to unlock the link button...',
+        quoteKey: 'shortlink',
+      });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return { status: 'INTERACTION_REQUIRED', code: 'PROVIDER_INTERACTION_REQUIRED' };
+    },
+  });
+  worker.start();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  await worker.stop();
+  assert.ok(workerEdits.some(t => t.includes('Action Needed in Browser')));
+  assert.ok(workerEdits.some(t => t.includes('</blockquote>\n<b>Powered by @Janigaduu</b>')));
 });
 
 test('splitTelegramChunks & safeReplyChunked split oversized replies cleanly under 3800 chars', async () => {
@@ -851,7 +961,8 @@ test('announcement template, maintenance broadcasts, /chat clean, and role-separ
   const formatted = formatAnnouncement('Server speed upgraded!\n\nfrom admin @Janigaduu\n\nPowered by @Janigaduu');
   assert.ok(formatted.includes('<b>Announcement</b>'));
   assert.ok(formatted.includes('Server speed upgraded!'));
-  assert.ok(formatted.includes('<b>From admin @Janigaduu</b></blockquote>'));
+  assert.ok(formatted.includes('</blockquote>\n<b>From admin @Janigaduu</b>'));
+  assert.equal(formatted.includes('<b>From admin @Janigaduu</b></blockquote>'), false);
   assert.equal(formatted.includes(FOOTER), false);
   assert.equal((formatted.match(/Janigaduu/gi) || []).length, 1);
 

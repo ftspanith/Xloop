@@ -27,7 +27,8 @@ function formatAnnouncement(message, { title = 'Announcement' } = {}) {
     '',
     escapeBrandingHtml(cleaned || String(message || '').trim()),
     '',
-    `<blockquote><i>Official update</i>\n<b>${escapeBrandingHtml(ADMIN_BYLINE)}</b></blockquote>`,
+    '<blockquote><i>Official update</i></blockquote>',
+    `<b>${escapeBrandingHtml(ADMIN_BYLINE)}</b>`,
   ].join('\n');
 }
 

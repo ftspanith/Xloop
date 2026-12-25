@@ -1261,11 +1261,24 @@ function makeSuccess(result, sourceUrl, via, provider = 'Indian Shortlinks') {
 
 async function verifyCandidates(candidates, sourceUrl, options, attempted) {
   const verify = options.verifyDownload || verifyGeneratedDownloadUrl;
-  for (const item of candidates || []) {
+  const list = Array.isArray(candidates) ? candidates : [];
+  let announcedCheck = false;
+  for (const item of list) {
     const raw = typeof item === 'string' ? item : item && item.href;
     const href = normalizeHttpUrl(raw, sourceUrl);
     if (!href || attempted.has(href)) continue;
     attempted.add(href);
+    if (!announcedCheck && typeof options.onProgress === 'function') {
+      announcedCheck = true;
+      try {
+        options.onProgress({
+          pct: 84,
+          label: 'Checking File',
+          status: 'Found a possible link — testing if it gives the real file...',
+          quoteKey: 'speed_test',
+        });
+      } catch (_) {}
+    }
     try {
       const result = await verify(href, {
         signal: options.signal,
@@ -1316,10 +1329,22 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
     let lastChallenge = '';
     let lastDiagnostics = null;
     try {
+      const emitStep = payload => {
+        try {
+          if (typeof options.onProgress === 'function') options.onProgress(payload);
+        } catch (_) {}
+      };
+      const sourceHost = new URL(sourceUrl).hostname;
+      emitStep({
+        pct: 40,
+        label: 'Cloud Browser',
+        status: `Opening ${sourceHost} inside clean cloud browser...`,
+        quoteKey: 'shortlink',
+      });
       ({ browser, owned } = await getBrowser(options));
       page = await browser.newPage();
       if (typeof page.setDefaultNavigationTimeout === 'function') page.setDefaultNavigationTimeout(Math.min(15000, timeoutMs));
-      const host = new URL(sourceUrl).hostname;
+      const host = sourceHost;
       const config = buildPageConfig(host);
       await page.evaluateOnNewDocument(installPageHooksInContext, config);
       await installRequestGuard(page, options);
@@ -1364,6 +1389,40 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
         if (success) return success;
 
         const action = await page.evaluate(runPageAutomationStep, buildPageConfig(new URL(currentUrl).hostname)).catch(() => ({ status: 'waiting' }));
+        let currentHost = host;
+        try { currentHost = new URL(currentUrl).hostname; } catch (_) {}
+        if (action && action.mathSolved) {
+          emitStep({
+            pct: Math.min(72, 48 + step * 2),
+            label: 'Solved Check',
+            status: `Solved simple math check on ${currentHost}, waiting for next button...`,
+            quoteKey: 'shortlink',
+          });
+        } else if (action && action.status === 'clicked') {
+          const btnText = String(action.label || '').replace(/\s+/g, ' ').trim().slice(0, 32);
+          emitStep({
+            pct: Math.min(76, 52 + step * 2),
+            label: 'Clicking Step',
+            status: btnText
+              ? `Clicked "${btnText}" button on ${currentHost}...`
+              : `Clicked unlock button on ${currentHost}, moving ahead...`,
+            quoteKey: 'shortlink',
+          });
+        } else if (action && action.status === 'challenge') {
+          emitStep({
+            pct: Math.min(70, 50 + step * 2),
+            label: 'Checking Page',
+            status: `Checking verification prompt on ${currentHost}...`,
+            quoteKey: 'shortlink',
+          });
+        } else {
+          emitStep({
+            pct: Math.min(72, 45 + step * 2),
+            label: 'Waiting Timer',
+            status: `Waiting for page timer on ${currentHost} to unlock the link button...`,
+            quoteKey: 'shortlink',
+          });
+        }
         if (action && action.diagnostics) {
           lastDiagnostics = {
             ...action.diagnostics,
@@ -1378,6 +1437,14 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
         if (action && action.url) {
           const next = normalizeHttpUrl(action.url, currentUrl);
           if (next && isIndianShortlinkSourceUrl(next) && !visited.has(next)) {
+            let nextHost = currentHost;
+            try { nextHost = new URL(next).hostname; } catch (_) {}
+            emitStep({
+              pct: Math.min(78, 56 + step * 2),
+              label: 'Next Page',
+              status: `Opening next shortlink page (${nextHost})...`,
+              quoteKey: 'shortlink',
+            });
             try {
               await page.goto(next, { waitUntil: 'domcontentloaded', timeout: Math.min(15000, Math.max(3000, deadline - Date.now())) });
               continue;
@@ -1434,11 +1501,32 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
     throw error;
   }
 
+  const emitStep = payload => {
+    try {
+      if (typeof options.onProgress === 'function') options.onProgress(payload);
+    } catch (_) {}
+  };
+  const sourceHost = new URL(sourceUrl).hostname;
+  emitStep({
+    pct: 22,
+    label: 'Opening Shortlink',
+    status: `Opening ${sourceHost} link and checking where it goes...`,
+    quoteKey: 'connecting',
+  });
+
   const attempted = new Set();
   const directCandidates = extractDestinationFromUrl(sourceUrl);
   const directSuccess = await verifyCandidates(directCandidates, sourceUrl, options, attempted);
   if (directSuccess) return directSuccess;
 
+  if (/rekonise\.com$/i.test(sourceHost)) {
+    emitStep({
+      pct: 36,
+      label: 'Checking Unlock',
+      status: 'Checking unlock link on Rekonise...',
+      quoteKey: 'shortlink',
+    });
+  }
   const apiCandidates = await tryRekoniseApi(sourceUrl, options);
   const apiSuccess = await verifyCandidates(apiCandidates, sourceUrl, options, attempted);
   if (apiSuccess) return apiSuccess;
@@ -1450,11 +1538,29 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
     const seenStatic = new Set();
     for (let hop = 0; hop < 3 && !seenStatic.has(staticUrl); hop += 1) {
       seenStatic.add(staticUrl);
+      let hopHost = sourceHost;
+      try { hopHost = new URL(staticUrl).hostname; } catch (_) {}
+      if (hop > 0) {
+        emitStep({
+          pct: 34,
+          label: 'Following Page',
+          status: `Opening next page (${hopHost}) to look for the destination link...`,
+          quoteKey: 'shortlink',
+        });
+      }
       const response = await requestPage(staticUrl, {
         timeoutMs: 12000,
         maxBytes: 1_500_000,
         signal: options.signal,
       });
+      if (/go-link|invisibleCaptchaShortlink/i.test(String(response && response.body || ''))) {
+        emitStep({
+          pct: 48,
+          label: 'Passing Step',
+          status: `Passing shortlink waiting form on ${hopHost}...`,
+          quoteKey: 'shortlink',
+        });
+      }
       const adlinkflySuccess = await resolveAdlinkflyForm(staticUrl, response, {
         ...options,
         requestPage,

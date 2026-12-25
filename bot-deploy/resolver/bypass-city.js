@@ -350,11 +350,23 @@ async function resolveBypassCity(rawUrl, options = {}) {
   }
 
   const source = new URL(rawUrl).href;
+  const sourceHost = new URL(rawUrl).hostname;
   const apiBaseUrl = getApiBaseUrl(options.apiBaseUrl);
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const signal = options.signal;
   const minIntervalMs = options.minIntervalMs == null ? DEFAULT_MIN_INTERVAL_MS : options.minIntervalMs;
+  const emitStep = payload => {
+    try {
+      if (typeof options.onProgress === 'function') options.onProgress(payload);
+    } catch (_) {}
+  };
 
+  emitStep({
+    pct: 24,
+    label: 'Opening Shortlink',
+    status: `Checking ${sourceHost} ad-link and looking for destination...`,
+    quoteKey: 'shortlink',
+  });
   await acquireRateLimitSlot(signal, minIntervalMs);
   let result = await requestJson(apiBaseUrl + '/bypass', {
     method: 'POST',
@@ -388,6 +400,12 @@ async function resolveBypassCity(rawUrl, options = {}) {
   if (!initialDestination && hasPendingStatus(payload)) {
     const jobId = extractJobId(payload);
     if (jobId) {
+      emitStep({
+        pct: 52,
+        label: 'Unlocking Link',
+        status: `Waiting for ${sourceHost} to finish unlocking final destination...`,
+        quoteKey: 'shortlink',
+      });
       payload = await pollLongLivedJob(jobId, {
         apiBaseUrl,
         fetchImpl,
@@ -407,8 +425,22 @@ async function resolveBypassCity(rawUrl, options = {}) {
     throw error;
   }
 
-  if (isKrnlLink(source)) await (options.sleepImpl || sleep)(KRNL_WAIT_MS, signal);
+  if (isKrnlLink(source)) {
+    emitStep({
+      pct: 64,
+      label: 'Waiting (15s)',
+      status: 'Waiting 15 seconds for Linkvertise / KRNL unlock step...',
+      quoteKey: 'shortlink',
+    });
+    await (options.sleepImpl || sleep)(KRNL_WAIT_MS, signal);
+  }
 
+  emitStep({
+    pct: 84,
+    label: 'Testing Link',
+    status: 'Found destination link — checking real file & download speed...',
+    quoteKey: 'speed_test',
+  });
   const verifyDownload = options.verifyDownload;
   if (typeof verifyDownload !== 'function') {
     const error = new Error('A direct-download verifier is required before returning a Bypass.City result.');
@@ -419,6 +451,7 @@ async function resolveBypassCity(rawUrl, options = {}) {
     signal,
     deadline: Date.now() + (Number(options.verifyTimeoutMs) || 25_000),
     maxRedirects: 5,
+    onProgress: options.onProgress,
   });
   if (!verified || verified.verified !== true || !verified.resolvedUrl) {
     const error = new Error('Bypass.City returned a destination, but it did not pass direct-file verification.');

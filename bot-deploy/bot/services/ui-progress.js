@@ -7,36 +7,134 @@ const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', 
 
 const PROGRESS_PULSE_FRAMES = Object.freeze(['▸', '◆', '◇', '▹']);
 
+const SITUATIONAL_QUOTES = Object.freeze({
+  ls: Object.freeze([
+    'Have a manual verification link? Complete it in browser, then send the final URL with /verify URL.',
+    'Want file size, quality tags, and server names without waiting? Preview first with /info URL.',
+    'You can send up to 5 links in one message, or paste a /pack/ link to auto-expand episodes.',
+    'In private chat, paste links directly or forward a movie post without typing /b.',
+    'Got multiple servers after resolving? Try the next Download button if one host feels slow.',
+  ]),
+  queued: Object.freeze([
+    'Your link is lined up and starting in a moment. You can tap Cancel anytime while waiting.',
+    'Tip: You can send up to 5 links together in a single message or forward movie posts directly.',
+    'Next time, check file size and available servers beforehand using /info URL.',
+    'Season /pack/ links expand automatically to queue up to 5 episode files for you.',
+  ]),
+  connecting: Object.freeze([
+    'Opening the clean host page and skipping popup ads for you.',
+    'Many hosts change domains automatically — following the active mirror behind the link.',
+    'Reading the real file name, size, and server list from the provider page.',
+    'Hang tight — checking where this link leads so you get the real file directly.',
+  ]),
+  shortlink: Object.freeze([
+    'Shortlink pages often run a real countdown timer before unlocking the next button.',
+    'Running timer and unlock steps inside our clean cloud browser so ads stay off your screen.',
+    'If a page shows a human CAPTCHA or Cloudflare check, Xloop stops cleanly so you can finish it with /verify.',
+    'Watching the page live until the real Get Link destination appears.',
+  ]),
+  chrome_handoff: Object.freeze([
+    'This shortlink uses a browser timer or JS check — our cloud Chrome worker is opening it now.',
+    'Direct cloud links finish in under a second; timer shortlinks run live in background Chrome.',
+    'Stay in this chat — this status card updates automatically as soon as Chrome unlocks the link.',
+    'Need it right away manually? Open Original Link in your browser and send the final link with /verify URL.',
+  ]),
+  scanning: Object.freeze([
+    'Hosts often keep backup servers (Instant, Cloud, R2, FSL, Index) — checking them all.',
+    'Checking all discovered servers together so dead or quota-limited links are skipped.',
+    'Filtering out fake Play or App links and testing only real file mirrors.',
+    'Checking backup server tabs so you get reliable alternate Download buttons too.',
+  ]),
+  speed_test: Object.freeze([
+    'Testing real download speed on working mirrors so the fastest server comes first.',
+    'Checking that the destination returns a real file — not an expired webpage.',
+    'Verifying file name, exact file size, and resume support before delivering buttons.',
+    'Almost ready — locking in your fastest verified link and backup mirrors.',
+  ]),
+  verifying: Object.freeze([
+    'Testing your link directly to make sure it opens a real downloadable file.',
+    'Once verified, you will get instant Copy + Download buttons with live speed stats.',
+    'If your browser only copied a waiting redirect page, open the real file link and run /verify again.',
+    'Checking resume support and exact file size so large downloads go smoothly.',
+  ]),
+  pack: Object.freeze([
+    'Season pack detected — reading the episode links inside to queue up to 5 files.',
+    'Each episode resolves into its own live card right under your message.',
+    'Big pack? You can also copy a single episode URL anytime and send it with /b.',
+  ]),
+  success: Object.freeze([
+    'Tap Copy Link to copy fast, or Download to start before the 30s auto-clear.',
+    'Slow speed on the first server? Try the backup mirror button right below it.',
+    'Download cards auto-clear after 30s for chat privacy — resend the link anytime.',
+    'Preview file quality, languages, and server options anytime using /info URL.',
+    'Have more links ready? Send up to 5 links at once or forward a post directly.',
+  ]),
+  interaction_required: Object.freeze([
+    'Have a manual verification link? Complete it in browser, then send the final URL with /verify URL.',
+    'Tap Open Original Link below, pass the quick check yourself, then send /verify <final link>.',
+    'After clicking Generate Link in Chrome, copy the resulting download URL and paste it with /verify.',
+    'Xloop respects CAPTCHA and human checks — finish it once in browser and /verify handles the rest.',
+  ]),
+  unsupported: Object.freeze([
+    'Use /ls anytime to see all 340+ supported cloud hosts and shortlink sites.',
+    'Already got a final direct download URL from Chrome? Test it with /verify URL.',
+    'If that page links to GDFlix, HubCloud, or DriveNext, paste the mirror link directly.',
+  ]),
+  failed: Object.freeze([
+    'Temporary server hiccup or quota limit? Try again shortly or send another mirror with /b.',
+    'Run /info URL to see whether any server options are currently visible on the page.',
+    'If it works in your browser and gives a download URL, paste that final URL after /verify.',
+    'Expired or uploader-deleted files cannot be fetched — a fresh mirror link is needed.',
+  ]),
+  vanished: Object.freeze([
+    'Links cleared automatically for privacy — send the source link again anytime.',
+    'Chat kept clean. Paste up to 5 new links anytime to start another download.',
+    'Session closed cleanly. Send /ls anytime to view supported sites.',
+  ]),
+});
+
 const QUOTES = Object.freeze([
-  'Good things take a second, great speeds take two.',
-  'Scanning every mirror so you only get the fastest lane.',
-  'Zero ads, zero clutter — straight to the file.',
-  'Quality matters: checking headers before you click download.',
-  'Real speed is measured, never guessed.',
-  'Hunting down the cleanest direct CDN route for you...',
-  'Every mirror tested, only verified links delivered.',
+  ...SITUATIONAL_QUOTES.connecting,
+  ...SITUATIONAL_QUOTES.scanning,
+  ...SITUATIONAL_QUOTES.speed_test,
 ]);
 
 const RESOLVE_STAGES = Object.freeze([
-  { pct: 15, label: 'Queued', status: 'Warming up resolver engines...' },
-  { pct: 32, label: 'Connecting', status: 'Following provider redirects & metadata...' },
-  { pct: 55, label: 'Scanning', status: 'Discovering Cloud, Instant, Index & server mirrors...' },
-  { pct: 76, label: 'Speed Test', status: 'Benchmarking mirrors for fastest download speed...' },
-  { pct: 92, label: 'Verifying', status: 'Verifying direct file headers & range support...' },
+  { pct: 12, label: 'In Queue', quoteKey: 'queued', status: 'Your link is queued and starting in a moment...' },
+  { pct: 28, label: 'Opening Page', quoteKey: 'connecting', status: 'Opening the link page and reading file name & size...' },
+  { pct: 55, label: 'Scanning Servers', quoteKey: 'scanning', status: 'Looking for working download servers and backup mirrors...' },
+  { pct: 76, label: 'Testing Speed', quoteKey: 'speed_test', status: 'Testing working servers to pick the fastest link...' },
+  { pct: 92, label: 'Almost Ready', quoteKey: 'speed_test', status: 'Confirming real file download link and building buttons...' },
 ]);
 
 const VERIFY_STAGES = Object.freeze([
-  { pct: 20, label: 'Queued', status: 'Preparing direct file verification...' },
-  { pct: 55, label: 'Probing', status: 'Checking SSL, redirects & binary file headers...' },
-  { pct: 85, label: 'Verifying', status: 'Confirming filename, size & transfer speed...' },
+  { pct: 18, label: 'In Queue', quoteKey: 'queued', status: 'Your link is queued for direct file check...' },
+  { pct: 55, label: 'Checking Link', quoteKey: 'verifying', status: 'Opening link to confirm it downloads a real file...' },
+  { pct: 86, label: 'Testing Speed', quoteKey: 'speed_test', status: 'Checking file name, file size, and download speed...' },
 ]);
 
 const VANISH_STAGES = Object.freeze([
-  { pct: 80, label: 'Vanishing', trail: '▓▓▓▓▓▓▓▓░░', note: 'Links cleared automatically for privacy.' },
-  { pct: 50, label: 'Fading', trail: '▓▒░ · · · ░▒▓', note: 'Closing download session...' },
-  { pct: 20, label: 'Dissolving', trail: '░ · . · . · ░', note: 'Removing message from chat...' },
+  { pct: 80, label: 'Vanishing', trail: '▓▓▓▓▓▓▓▓░░', note: SITUATIONAL_QUOTES.vanished[0] },
+  { pct: 50, label: 'Fading', trail: '▓▒░ · · · ░▒▓', note: SITUATIONAL_QUOTES.vanished[1] },
+  { pct: 20, label: 'Dissolving', trail: '░ · . · . · ░', note: SITUATIONAL_QUOTES.vanished[2] },
   { pct: 0, label: 'Vanished', trail: '· . . ·', note: '' },
 ]);
+
+function pickSituationQuote(situation = 'queued', seed = 0) {
+  const key = String(situation || '').trim();
+  const list = SITUATIONAL_QUOTES[key] || QUOTES;
+  const index = Math.abs(Math.trunc(Number(seed) || 0)) % list.length;
+  return list[index];
+}
+
+function formatFooterBlockquote(tipOrQuote, { quoted = false, footer = FOOTER, extraLine = '' } = {}) {
+  const inner = quoted ? `“${tipOrQuote}”` : String(tipOrQuote || '');
+  return [
+    `<blockquote><i>${escapeHtml(inner)}</i></blockquote>`,
+    ...(extraLine ? [extraLine] : []),
+    `<b>${escapeHtml(footer)}</b>`,
+  ].join('\n');
+}
 
 function buildVanishFrames({ headline = '', label = '' } = {}) {
   const displayHeadline = sanitizeSingleLine(headline || label);
@@ -55,7 +153,7 @@ function buildVanishFrames({ headline = '', label = '' } = {}) {
         `<code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}...</b>`,
         ...(displayHeadline ? [`<code>${escapeHtml(displayHeadline)}</code>`] : []),
         '',
-        `<blockquote><i>${escapeHtml(stage.note)}</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
+        formatFooterBlockquote(stage.note, { quoted: false }),
       ].join('\n');
     }
     return [
@@ -64,7 +162,7 @@ function buildVanishFrames({ headline = '', label = '' } = {}) {
       `<code>${escapeHtml(bar)}</code> • <b>${escapeHtml(stage.label)}...</b>`,
       `<i>${stage.trail}</i>`,
       '',
-      `<blockquote><i>${escapeHtml(stage.note)}</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
+      formatFooterBlockquote(stage.note, { quoted: false }),
     ].join('\n');
   });
 }
@@ -92,8 +190,11 @@ function renderAnimatedProgressBar(percent, frameIndex = 0, width = 10) {
   return `[${cells.join('')}] ${clamped}%`;
 }
 
-function pickQuote(seed = 0) {
-  const index = Math.abs(Number(seed) || 0) % QUOTES.length;
+function pickQuote(situationOrSeed = 0, seed = 0) {
+  if (typeof situationOrSeed === 'string' && Object.prototype.hasOwnProperty.call(SITUATIONAL_QUOTES, situationOrSeed)) {
+    return pickSituationQuote(situationOrSeed, seed);
+  }
+  const index = Math.abs(Math.trunc(Number(situationOrSeed) || 0)) % QUOTES.length;
   return QUOTES[index];
 }
 
@@ -124,13 +225,26 @@ function buildProgressText({
   jobCount = 1,
   quoteIndex = 0,
   itemLabel = '',
+  stageOverride = null,
+  quoteKey = '',
 } = {}) {
   const stages = mode === 'verify' ? VERIFY_STAGES : RESOLVE_STAGES;
-  const stage = stages[Math.max(0, Math.min(stages.length - 1, stageIndex))];
+  const baseStage = stages[Math.max(0, Math.min(stages.length - 1, stageIndex))];
+  const stage = stageOverride && typeof stageOverride === 'object'
+    ? {
+      pct: Number.isFinite(Number(stageOverride.pct)) ? Math.max(0, Math.min(99, Math.round(Number(stageOverride.pct)))) : baseStage.pct,
+      label: String(stageOverride.label || baseStage.label).trim() || baseStage.label,
+      status: String(stageOverride.status || baseStage.status).trim() || baseStage.status,
+      quoteKey: String(stageOverride.quoteKey || quoteKey || baseStage.quoteKey || 'connecting'),
+    }
+    : {
+      ...baseStage,
+      quoteKey: String(quoteKey || baseStage.quoteKey || 'connecting'),
+    };
   const spinner = SPINNER_FRAMES[Math.abs(frameIndex) % SPINNER_FRAMES.length];
   const bar = renderProgressBar(stage.pct);
   const title = mode === 'verify' ? 'Xloop Link Verifier' : 'Xloop Link Resolver';
-  const quote = pickQuote(quoteIndex);
+  const quote = pickSituationQuote(stage.quoteKey, quoteIndex);
   const queueNote = jobCount > 1 ? `Queue: ${jobCount} links` : '';
   const safeItemLabel = String(itemLabel || '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
@@ -142,7 +256,7 @@ function buildProgressText({
     `<i>${escapeHtml(stage.status)}</i>`,
     ...(queueNote ? ['', `<i>${escapeHtml(queueNote)}</i>`] : []),
     '',
-    `<blockquote><i>“${escapeHtml(quote)}”</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
+    formatFooterBlockquote(quote, { quoted: true }),
   ];
   return lines.join('\n');
 }
@@ -398,7 +512,11 @@ function buildResultCardText(result, metadata = {}) {
   const allMirrors = getDeliverableMirrors(result);
   const quoteSeed = [...String(headline || result?.resolvedUrl || '')]
     .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const quote = pickQuote(Number.isInteger(metadata.quoteIndex) ? metadata.quoteIndex : quoteSeed);
+  const quote = pickSituationQuote('success', Number.isInteger(metadata.quoteIndex) ? metadata.quoteIndex : quoteSeed);
+  const expiryLine = Number(metadata.autoDeleteSeconds) > 0
+    ? `<i>Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s</i>`
+    : '';
+  const quoteFooter = formatFooterBlockquote(quote, { quoted: true, extraLine: expiryLine });
 
   const formatTree = mirrorSlice => {
     const headerLines = [
@@ -421,10 +539,6 @@ function buildResultCardText(result, metadata = {}) {
       return `<b>${branch} ${escapeHtml(item.displayLabel)}</b>${speedText} : <b><a href="${escapeHtmlAttr(item.resolvedUrl)}">Link</a></b>`;
     });
 
-    const footerLine = Number(metadata.autoDeleteSeconds) > 0
-      ? `<i>Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s</i> • <b>${escapeHtml(FOOTER)}</b>`
-      : `<b>${escapeHtml(FOOTER)}</b>`;
-    const quoteFooter = `<blockquote><i>“${escapeHtml(quote)}”</i>\n${footerLine}</blockquote>`;
     return [...headerLines, ...branchLines, '', quoteFooter].join('\n');
   };
 
@@ -434,17 +548,34 @@ function buildResultCardText(result, metadata = {}) {
   }
 
   // Extremely rare ultra-long URLs: omit inline hrefs so HTML tags never get sliced mid-tag.
-  const fallbackFooter = Number(metadata.autoDeleteSeconds) > 0
-    ? `<i>Auto-deletes in ${Math.round(Number(metadata.autoDeleteSeconds))}s</i> • <b>${escapeHtml(FOOTER)}</b>`
-    : `<b>${escapeHtml(FOOTER)}</b>`;
   const minimal = [
     `<b>┌ Filename :</b> <code>${escapeHtml(headline)}</code>`,
     '<b>│</b>',
     '<b>└ Download Link :</b> <i>Use button below</i>',
     '',
-    `<blockquote><i>“${escapeHtml(quote)}”</i>\n${fallbackFooter}</blockquote>`,
+    quoteFooter,
   ].join('\n');
   return minimal.slice(0, 4000);
+}
+
+function buildFailureCardText({ reason = '', situation = 'failed', quoteIndex = 0, itemLabel = '' } = {}) {
+  const title = situation === 'interaction_required'
+    ? 'Action Needed in Browser'
+    : situation === 'unsupported'
+      ? 'Host Not Supported Yet'
+      : 'Could Not Resolve Link';
+  const safeReason = String(reason || '').trim() || 'No working direct download link was found.';
+  const quote = pickSituationQuote(situation, quoteIndex);
+  const safeItemLabel = String(itemLabel || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+
+  return [
+    `<b>${escapeHtml(title)}</b>`,
+    ...(safeItemLabel ? [`<code>${escapeHtml(safeItemLabel)}</code>`] : []),
+    '',
+    escapeHtml(safeReason),
+    '',
+    formatFooterBlockquote(quote, { quoted: false }),
+  ].join('\n');
 }
 
 function getDeliverableMirrors(result) {
@@ -516,36 +647,50 @@ function createProgressAnimator({
   messageId,
   jobId,
   mode = 'resolve',
-  intervalMs = 2600,
+  intervalMs = 2400,
+  minEditGapMs = 1500,
   itemLabel = '',
 } = {}) {
   if (!bot?.telegram?.editMessageText || !chatId || !messageId) {
-    return { start() {}, async stop() {} };
+    return { start() {}, reportStage() {}, update() {}, async stop() {} };
   }
 
   let timer = null;
+  let flushTimer = null;
   let stopped = false;
+  let started = false;
   let tick = 0;
+  let lastEditAt = 0;
+  let lastRenderedKey = '';
+  let liveStage = null;
   let includeStyles = true;
   let inflight = Promise.resolve();
   const seed = [...String(jobId || '')].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
 
   const stages = mode === 'verify' ? VERIFY_STAGES : RESOLVE_STAGES;
 
-  async function renderTick() {
+  async function renderTick({ force = false } = {}) {
     if (stopped) return;
     tick += 1;
     const stageIndex = Math.min(stages.length - 1, Math.max(1, tick));
+    const currentSignature = liveStage
+      ? `${liveStage.pct}|${liveStage.label}|${liveStage.status}|${tick % SPINNER_FRAMES.length}`
+      : `default|${stageIndex}|${tick % SPINNER_FRAMES.length}`;
+    if (!force && currentSignature === lastRenderedKey) return;
+
     const text = buildProgressText({
       mode,
       stageIndex,
       frameIndex: tick,
       jobCount: 1,
       jobIds: [jobId],
-      quoteIndex: seed + Math.floor(tick / 2),
+      quoteIndex: seed + (liveStage ? 0 : Math.floor(tick / 2)),
       itemLabel,
+      stageOverride: liveStage,
     });
     const reply_markup = buildProgressReplyMarkup([jobId], { includeStyles });
+    lastEditAt = Date.now();
+    lastRenderedKey = currentSignature;
     try {
       await bot.telegram.editMessageText(chatId, messageId, undefined, text, {
         parse_mode: 'HTML',
@@ -570,9 +715,54 @@ function createProgressAnimator({
     }
   }
 
+  function scheduleFlush(delayMs) {
+    if (stopped || flushTimer) return;
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      if (!stopped) inflight = inflight.then(() => renderTick({ force: true }), () => renderTick({ force: true }));
+    }, Math.max(20, delayMs));
+  }
+
+  function reportStage(event = {}) {
+    if (stopped || !event || typeof event !== 'object') return;
+    const prevStage = liveStage;
+    const nextLabel = String(event.label || prevStage?.label || '').trim();
+    const nextStatus = String(event.status || prevStage?.status || '').trim();
+    if (!nextLabel && !nextStatus) return;
+
+    const nextPct = Number.isFinite(Number(event.pct))
+      ? Math.max(0, Math.min(99, Math.round(Number(event.pct))))
+      : (prevStage?.pct ?? 28);
+    const nextQuoteKey = String(event.quoteKey || prevStage?.quoteKey || 'connecting').trim();
+    const changed = !prevStage
+      || prevStage.label !== nextLabel
+      || prevStage.status !== nextStatus
+      || prevStage.pct !== nextPct;
+
+    liveStage = {
+      pct: nextPct,
+      label: nextLabel || prevStage?.label || 'Working',
+      status: nextStatus || prevStage?.status || 'Working on your link...',
+      quoteKey: nextQuoteKey,
+    };
+
+    if (!started || !changed) return;
+    const elapsed = Date.now() - lastEditAt;
+    if (elapsed >= Math.max(0, Number(minEditGapMs) || 0)) {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      inflight = inflight.then(() => renderTick({ force: true }), () => renderTick({ force: true }));
+    } else {
+      scheduleFlush((Number(minEditGapMs) || 0) - elapsed);
+    }
+  }
+
   function start() {
-    if (stopped || timer) return;
-    inflight = renderTick();
+    if (stopped || started) return;
+    started = true;
+    inflight = renderTick({ force: true });
     timer = setInterval(() => {
       if (!stopped) inflight = inflight.then(() => renderTick(), () => renderTick());
     }, Math.max(1500, intervalMs));
@@ -584,15 +774,20 @@ function createProgressAnimator({
       clearInterval(timer);
       timer = null;
     }
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
     await inflight.catch(() => {});
   }
 
-  return { start, stop };
+  return { start, stop, reportStage, update: reportStage };
 }
 
 module.exports = {
   MAX_COPY_TEXT_LENGTH,
   QUOTES,
+  SITUATIONAL_QUOTES,
   SPINNER_FRAMES,
   PROGRESS_PULSE_FRAMES,
   RESOLVE_STAGES,
@@ -601,12 +796,15 @@ module.exports = {
   renderProgressBar,
   renderAnimatedProgressBar,
   pickQuote,
+  pickSituationQuote,
+  formatFooterBlockquote,
   buildProgressText,
   buildProgressReplyMarkup,
   buildVanishFrames,
   resolveDisplayFilename,
   formatHeadlineLine,
   buildResultCardText,
+  buildFailureCardText,
   getDeliverableMirrors,
   buildResultButtons,
   compactServerLabel,

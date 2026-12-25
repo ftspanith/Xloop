@@ -123,6 +123,17 @@ async function resolveBypassVip(sourceUrl, options = {}) {
 
   try {
     if (controller.signal.aborted) throw abortError();
+    try {
+      if (typeof options.onProgress === 'function') {
+        const host = new URL(sourceUrl).hostname;
+        options.onProgress({
+          pct: 32,
+          label: 'Opening Ad-Link',
+          status: `Checking ${host} route to unlock destination link...`,
+          quoteKey: 'shortlink',
+        });
+      }
+    } catch (_) {}
     await acquireRateLimitSlot(controller.signal, options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS);
 
     const apiUrl = new URL(options.apiUrl || process.env.BYPASS_VIP_API_URL || DEFAULT_API_URL);
@@ -181,10 +192,21 @@ async function resolveBypassVip(sourceUrl, options = {}) {
       throw error;
     }
 
+    try {
+      if (typeof options.onProgress === 'function') {
+        options.onProgress({
+          pct: 82,
+          label: 'Testing Link',
+          status: 'Checking unlocked link to verify real file & speed...',
+          quoteKey: 'speed_test',
+        });
+      }
+    } catch (_) {}
     const verified = await options.verifyDownload(destination, {
       signal: options.signal,
       deadline: Date.now() + (Number(options.verifyTimeoutMs) || 25_000),
       maxRedirects: 5,
+      onProgress: options.onProgress,
     });
     if (!verified || verified.verified !== true || !verified.resolvedUrl) {
       const error = new Error('Bypass.VIP returned a destination, but it did not pass XLOOP direct-file verification.');

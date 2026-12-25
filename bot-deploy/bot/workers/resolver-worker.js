@@ -5,6 +5,7 @@ const { resolveUrl: defaultResolveUrl, verifyUrl: defaultVerifyUrl } = require('
 const { branded } = require('../services/branding');
 const {
   buildResultCardText,
+  buildFailureCardText,
   buildResultButtons,
   buildProgressText,
   buildProgressReplyMarkup,
@@ -237,11 +238,23 @@ function createResolverWorker({
   }
 
   async function notifyFailure(job, result) {
-    const text = branded(`Could not resolve this link.\n\n${userFacingFailure(result)}`);
+    const situation = (result.status === 'INTERACTION_REQUIRED' || result.code === 'PROVIDER_INTERACTION_REQUIRED')
+      ? 'interaction_required'
+      : result.code === 'UNSUPPORTED_SOURCE_HOST'
+        ? 'unsupported'
+        : 'failed';
+    const quoteSeed = [...String(job.jobId || job.sourceUrl || '')]
+      .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    const text = buildFailureCardText({
+      reason: userFacingFailure(result),
+      situation,
+      quoteIndex: quoteSeed,
+      itemLabel: job.batchLabel || '',
+    });
     const providerButton = /^https:\/\//i.test(String(job.sourceUrl || ''))
       ? [{ inline_keyboard: [[{ text: 'Open Original Link', style: 'primary', url: job.sourceUrl }]] }, { inline_keyboard: [[{ text: 'Open Original Link', url: job.sourceUrl }]] }]
       : [undefined];
-    const delivery = await deliverCard(job, text, providerButton);
+    const delivery = await deliverCard(job, text, providerButton, { parseMode: 'HTML' });
     return delivery.status;
   }
 
@@ -269,6 +282,7 @@ function createResolverWorker({
         telegramId: job.telegramId,
         db,
         allowBrowser,
+        onProgress: event => animator.reportStage(event),
       });
       const durationMs = Date.now() - startedAt;
 
@@ -288,15 +302,24 @@ function createResolverWorker({
           deferredReason: 'browser-required',
         });
         if (job.chatId && job.statusMessageId && typeof bot?.telegram?.editMessageText === 'function') {
+          let shortHost = 'shortlink';
+          try { shortHost = new URL(job.sourceUrl).hostname; } catch {}
+          const handoffSeed = [...String(jobId || '')].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
           const handoffText = buildProgressText({
             mode: job.mode === 'verify' ? 'verify' : 'resolve',
             stageIndex: 1,
             frameIndex: 2,
             jobCount: 1,
-            quoteIndex: 1,
+            quoteIndex: handoffSeed,
             itemLabel: job.batchLabel
               ? `${job.batchLabel} · Cloud Chrome`
-              : 'Handed off to Chrome worker',
+              : `${shortHost} · Cloud Chrome`,
+            stageOverride: {
+              pct: 38,
+              label: 'Cloud Chrome',
+              status: `Opening ${shortHost} in Chrome to handle the timer & get your link...`,
+              quoteKey: 'chrome_handoff',
+            },
           });
           const handoffMarkup = buildProgressReplyMarkup([jobId], { includeStyles: true });
           await bot.telegram.editMessageText(

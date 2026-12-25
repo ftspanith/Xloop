@@ -427,6 +427,17 @@ function createDriveNextAdapter({
         throw error;
       }
     };
+    const emitStep = payload => {
+      try {
+        if (typeof options.onProgress === 'function') options.onProgress(payload);
+      } catch (_) {}
+    };
+    emitStep({
+      pct: 30,
+      label: 'Opening Page',
+      status: `Opening ${initial.hostname} page and looking for download servers...`,
+      quoteKey: 'connecting',
+    });
     const safeUrl = raw => {
       try {
         const parsed = new URL(raw);
@@ -678,6 +689,16 @@ function createDriveNextAdapter({
         ...extractDriveNextCandidates(body, current.href),
         ...scriptCandidates,
       ]);
+      if (candidates.length) {
+        let curHost = initial.hostname;
+        try { curHost = new URL(current.href).hostname; } catch (_) {}
+        emitStep({
+          pct: 70,
+          label: 'Testing Servers',
+          status: `Found ${candidates.length} link${candidates.length === 1 ? '' : 's'} on ${curHost} — checking which one works fastest...`,
+          quoteKey: 'speed_test',
+        });
+      }
       addTrace({
         type: 'links-extracted',
         url: safeUrl(current.href),

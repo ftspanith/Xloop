@@ -114,7 +114,8 @@ module.exports = function registerAdminCommands(bot, db) {
       `<b>Failed :</b> ${failed}`,
       `<b>Blocked / Deactivated :</b> ${blocked}`,
       '',
-      `<blockquote><i>Delivery summary visible to admin only.</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
+      '<blockquote><i>Delivery summary visible to admin only.</i></blockquote>',
+      `<b>${escapeHtml(FOOTER)}</b>`,
     ].join('\n');
   }
 
@@ -472,7 +473,7 @@ module.exports = function registerAdminCommands(bot, db) {
         '<b>Chat Cleanup Started (Admin Only)</b>',
         '',
         `<i>Clearing non-admin user chats (${fullScan ? 'full 1-' + dynamicCeiling : 'tracked + recent'} scan, admin chats kept intact)...</i>`,
-        `<blockquote><b>${escapeHtml(FOOTER)}</b></blockquote>`,
+        `<b>${escapeHtml(FOOTER)}</b>`,
       ].join('\n'),
       [],
       { parse_mode: 'HTML' }
@@ -497,7 +498,8 @@ module.exports = function registerAdminCommands(bot, db) {
           `<b>Messages deleted :</b> ${stats.messagesDeleted}`,
           `<b>IDs checked :</b> ${stats.startSeq}-${stats.endSeq}`,
           '',
-          `<blockquote><i>All non-admin chat history cleared cleanly.</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
+          '<blockquote><i>All non-admin chat history cleared cleanly.</i></blockquote>',
+          `<b>${escapeHtml(FOOTER)}</b>`,
         ].join('\n')
       )
     ).catch(err =>

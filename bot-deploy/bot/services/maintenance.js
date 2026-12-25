@@ -20,7 +20,8 @@ function formatMaintenanceUserNotice(state = {}) {
     '',
     detail,
     '',
-    `<blockquote><i>You will be notified here as soon as the bot is back online.</i>\n<b>${escapeHtml(FOOTER)}</b></blockquote>`,
+    '<blockquote><i>You will be notified here as soon as the bot is back online.</i></blockquote>',
+    `<b>${escapeHtml(FOOTER)}</b>`,
   ].join('\n');
 }
 
@@ -33,7 +34,8 @@ function formatMaintenanceStartBroadcast(state = {}) {
     '',
     detail,
     '',
-    `<blockquote><i>We will send a notice here as soon as the bot is back online.</i>\n<b>${escapeHtml(ADMIN_BYLINE)}</b></blockquote>`,
+    '<blockquote><i>We will send a notice here as soon as the bot is back online.</i></blockquote>',
+    `<b>${escapeHtml(ADMIN_BYLINE)}</b>`,
   ].join('\n');
 }
 
@@ -47,7 +49,8 @@ function formatMaintenanceEndBroadcast(customMessage = '') {
     '',
     detail,
     '',
-    `<blockquote><i>Send any supported link or use /b to resolve downloads.</i>\n<b>${escapeHtml(ADMIN_BYLINE)}</b></blockquote>`,
+    '<blockquote><i>Send any supported link or use /b to resolve downloads.</i></blockquote>',
+    `<b>${escapeHtml(ADMIN_BYLINE)}</b>`,
   ].join('\n');
 }
 
