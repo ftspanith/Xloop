@@ -53,4 +53,43 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   });
 }
 
-module.exports = { safeSecretMatch, readJsonBody, MAX_BODY_BYTES };
+function isTransientTelegramError(error) {
+  if (!error) return false;
+  const status = Number(error?.response?.error_code || error?.statusCode || error?.status || 0);
+  if (status === 429 || (status >= 500 && status < 600)) return true;
+  if (status >= 400 && status < 500) return false;
+  const code = String(error?.code || error?.cause?.code || '').toUpperCase();
+  if (['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED', 'ENOTFOUND', 'EPIPE', 'FETCH_ERROR'].includes(code)) {
+    return true;
+  }
+  const msg = String(error?.message || error?.cause?.message || '');
+  return /ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up|network timeout|Client network socket disconnected/i.test(msg);
+}
+
+async function retryTelegramCall(fn, { attempts = 3, delayMs = 1000 } = {}) {
+  const maxAttempts = Math.max(1, Number(attempts) || 1);
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fn(attempt);
+    } catch (error) {
+      lastError = error;
+      if (attempt >= maxAttempts || !isTransientTelegramError(error)) {
+        throw error;
+      }
+      const waitMs = Math.max(0, Number(delayMs) || 0) * attempt;
+      if (waitMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, waitMs));
+      }
+    }
+  }
+  throw lastError;
+}
+
+module.exports = {
+  safeSecretMatch,
+  readJsonBody,
+  isTransientTelegramError,
+  retryTelegramCall,
+  MAX_BODY_BYTES,
+};

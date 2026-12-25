@@ -30,6 +30,7 @@ const registerUserCommands = require('../bot/commands/user');
 const { createConfiguredBot } = require('../bot/app');
 const { PUBLIC_COMMANDS, ADMIN_ONLY_COMMANDS, ADMIN_MENU_COMMANDS, syncCommandMenus } = require('../bot/commands/public-commands');
 const { AUTO_DELETE_DELAY_MS, playVanishAnimation, clearNonAdminUserChats } = require('../bot/services/message-expiry');
+const { retryTelegramCall, isTransientTelegramError } = require('../bot/http-helpers');
 
 function matchFilter(doc, filter = {}) {
   for (const [key, expected] of Object.entries(filter)) {
@@ -1079,4 +1080,34 @@ test('clearNonAdminUserChats claims deleted and admin IDs across users, uses wat
   });
   assert.equal(deep.startSeq, 1);
   assert.equal(deep.endSeq, 105);
+});
+
+test('retryTelegramCall retries transient ECONNRESET startup errors and fails fast on 401', async () => {
+  assert.equal(isTransientTelegramError({ code: 'ECONNRESET', message: 'read ECONNRESET' }), true);
+  assert.equal(isTransientTelegramError({ response: { error_code: 401 }, message: 'Unauthorized' }), false);
+
+  let calls = 0;
+  const ok = await retryTelegramCall(async () => {
+    calls += 1;
+    if (calls < 3) {
+      const err = new Error('request to https://api.telegram.org failed, reason: read ECONNRESET');
+      err.code = 'ECONNRESET';
+      throw err;
+    }
+    return { username: 'Xloop_BypassBot' };
+  }, { attempts: 3, delayMs: 1 });
+  assert.equal(calls, 3);
+  assert.equal(ok.username, 'Xloop_BypassBot');
+
+  let fatalCalls = 0;
+  await assert.rejects(
+    retryTelegramCall(async () => {
+      fatalCalls += 1;
+      const err = new Error('Unauthorized');
+      err.response = { error_code: 401 };
+      throw err;
+    }, { attempts: 3, delayMs: 1 }),
+    /Unauthorized/
+  );
+  assert.equal(fatalCalls, 1);
 });

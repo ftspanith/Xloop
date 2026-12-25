@@ -1,9 +1,14 @@
 'use strict';
 
+const dns = require('node:dns');
 const http = require('node:http');
 const { connectDB, closeDB, recoverStaleQueueJobs } = require('../database/mongo');
 const { TELEGRAM_WEBHOOK_SECRET } = require('../config/env');
-const { safeSecretMatch, readJsonBody } = require('./http-helpers');
+const { safeSecretMatch, readJsonBody, retryTelegramCall, isTransientTelegramError } = require('./http-helpers');
+
+if (typeof dns.setDefaultResultOrder === 'function') {
+  try { dns.setDefaultResultOrder('ipv4first'); } catch {}
+}
 const { createConfiguredBot } = require('./app');
 const { createResolverWorker } = require('./workers/resolver-worker');
 const { reportError } = require('./services/error-monitor');
@@ -85,7 +90,12 @@ async function main() {
   const recovered = await recoverStaleQueueJobs(db);
   if (recovered) console.log(`Recovered ${recovered} stale queue job(s).`);
   bot = await createConfiguredBot(db, { onEnqueue: () => worker?.poke() });
-  bot.botInfo = await bot.telegram.getMe();
+  try {
+    bot.botInfo = await retryTelegramCall(() => bot.telegram.getMe(), { attempts: 3, delayMs: 1000 });
+  } catch (error) {
+    if (!isTransientTelegramError(error)) throw error;
+    console.warn('Telegram getMe deferred after retries:', error.message);
+  }
   worker = createResolverWorker({
     db,
     bot,
@@ -118,21 +128,24 @@ async function main() {
 
   let currentWebhookUrl = '';
   try {
-    const info = await bot.telegram.getWebhookInfo();
+    const info = await retryTelegramCall(() => bot.telegram.getWebhookInfo(), { attempts: 3, delayMs: 1000 });
     currentWebhookUrl = String(info?.url || '');
   } catch (error) {
     console.warn('Could not read existing webhook info:', error.message);
   }
   if (currentWebhookUrl !== webhookUrl) {
     try {
-      await bot.telegram.setWebhook(webhookUrl, {
+      await retryTelegramCall(() => bot.telegram.setWebhook(webhookUrl, {
         secret_token: TELEGRAM_WEBHOOK_SECRET,
         allowed_updates: ['message', 'callback_query'],
         drop_pending_updates: false,
-      });
+      }), { attempts: 3, delayMs: 1000 });
     } catch (error) {
-      if (currentWebhookUrl) console.warn('setWebhook skipped/rate-limited:', error.message);
-      else throw error;
+      if (currentWebhookUrl || isTransientTelegramError(error)) {
+        console.warn('setWebhook skipped/deferred:', error.message);
+      } else {
+        throw error;
+      }
     }
   }
 
