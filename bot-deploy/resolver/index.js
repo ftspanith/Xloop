@@ -13,6 +13,10 @@ const {
   isFourXFourHost,
   extractGdflixPackLinks,
   extractFourXFourPackLinks,
+  extractDriveNextPackLinks,
+  extractTmbCloudPackLinks,
+  isTmbCloudHost,
+  UTILITY_JUNK_HOST_RE,
 } = require('./core/utils/download-link-resolver');
 const {
   DRIVENEXT_ROOT_DOMAINS,
@@ -107,6 +111,7 @@ function isConfiguredSource(parsed) {
       || isBypassVipSourceUrl(parsed.href)
       || isIndianShortlinkSourceUrl(parsed.href)
       || isFourXFourHost(parsed.hostname)
+      || isTmbCloudHost(parsed.hostname, resolver.intermediateDomains)
       || isDriveNextHost(parsed.hostname)
       || isDownloadWrapperHost(parsed.hostname)
       || classifyResolverSource(parsed.hostname, resolver.baseDomains, resolver.intermediateDomains)
@@ -305,7 +310,7 @@ async function resolveUrl(input, options = {}) {
     }
   }
 
-  if (isFourXFourHost(parsed.hostname)) {
+  if (isFourXFourHost(parsed.hostname) || isTmbCloudHost(parsed.hostname, resolver.intermediateDomains)) {
     return resolveLocally(parsed.href, options, 'resolve');
   }
 
@@ -316,7 +321,16 @@ async function resolveUrl(input, options = {}) {
   }
 
   try {
-    return await resolveThroughWebsite(parsed.href, options);
+    const siteResult = await resolveThroughWebsite(parsed.href, options);
+    const isJunkSiteResult = siteResult && (
+      UTILITY_JUNK_HOST_RE.test(String(siteResult.host || ''))
+      || /\b(?:android\s*[·.-]*\s*rar|winrar|iphone\s*\/\s*mac|google\s*play)\b/i.test(String(siteResult.optionLabel || ''))
+    );
+    if (isJunkSiteResult) {
+      const local = await resolveLocally(parsed.href, options, 'resolve');
+      if (local.status === 'SUCCESS') return local;
+    }
+    return siteResult;
   } catch (error) {
     if (options.signal?.aborted || error?.code === 'REQUEST_ABORTED') return formatResolverError(error);
     if (error?.code === 'UNSUPPORTED_SOURCE_HOST') {
@@ -411,11 +425,13 @@ async function inspectUrl(input, options = {}) {
 
   const provider = isFourXFourHost(normalized.hostname)
     ? '4x4dl'
-    : isDriveNextHost(normalized.hostname)
-      ? 'drivenext'
-      : isDownloadWrapperHost(normalized.hostname)
-        ? 'download-wrapper'
-        : classifyResolverSource(normalized.hostname, resolver.baseDomains, resolver.intermediateDomains);
+    : isTmbCloudHost(normalized.hostname, resolver.intermediateDomains)
+      ? 'tmbcloud'
+      : isDriveNextHost(normalized.hostname)
+        ? 'drivenext'
+        : isDownloadWrapperHost(normalized.hostname)
+          ? 'download-wrapper'
+          : classifyResolverSource(normalized.hostname, resolver.baseDomains, resolver.intermediateDomains);
 
   if (!provider) {
     return { status: 'FAILED', code: 'UNSUPPORTED_SOURCE_HOST', message: ERROR_MESSAGES.UNSUPPORTED_SOURCE_HOST };
@@ -508,6 +524,47 @@ async function inspectUrl(input, options = {}) {
         releaseMeta: extractReleaseTags(filename),
         options: packFiles.map(f => f.label).slice(0, 12),
         files: packFiles.map(f => f.href),
+      };
+    }
+    if (provider === 'drivenext' && /^\/pack\/[A-Za-z0-9_-]+/i.test(current.pathname)) {
+      const packFiles = extractDriveNextPackLinks(body, current.href);
+      return {
+        status: 'SUCCESS',
+        provider: 'drivenext-pack',
+        host: current.hostname,
+        httpStatus: statusCode,
+        title: filename,
+        sizeLabel: pageMeta.pageSize || '',
+        releaseMeta: extractReleaseTags(filename),
+        options: packFiles.map(f => f.label).slice(0, 12),
+        files: packFiles.map(f => f.href),
+      };
+    }
+    if (provider === 'tmbcloud') {
+      const packFiles = extractTmbCloudPackLinks(body, current.href);
+      if (packFiles.length) {
+        return {
+          status: 'SUCCESS',
+          provider: 'tmbcloud-pack',
+          host: current.hostname,
+          httpStatus: statusCode,
+          title: filename,
+          sizeLabel: pageMeta.pageSize || '',
+          releaseMeta: extractReleaseTags(filename),
+          options: packFiles.map(f => f.label).slice(0, 12),
+          files: packFiles.map(f => f.href),
+        };
+      }
+      const hasTurnstile = /challenges\.cloudflare\.com\/turnstile|cf-turnstile|cf_turnstile_response/i.test(body);
+      return {
+        status: 'SUCCESS',
+        provider: 'tmbcloud',
+        host: current.hostname,
+        httpStatus: statusCode,
+        title: filename,
+        sizeLabel: pageMeta.pageSize || '',
+        releaseMeta: extractReleaseTags(filename),
+        options: hasTurnstile ? ['Turnstile-protected mirror page (complete in browser)'] : ['TMBCloud page'],
       };
     }
     let optionsList = [];

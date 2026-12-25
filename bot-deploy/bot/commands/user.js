@@ -216,7 +216,7 @@ async function expandPackSubmissions(urls, inspectFn = inspectUrl) {
   for (const url of urls) {
     let pathname = '';
     try { pathname = new URL(url).pathname || ''; } catch {}
-    if (/^\/packs?\/[A-Za-z0-9_-]+/i.test(pathname)) {
+    if (/^\/(?:packs?|drivepacks)\/[A-Za-z0-9_-]+/i.test(pathname)) {
       try {
         const info = await inspectFn(url);
         if (info?.status === 'SUCCESS' && Array.isArray(info.files) && info.files.length) {

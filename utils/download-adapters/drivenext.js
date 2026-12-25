@@ -73,6 +73,12 @@ function extractDriveNextCandidates(html, currentUrl) {
       node.attr('id'), node.attr('class'),
     ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
     const label = [ownLabel, heading].filter(Boolean).join(' ').slice(0, 240).trim();
+    const displayOwnLabel = [
+      node.text(), node.attr('aria-label'), node.attr('title'),
+      node.attr('data-server'), node.attr('data-name'),
+    ].map(v => String(v || '').replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+    const displayHeading = heading && !/\.(?:mkv|mp4|avi|mov|webm)\b/i.test(heading) ? heading : '';
+    const displayLabel = [displayOwnLabel, displayHeading].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 
     if (/\b(?:watch\s*online|play\s*online|stream\s*online|tutorial|telegram|join\s*group|subscribe|vpn|privacy|dmca|contact|support|facebook|youtube|instagram|twitter|whatsapp|report\s*abuse|login|sign\s*up|tg\s*cloud)\b/i.test(label)) return;
 
@@ -109,7 +115,7 @@ function extractDriveNextCandidates(html, currentUrl) {
     const zipDisk = /\bzip\s*disk\b/i.test(label);
     const option = instantDlV3 ? 'instantdl-v3' : zipDisk ? 'zipdisk' : 'discovered-server';
     const priority = instantDlV3 ? 0 : zipDisk ? 1 : /\b(?:fast|resume|cloud)\b/i.test(label) ? 2 : 4;
-    const cleanLabel = [ownLabel, heading].filter(Boolean).join(' ')
+    const cleanLabel = (displayLabel || [ownLabel, heading].filter(Boolean).join(' '))
       .replace(/\s+/g, ' ').trim().slice(0, 120) || target.hostname;
 
     candidates.push({ href, label: cleanLabel, option, host: target.hostname, priority });

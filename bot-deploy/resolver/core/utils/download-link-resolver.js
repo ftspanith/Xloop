@@ -94,11 +94,17 @@ function isHostWithinAnyDomain(hostname, domains) {
 
 const ITSFRIDAY_WORKER_HOST = 'itsfriday.apexes.workers.dev';
 const FOURXFOUR_ROOT_DOMAINS = ['4x4tools.cfd'];
+const TMBCLOUD_ROOT_DOMAINS = ['tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.cloud', 'tmbcloud.lol'];
+const UTILITY_JUNK_HOST_RE = /(?:^|\.)(?:play\.google\.com|apps\.apple\.com|itunes\.apple\.com|win-rar\.com|rarlab\.com|7-zip\.org|gstatic\.com|bonuscaf\.com|adsboosters\.xyz|snvhost\.com|one\.one\.one\.one|t\.me|telegram\.(?:me|org)|tinyurl\.com|filesgram\.xyz|goflix\.sbs|eternalwheeled\.com|doubleclick\.net|googlesyndication\.com)$/i;
 function isItsFridayHost(hostname) {
   return String(hostname || '').toLowerCase().replace(/\.$/, '') === ITSFRIDAY_WORKER_HOST;
 }
 function isFourXFourHost(hostname) {
   return isHostWithinAnyDomain(hostname, FOURXFOUR_ROOT_DOMAINS);
+}
+function isTmbCloudHost(hostname, domains = DEFAULT_INTERMEDIATE_DOMAINS) {
+  const tmbDomains = (domains || []).filter(d => /^tmbcloud\./i.test(String(d || '')));
+  return isHostWithinAnyDomain(hostname, tmbDomains.length ? tmbDomains : TMBCLOUD_ROOT_DOMAINS);
 }
 function getHubCloudDomains(domains = DEFAULT_INTERMEDIATE_DOMAINS) {
   return (domains || []).filter(domain => /^(?:hubcloud|drivehub)\./i.test(String(domain || '')));
@@ -109,6 +115,7 @@ function isHubCloudHost(hostname, domains = DEFAULT_INTERMEDIATE_DOMAINS) {
 function classifyResolverSource(hostname, baseDomains, intermediateDomains) {
   if (isHostWithinAnyDomain(hostname, baseDomains)) return 'gdflix';
   if (isHubCloudHost(hostname, intermediateDomains)) return 'hubcloud';
+  if (isTmbCloudHost(hostname, intermediateDomains)) return 'tmbcloud';
   if (isItsFridayHost(hostname)) return 'itsfriday';
   if (isFourXFourHost(hostname)) return '4x4dl';
   return '';
@@ -302,7 +309,7 @@ function isHubCloudRelatedMirrorHost(hostname) {
 
 function extractInlineWorkerUrls(html, currentUrl, seenSet) {
   const out = [];
-  const source = String(html || '');
+  const source = String(html || '').replace(/\\\//g, '/');
   const matches = source.match(/https:\/\/[a-z0-9.-]+\.(?:workers\.dev|r2\.dev|r2\.cloudflarestorage\.com)\/[^\s"'<>\\`)]{4,}/gi) || [];
   for (const raw of matches) {
     if (/(?:analytics|ads|turnstile|captcha|telemetry|beacon|pixel\.js|favicon)/i.test(raw)) continue;
@@ -312,11 +319,54 @@ function extractInlineWorkerUrls(html, currentUrl, seenSet) {
     } catch (_) {
       continue;
     }
+    if (UTILITY_JUNK_HOST_RE.test(target.hostname) || isHostWithinAnyDomain(target.hostname, BLOCKED_FINAL_DOMAINS)) continue;
     if (target.href === currentUrl || seenSet.has(target.href)) continue;
     seenSet.add(target.href);
     out.push(target);
   }
   return out;
+}
+
+function extractDriveNextPackLinks(html, pageUrl) {
+  const $ = cheerio.load(String(html || ''));
+  const files = [];
+  const seen = new Set();
+  $('a[href]').each((_, element) => {
+    const node = $(element);
+    const rawHref = node.attr('href') || '';
+    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+    let target;
+    try { target = normalizeHttpsUrl(rawHref, pageUrl); } catch (_) { return; }
+    if (!/^\/dl\/[A-Za-z0-9_-]+\/?$/i.test(target.pathname)) return;
+    if (seen.has(target.href)) return;
+    seen.add(target.href);
+    const row = node.closest('tr, li, .list-group-item, .card').first();
+    const label = [node.attr('title'), row.length ? row.find('h2,h3,h4,.title,.name,td').first().text() : '', node.text()]
+      .map(v => String(v || '').replace(/\s+/g, ' ').trim())
+      .find(v => v && v.length > 1) || target.pathname;
+    files.push({ href: target.href, label: label.slice(0, 140) });
+  });
+  return files;
+}
+
+function extractTmbCloudPackLinks(html, pageUrl) {
+  const $ = cheerio.load(String(html || ''));
+  const files = [];
+  const seen = new Set();
+  $('a[href]').each((_, element) => {
+    const node = $(element);
+    const rawHref = node.attr('href') || '';
+    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+    let target;
+    try { target = normalizeHttpsUrl(rawHref, pageUrl); } catch (_) { return; }
+    if (!isTmbCloudHost(target.hostname)) return;
+    if (!/^\/download\/[A-Za-z0-9_-]+\/?$/i.test(target.pathname) && !/^\/download\.php$/i.test(target.pathname)) return;
+    if (seen.has(target.href)) return;
+    seen.add(target.href);
+    const label = String(node.text() || target.pathname).replace(/\s+/g, ' ').trim().slice(0, 140);
+    files.push({ href: target.href, label: label || target.pathname });
+  });
+  return files;
 }
 
 function extractGdflixPackLinks(html, pageUrl, baseDomains = DEFAULT_BASE_DOMAINS) {
@@ -456,7 +506,8 @@ function extractDownloadOptions(html, currentUrl) {
     }
 
     if (IGNORED_DOWNLOAD_CONTROL_RE.test(classifyText)
-        || /(?:drive\.google|docs\.google|gofile\.io|goflix\.sbs|filesgram\.xyz|t\.me|telegram\.|pixeldrain\.com)/i.test(target.hostname)) {
+        || UTILITY_JUNK_HOST_RE.test(target.hostname)
+        || isHostWithinAnyDomain(target.hostname, BLOCKED_FINAL_DOMAINS)) {
       return;
     }
 
@@ -554,7 +605,9 @@ function extractIndexCandidates(html, currentUrl) {
       node.attr('download'),
       target.pathname,
     ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-    if (IGNORED_DOWNLOAD_CONTROL_RE.test(matchText)) return;
+    if (UTILITY_JUNK_HOST_RE.test(target.hostname)
+        || isHostWithinAnyDomain(target.hostname, BLOCKED_FINAL_DOMAINS)
+        || IGNORED_DOWNLOAD_CONTROL_RE.test(matchText)) return;
     if (!fileExtension.test(target.href) && !/\b(?:download|direct|mirror|file|server|r2|worker|cf|fsl|fast|instant|index)\b/i.test(matchText)) return;
 
     const rawButtonLabel = [
@@ -706,7 +759,36 @@ function extractHubCloudServerLinks(html, currentUrl, domains = DEFAULT_INTERMED
       .join(' ').replace(/\s+/g, ' ').trim();
     const text = [cardHeading, linkLabel].filter(Boolean).join(' ').toLowerCase();
     const host = target.hostname.toLowerCase();
-    if (IGNORED_DOWNLOAD_CONTROL_RE.test(linkLabel) || /(?:one\.one\.one\.one|t\.me|telegram\.|play4u\.|pixeldrain\.com|gofile\.io|drive\.google)/i.test(host)) {
+    // Play4u stream buttons embed the direct R2 / worker URL as Base64 in ?u=...
+    if (/\/play4u\//i.test(target.pathname) && target.searchParams.has('u')) {
+      const decodedPlay4u = decodeHubCloudBase64(target.searchParams.get('u'));
+      if (/^https:\/\//i.test(decodedPlay4u)) {
+        try {
+          const unwrapped = normalizeHttpsUrl(decodedPlay4u, currentUrl);
+          if (!UTILITY_JUNK_HOST_RE.test(unwrapped.hostname)
+              && !isHostWithinAnyDomain(unwrapped.hostname, BLOCKED_FINAL_DOMAINS)
+              && !seen.has(unwrapped.href)) {
+            seen.add(unwrapped.href);
+            const isR2 = /r2\.dev$|cloudflarestorage\.com$/i.test(unwrapped.hostname);
+            const uLabel = isR2 ? 'Cloudflare R2' : 'CF Worker';
+            candidates.push({
+              href: unwrapped.href,
+              optionType: isR2 ? 'cf-storage' : 'cf-worker',
+              label: uLabel,
+              server: uLabel,
+              serverType: 'direct',
+              serverPriority: getHubCloudServerPriority(uLabel, unwrapped.href),
+              pageCandidate: false,
+            });
+          }
+        } catch (_) {}
+      }
+      return;
+    }
+    if (IGNORED_DOWNLOAD_CONTROL_RE.test(linkLabel)
+        || UTILITY_JUNK_HOST_RE.test(host)
+        || isHostWithinAnyDomain(host, BLOCKED_FINAL_DOMAINS)
+        || /play4u\./i.test(host)) {
       return;
     }
     let optionType = 'other';
@@ -1142,7 +1224,8 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
     }
     if (visited.has(current.href)) return { ok: false, reason: 'redirect-loop' };
     visited.add(current.href);
-    if (isHostWithinAnyDomain(current.hostname, BLOCKED_FINAL_DOMAINS)) {
+    if (isHostWithinAnyDomain(current.hostname, BLOCKED_FINAL_DOMAINS)
+        || UTILITY_JUNK_HOST_RE.test(current.hostname)) {
       return { ok: false, reason: 'unsupported-final-provider' };
     }
 
@@ -1683,15 +1766,35 @@ async function withHubCloudProbeLock(rawUrl, task) {
         try {
           const nested = await fetchHubCloudPage(target.href, deadline, signal, linksPage.url, linksPage.cookieHeader);
           const nestedHtml = String(nested.response.body || '');
-          expanded.push(...extractHubCloudServerLinks(nestedHtml, nested.url, intermediateDomains).filter(item => !item.pageCandidate));
-          expanded.push(...extractIndexCandidates(nestedHtml, nested.url).map(item => ({
-            ...item,
-            optionType: 'index-file',
-            label: item.label || 'HubCloud index file',
-            server: item.label || 'HubCloud index file',
-            serverPriority: getHubCloudServerPriority(item.label || 'index', item.href),
-            pageCandidate: false,
-          })));
+          const nestedSeen = new Set([nested.url]);
+          for (const item of extractHubCloudServerLinks(nestedHtml, nested.url, intermediateDomains).filter(i => !i.pageCandidate)) {
+            nestedSeen.add(item.href);
+            expanded.push(item);
+          }
+          for (const item of extractIndexCandidates(nestedHtml, nested.url)) {
+            nestedSeen.add(item.href);
+            expanded.push({
+              ...item,
+              optionType: 'index-file',
+              label: item.label || 'HubCloud index file',
+              server: item.label || 'HubCloud index file',
+              serverPriority: getHubCloudServerPriority(item.label || 'index', item.href),
+              pageCandidate: false,
+            });
+          }
+          for (const workerUrl of extractInlineWorkerUrls(nestedHtml, nested.url, nestedSeen)) {
+            const isR2 = /r2\.dev$|cloudflarestorage\.com$/i.test(workerUrl.hostname);
+            const server = isR2 ? 'Cloudflare R2' : 'CF Worker';
+            expanded.push({
+              href: workerUrl.href,
+              optionType: isR2 ? 'cf-storage' : 'cf-worker',
+              label: server,
+              server,
+              serverType: 'direct',
+              serverPriority: getHubCloudServerPriority(server, workerUrl.href),
+              pageCandidate: false,
+            });
+          }
         } catch (error) {
           if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
         }
@@ -1723,7 +1826,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
 
     async function forceScrapeMirrorPage(mirrorUrl) {
       const target = normalizeHttpsUrl(mirrorUrl, linksPage.url);
-      if (isHostWithinAnyDomain(target.hostname, BLOCKED_FINAL_DOMAINS)) return null;
+      if (isHostWithinAnyDomain(target.hostname, BLOCKED_FINAL_DOMAINS) || UTILITY_JUNK_HOST_RE.test(target.hostname)) return null;
       const page = await requestPage(target.href, {
         timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
         deadline,
@@ -1737,6 +1840,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
         ...extractHubCloudServerLinks(html, target.href, intermediateDomains).filter(item => !item.pageCandidate),
         ...extractDownloadOptions(html, target.href),
         ...extractIndexCandidates(html, target.href).map(item => ({ href: item.href, label: item.label })),
+        ...extractInlineWorkerUrls(html, target.href, new Set([target.href])).map(u => ({ href: u.href, label: 'CF Worker' })),
       ];
       const genNext = extractHubCloudDownloadPageLink(html, target.href);
       if (genNext && genNext !== target.href) subLinks.unshift({ href: genNext, label: 'Direct link' });
@@ -2054,6 +2158,59 @@ async function withHubCloudProbeLock(rawUrl, task) {
     };
   }
 
+  async function resolveTmbCloud(initial, resolveOptions = {}, depth = 0) {
+    const signal = resolveOptions.signal;
+    const deadline = Number(resolveOptions.deadline) || Date.now() + RESOLUTION_TIMEOUT_MS;
+    let currentUrl = initial;
+    const seen = new Set();
+    let res = null;
+    for (let step = 0; step <= 5; step += 1) {
+      if (seen.has(currentUrl.href)) break;
+      seen.add(currentUrl.href);
+      res = await requestPage(currentUrl.href, {
+        timeoutMs: Math.min(REQUEST_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+        deadline,
+        maxBytes: MAX_HTML_BYTES,
+        signal,
+      });
+      const code = Number(res?.statusCode) || 0;
+      const loc = res?.headers?.location || res?.headers?.Location;
+      if ([301, 302, 303, 307, 308].includes(code) && loc) {
+        const next = normalizeHttpsUrl(loc, currentUrl.href);
+        if (!isTmbCloudHost(next.hostname, intermediateDomains)) break;
+        currentUrl = next;
+        continue;
+      }
+      break;
+    }
+    const html = String(res?.body || '');
+    const packLinks = depth < 1 ? extractTmbCloudPackLinks(html, currentUrl.href) : [];
+    if (packLinks.length) {
+      let interactionErr = null;
+      for (const item of packLinks.slice(0, 3)) {
+        try {
+          const child = await resolveTmbCloud(normalizeHttpsUrl(item.href, currentUrl.href), { signal, deadline }, depth + 1);
+          if (child && child.resolvedUrl) {
+            child.packFiles = packLinks.map(f => f.href);
+            return child;
+          }
+        } catch (err) {
+          if (err && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(err.code)) throw err;
+          if (err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && !interactionErr) interactionErr = err;
+        }
+      }
+      if (interactionErr) throw interactionErr;
+    }
+    if (/challenges\.cloudflare\.com\/turnstile|cf-turnstile|cf_turnstile_response/i.test(html)) {
+      const error = new Error('This TMBCloud page requires Cloudflare Turnstile verification in your browser before generating a download link.');
+      error.code = 'PROVIDER_INTERACTION_REQUIRED';
+      throw error;
+    }
+    const error = new Error('No working download links were exposed on this TMBCloud page.');
+    error.code = 'NO_WORKING_DOWNLOAD_LINK';
+    throw error;
+  }
+
   async function resolve(rawUrl, resolveOptions = {}) {
     const signal = resolveOptions.signal;
     const deadline = Date.now() + RESOLUTION_TIMEOUT_MS;
@@ -2082,6 +2239,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
     if (sourceProvider === 'drivenext') return resolveDriveNext(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'download-wrapper') return resolveDownloadWrappers(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'hubcloud') return resolveHubCloud(initial, resolveOptions);
+    if (sourceProvider === 'tmbcloud') return resolveTmbCloud(initial, { ...resolveOptions, deadline });
     if (sourceProvider === 'itsfriday') return resolveItsFriday(initial, resolveOptions);
     if (sourceProvider === '4x4dl') return resolveFourXFour(initial, { ...resolveOptions, deadline });
 
@@ -2412,12 +2570,9 @@ async function withHubCloudProbeLock(rawUrl, task) {
             const visitedIndexPages = new Set();
             const mergedMap = new Map();
 
-            while (indexQueue.length && visitedIndexPages.size < 3) {
-              const nextIndexUrl = indexQueue.shift();
-              if (visitedIndexPages.has(nextIndexUrl)) continue;
-              visitedIndexPages.add(nextIndexUrl);
-
-              const indexPage = await fetchProviderPage(nextIndexUrl);
+            const collectIndexTab = async tabUrl => {
+              visitedIndexPages.add(tabUrl);
+              const indexPage = await fetchProviderPage(tabUrl);
               const collected = [
                 ...extractIndexCandidates(indexPage.response.body, indexPage.url).map(item => ({ ...item, optionType: 'index' })),
                 ...extractDownloadOptions(indexPage.response.body, indexPage.url),
@@ -2435,10 +2590,17 @@ async function withHubCloudProbeLock(rawUrl, task) {
                 }
                 if (!mergedMap.has(item.href)) mergedMap.set(item.href, item);
               }
+            };
+
+            while (indexQueue.length && visitedIndexPages.size < 3) {
+              const nextIndexUrl = indexQueue.shift();
+              if (!visitedIndexPages.has(nextIndexUrl)) {
+                await collectIndexTab(nextIndexUrl);
+              }
             }
 
-            const indexCandidates = [...mergedMap.values()];
-            const indexResults = await Promise.all(indexCandidates.slice(0, MAX_PARALLEL_CANDIDATES).map(async item => {
+            let indexCandidates = [...mergedMap.values()];
+            let indexResults = await Promise.all(indexCandidates.slice(0, MAX_PARALLEL_CANDIDATES).map(async item => {
               try {
                 return await probeCandidate(item.href, item.optionType || 'index', item.label || candidate.label);
               } catch (error) {
@@ -2446,8 +2608,34 @@ async function withHubCloudProbeLock(rawUrl, task) {
                 return null;
               }
             }));
-            const fastestIndex = fastestVerified(indexResults);
+            let fastestIndex = fastestVerified(indexResults);
             if (fastestIndex) return fastestIndex;
+
+            // Live GDFlix /wfile/ rotates fresh CF workers on ?type=2 and ?type=3
+            // even when only ?type=1 is linked in the markup.
+            if (/\/wfile\//i.test(parsed.pathname) && (mergedMap.size > 0 || visitedIndexPages.size > 1)) {
+              for (const extraType of ['2', '3']) {
+                if (visitedIndexPages.size >= 5) break;
+                const extraUrl = new URL(parsed.href);
+                extraUrl.searchParams.set('type', extraType);
+                if (visitedIndexPages.has(extraUrl.href)) continue;
+                const prevSize = mergedMap.size;
+                await collectIndexTab(extraUrl.href);
+                if (mergedMap.size > prevSize) {
+                  const newItems = [...mergedMap.values()].slice(prevSize, prevSize + 6);
+                  const extraResults = await Promise.all(newItems.map(async item => {
+                    try {
+                      return await probeCandidate(item.href, item.optionType || 'index', item.label || candidate.label);
+                    } catch (error) {
+                      if (error && error.code === 'REQUEST_ABORTED') throw error;
+                      return null;
+                    }
+                  }));
+                  fastestIndex = fastestVerified(extraResults);
+                  if (fastestIndex) return fastestIndex;
+                }
+              }
+            }
           } catch (error) {
             if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
           }
@@ -2646,6 +2834,8 @@ module.exports = {
   extractHubCloudServerLinks,
   getHubCloudServerPriority,
   isHubCloudHost,
+  isTmbCloudHost,
+  UTILITY_JUNK_HOST_RE,
   isItsFridayHost,
   isFourXFourHost,
   isDriveNextHost,
@@ -2653,6 +2843,8 @@ module.exports = {
   isDownloadWrapperHost,
   extractGdflixPackLinks,
   extractFourXFourPackLinks,
+  extractDriveNextPackLinks,
+  extractTmbCloudPackLinks,
   extractDriveNextCandidates,
   extractDriveNextScriptCandidates,
   extractDriveNextZipDiskCandidates,

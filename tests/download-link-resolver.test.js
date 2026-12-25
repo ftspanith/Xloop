@@ -20,10 +20,13 @@ const {
   extractHubCloudServerLinks,
   getHubCloudServerPriority,
   isHubCloudHost,
+  isTmbCloudHost,
   isItsFridayHost,
   isFourXFourHost,
   extractGdflixPackLinks,
   extractFourXFourPackLinks,
+  extractDriveNextPackLinks,
+  extractTmbCloudPackLinks,
   classifyResolverSource,
 } = require('../utils/download-link-resolver');
 
@@ -1746,5 +1749,109 @@ test('GDFlix /pack/<id> expands /file/ links and /cloud/ Turnstile reports PROVI
   await assert.rejects(
     resolver.resolve('https://gdflix.dev/file/gated123'),
     err => err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && /Turnstile/i.test(err.message)
+  );
+});
+
+test('HubCloud TBOX extracts JSON-escaped workers and play4u R2 URLs while skipping app-store links', async () => {
+  const hubUrl = 'https://hubcloud.mov/drive/tbox1';
+  const genUrl = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=tbox1';
+  const tboxUrl = 'https://hubcloud.mov/drive/zd/tboxtok';
+  const r2Url = 'https://pub-r2.example.r2.dev/movie.mkv';
+  const tboxWorker = 'https://ddl2.tbox-test.workers.dev/hash/movie.mkv.zip';
+  const play4uB64 = Buffer.from(r2Url, 'utf8').toString('base64');
+  const probedUrls = [];
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === hubUrl) return htmlPage(`<a href="${genUrl}">Generate Direct Download Link</a>`);
+      if (url === genUrl) {
+        return htmlPage([
+          `<a href="${tboxUrl}">Download [TBOX Server]</a>`,
+          `<a href="https://hubcloud.mov/play4u/index.html?u=${encodeURIComponent(play4uB64)}">Watch Online</a>`,
+        ].join(''));
+      }
+      if (url === tboxUrl) {
+        return htmlPage([
+          `<a href="https://play.google.com/store/apps/details?id=com.rarlab.rar">Android · RAR</a>`,
+          `<a href="https://www.win-rar.com/download.html">Windows · WinRAR</a>`,
+          `<script>var S = {"state":"ready","link":"${tboxWorker.replace(/\//g, '\\/')}"};</script>`,
+        ].join(''));
+      }
+      throw new Error('Unexpected page: ' + url);
+    },
+    probeDownload: async url => {
+      probedUrls.push(url);
+      if (url === tboxWorker) {
+        return { ok: true, resolvedUrl: url, host: 'ddl2.tbox-test.workers.dev', filename: 'movie.mkv.zip', speedMbps: 88 };
+      }
+      if (url === r2Url) {
+        return { ok: true, resolvedUrl: url, host: 'pub-r2.example.r2.dev', filename: 'movie.mkv', speedMbps: 65 };
+      }
+      return { ok: false, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(hubUrl);
+  assert.equal(result.verified, true);
+  assert.equal(result.resolvedUrl, tboxWorker);
+  assert.equal(probedUrls.some(u => /play\.google\.com|win-rar\.com/.test(u)), false);
+  assert.ok(probedUrls.includes(r2Url));
+});
+
+test('GDFlix /wfile/ rotates to ?type=2 when initial & ?type=1 workers return HTTP 403', async () => {
+  const pageUrl = 'https://new12.gdflix.io/file/rotate1';
+  const wfileUrl = 'https://new12.gdflix.io/wfile/rotate1';
+  const type1Url = 'https://new12.gdflix.io/wfile/rotate1?type=1';
+  const type2Url = 'https://new12.gdflix.io/wfile/rotate1?type=2';
+  const dead0 = 'https://w0.sample.workers.dev/film.mkv';
+  const dead1 = 'https://w1.sample.workers.dev/film.mkv';
+  const live2 = 'https://w2.sample.workers.dev/film.mkv';
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === pageUrl) return htmlPage(`<a href="${wfileUrl}">GD Index Links</a>`);
+      if (url === wfileUrl) return htmlPage(`<a href="${type1Url}">Server 1</a><a href="${dead0}">Download</a>`);
+      if (url === type1Url) return htmlPage(`<a href="${dead1}">Download</a>`);
+      if (url === type2Url) return htmlPage(`<a href="${live2}">Download</a>`);
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async url => url === live2
+      ? { ok: true, resolvedUrl: url, host: 'w2.sample.workers.dev', filename: 'film.mkv', speedMbps: 75 }
+      : { ok: false, statusCode: 403, reason: 'http-status' },
+  });
+
+  const result = await resolver.resolve(pageUrl);
+  assert.equal(result.resolvedUrl, live2);
+});
+
+test('TMBCloud /drivepacks/ extracts /download/ episodes and Turnstile files report PROVIDER_INTERACTION_REQUIRED', async () => {
+  assert.equal(isTmbCloudHost('tmbcloud.dev'), true);
+  assert.equal(isTmbCloudHost('tmbcloud.lol'), true);
+  assert.equal(isTmbCloudHost('not-tmbcloud.dev'), false);
+
+  const packHtml = `<a href="https://tmbcloud.lol/download/EP01">Ep 1</a><a href="https://tmbcloud.lol/download/EP02">Ep 2</a>`;
+  assert.deepEqual(
+    extractTmbCloudPackLinks(packHtml, 'https://tmbcloud.lol/links/pack1').map(x => x.href),
+    ['https://tmbcloud.lol/download/EP01', 'https://tmbcloud.lol/download/EP02']
+  );
+
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === 'https://tmbcloud.dev/drivepacks/P1') return { statusCode: 302, headers: { location: 'https://tmbcloud.lol/links/pack1' }, body: '' };
+      if (url === 'https://tmbcloud.lol/links/pack1') return htmlPage(packHtml);
+      if (url === 'https://tmbcloud.lol/download/EP01' || url === 'https://tmbcloud.lol/download/EP02') {
+        return htmlPage(`<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script><script>let cf_turnstile_response="";</script>`);
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async () => ({ ok: false }),
+  });
+
+  await assert.rejects(
+    resolver.resolve('https://tmbcloud.dev/drivepacks/P1'),
+    err => err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && /TMBCloud/i.test(err.message)
   );
 });

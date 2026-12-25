@@ -306,3 +306,83 @@ test('bot resolver catalog recognizes 4x4DL and inspectUrl extracts GDFlix & 4x4
   assert.equal(fallbackPack.status, 'SUCCESS');
   assert.equal(fallbackPack.resolvedUrl, 'https://w.sample.workers.dev/ep1.mkv');
 });
+
+test('inspectUrl supports DriveNext packs, TMBCloud packs, and strips CSS classes from DriveNext Stage 2 labels', async () => {
+  assert.equal(isConfiguredSourceUrl('https://tmbcloud.dev/drivepacks/D9350E'), true);
+
+  const dnPack = await inspectUrl('https://drivenext.store/pack/cb64cb7df10f', {
+    requestPage: async url => {
+      if (url === 'https://drivenext.store/pack/cb64cb7df10f') {
+        return { statusCode: 301, headers: { location: 'https://dl1.drivenext.cfd/pack/cb64cb7df10f' }, body: '' };
+      }
+      return {
+        statusCode: 200,
+        headers: { 'content-type': 'text/html' },
+        body: '<title>Ben 10 Pack</title><a href="/dl/ep1">Download</a><a href="/dl/ep2">Download</a>',
+      };
+    },
+  });
+  assert.equal(dnPack.status, 'SUCCESS');
+  assert.equal(dnPack.provider, 'drivenext-pack');
+  assert.deepEqual(dnPack.files, ['https://dl1.drivenext.cfd/dl/ep1', 'https://dl1.drivenext.cfd/dl/ep2']);
+
+  const dnStage2 = await inspectUrl('https://dl1.drivenext.cfd/dl/' + 'a'.repeat(48), {
+    requestPage: async () => ({
+      statusCode: 200,
+      headers: { 'content-type': 'text/html' },
+      body: '<title>Show.S01E01.mkv</title><a href="https://pub-1.r2.dev/Show.S01E01.mkv" class="dl-provider-btn r2 js-dl-provider-btn">DL Fast DL Server Cloud R2</a>',
+    }),
+  });
+  assert.equal(dnStage2.status, 'SUCCESS');
+  assert.equal(dnStage2.options[0], 'DL Fast DL Server Cloud R2');
+
+  const tmbPack = await inspectUrl('https://tmbcloud.dev/drivepacks/D9350E', {
+    requestPage: async url => {
+      if (url === 'https://tmbcloud.dev/drivepacks/D9350E') {
+        return { statusCode: 301, headers: { location: 'https://tmbcloud.lol/links/p1' }, body: '' };
+      }
+      return {
+        statusCode: 200,
+        headers: { 'content-type': 'text/html' },
+        body: '<title>Rings Pack</title><a href="https://tmbcloud.lol/download/E1">Ep 1</a><a href="https://tmbcloud.lol/download/E2">Ep 2</a>',
+      };
+    },
+  });
+  assert.equal(tmbPack.status, 'SUCCESS');
+  assert.equal(tmbPack.provider, 'tmbcloud-pack');
+  assert.deepEqual(tmbPack.files, ['https://tmbcloud.lol/download/E1', 'https://tmbcloud.lol/download/E2']);
+
+  const overrideJunk = await resolveUrl('https://hubcloud.mov/drive/junkoverride', {
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          status: 'SUCCESS',
+          resolvedUrl: 'https://www.gstatic.com/play/store/rar.webp',
+          host: 'www.gstatic.com',
+          optionLabel: 'Android · RAR',
+          verified: true,
+          contentLength: 942000,
+        };
+      },
+    }),
+    lookupAddresses: async () => [{ address: '8.8.8.8', family: 4 }],
+    requestPage: async url => ({
+      statusCode: 200,
+      headers: { 'content-type': 'text/html' },
+      body: '<a href="https://r2-good.example.r2.dev/movie.mkv">FSL Server</a>',
+    }),
+    probeDownload: async () => ({
+      ok: true,
+      resolvedUrl: 'https://r2-good.example.r2.dev/movie.mkv',
+      host: 'r2-good.example.r2.dev',
+      filename: 'movie.mkv',
+      contentLength: 2_000_000_000,
+      speedMbps: 50,
+    }),
+  });
+  assert.equal(overrideJunk.status, 'SUCCESS');
+  assert.equal(overrideJunk.host, 'r2-good.example.r2.dev');
+  assert.equal(overrideJunk.optionLabel, 'FSL Server');
+});
