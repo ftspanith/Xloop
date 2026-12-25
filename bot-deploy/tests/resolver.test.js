@@ -234,4 +234,75 @@ test('bot resolver catalog recognizes 4x4DL and inspectUrl extracts GDFlix & 4x4
   assert.equal(pack4x4.status, 'SUCCESS');
   assert.equal(pack4x4.provider, '4x4dl-pack');
   assert.deepEqual(pack4x4.files, ['https://dl.4x4tools.cfd/dl/ep1']);
+
+  // Locally supported providers (like 4x4DL, or newly rotated hosts where the
+  // remote site API returns HTTP 400 UNSUPPORTED_SOURCE_HOST) must resolve via
+  // the synced local resolver instead of trusting the stale 400 error.
+  let siteCalls = 0;
+  const direct4x4 = await resolveUrl('https://dl.4x4tools.cfd/dl/vbe6rft', {
+    fetchImpl: async () => {
+      siteCalls += 1;
+      throw new Error('4x4DL should resolve natively without hitting remote site API');
+    },
+    lookupAddresses: async () => [{ address: '8.8.8.8', family: 4 }],
+    requestPage: async (url, reqOpts = {}) => {
+      if (url === 'https://dl.4x4tools.cfd/api/dl/vbe6rft') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title: 'Sample.2026.1080p.mkv', sizeBytes: 1024 * 1024 }),
+        };
+      }
+      if (url === 'https://dl.4x4tools.cfd/api/dl/vbe6rft/ticket' && reqOpts.method === 'POST') {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ streamUrl: 'https://dl.4x4tools.cfd/api/dl/vbe6rft/stream?ticket=t1' }),
+        };
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async () => ({
+      ok: true,
+      resolvedUrl: 'https://cdn.4x4tools.cfd/Sample.2026.1080p.mkv',
+      host: 'cdn.4x4tools.cfd',
+      filename: 'Sample.2026.1080p.mkv',
+      contentLength: 1024 * 1024,
+      speedMbps: 50,
+    }),
+  });
+  assert.equal(siteCalls, 0);
+  assert.equal(direct4x4.status, 'SUCCESS');
+  assert.equal(direct4x4.sourceProvider, '4x4dl');
+  assert.equal(direct4x4.optionLabel, '4x4DL Direct');
+
+  const fallbackPack = await resolveUrl('https://gdflix.dev/pack/localpack1', {
+    fetchImpl: async () => ({
+      ok: false,
+      status: 400,
+      async json() {
+        return { code: 'UNSUPPORTED_SOURCE_HOST', message: 'Host not supported on remote site' };
+      },
+    }),
+    lookupAddresses: async () => [{ address: '8.8.8.8', family: 4 }],
+    requestPage: async url => {
+      if (url === 'https://gdflix.dev/pack/localpack1') {
+        return { statusCode: 200, headers: { 'content-type': 'text/html' }, body: '<a href="/file/ep1">Ep1</a>' };
+      }
+      if (url === 'https://gdflix.dev/file/ep1') {
+        return { statusCode: 200, headers: { 'content-type': 'text/html' }, body: '<a href="https://w.sample.workers.dev/ep1.mkv">Worker</a>' };
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+    probeDownload: async () => ({
+      ok: true,
+      resolvedUrl: 'https://w.sample.workers.dev/ep1.mkv',
+      host: 'w.sample.workers.dev',
+      filename: 'ep1.mkv',
+      contentLength: 1024 * 1024,
+      speedMbps: 60,
+    }),
+  });
+  assert.equal(fallbackPack.status, 'SUCCESS');
+  assert.equal(fallbackPack.resolvedUrl, 'https://w.sample.workers.dev/ep1.mkv');
 });

@@ -204,16 +204,23 @@ async function resolveThroughWebsite(input, options = {}) {
 
 async function resolveLocally(input, options = {}, mode = 'resolve') {
   try {
+    const activeResolver = (options.requestPage || options.probeDownload || options.lookupAddresses)
+      ? createDownloadLinkResolver({
+        ...(options.requestPage ? { requestPage: options.requestPage } : {}),
+        ...(options.probeDownload ? { probeDownload: options.probeDownload } : {}),
+        ...(options.lookupAddresses ? { lookupAddresses: options.lookupAddresses } : {}),
+      })
+      : resolver;
     let result;
     if (mode === 'generated') {
       try {
-        result = await resolver.resolve(input, { signal: options.signal });
+        result = await activeResolver.resolve(input, { signal: options.signal });
       } catch (error) {
         if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
         result = await verifyGeneratedDownloadUrl(input, { signal: options.signal });
       }
     } else {
-      result = await resolver.resolve(input, { signal: options.signal });
+      result = await activeResolver.resolve(input, { signal: options.signal });
     }
     if (!result || !result.resolvedUrl) {
       return { status: 'FAILED', code: 'NO_WORKING_DOWNLOAD_LINK', message: ERROR_MESSAGES.NO_WORKING_DOWNLOAD_LINK };
@@ -298,6 +305,10 @@ async function resolveUrl(input, options = {}) {
     }
   }
 
+  if (isFourXFourHost(parsed.hostname)) {
+    return resolveLocally(parsed.href, options, 'resolve');
+  }
+
   // Unsupported arbitrary hosts stay local and fail closed without asking the
   // website to fetch an unconfigured page.
   if (!isConfiguredSource(parsed)) {
@@ -308,6 +319,9 @@ async function resolveUrl(input, options = {}) {
     return await resolveThroughWebsite(parsed.href, options);
   } catch (error) {
     if (options.signal?.aborted || error?.code === 'REQUEST_ABORTED') return formatResolverError(error);
+    if (error?.code === 'UNSUPPORTED_SOURCE_HOST') {
+      return resolveLocally(parsed.href, options, 'resolve');
+    }
     if (isHardBlockedSiteFailure({ code: error?.code })) return formatResolverError(error);
     // Fall back to the local synced resolver if the remote site API is unavailable,
     // timed out, rate-limited, or failed to scrape a rotated/worker host so local
