@@ -1,0 +1,49 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  inferType,
+  normalizeSources,
+  isCompatibleFailover,
+  formatTime
+} = require('../public/js/xloop-player');
+
+test('infers supported media types from file extensions', () => {
+  assert.equal(inferType('https://cdn.example/video.mp4?token=x'), 'mp4');
+  assert.equal(inferType('https://cdn.example/list.m3u8'), 'hls');
+  assert.equal(inferType('https://cdn.example/manifest.mpd'), 'dash');
+  assert.equal(inferType('https://cdn.example/video.webm'), 'webm');
+  assert.equal(inferType('https://cdn.example/unknown.bin'), '');
+});
+
+test('normalizes only valid HTTPS media sources and safe subtitle URLs', () => {
+  const result = normalizeSources([
+    { url: 'https://cdn.example/movie.mp4', label: '1080p', continuityId: 'movie-a' },
+    { url: 'http://untrusted.example/movie.mp4' },
+    { url: 'javascript:alert(1)', type: 'mp4' },
+    { url: 'https://user:pass@cdn.example/movie.mp4', type: 'mp4' },
+    { url: 'https://cdn.example/movie.mp4', subtitles: [
+      { url: 'https://cdn.example/subs/en.vtt', language: 'en', label: 'English' },
+      { url: 'http://untrusted.example/subs.vtt', language: 'en' }
+    ] }
+  ], 'https://xloop.example/watch.html');
+
+  assert.equal(result.length, 2);
+  assert.equal(result[0].type, 'mp4');
+  assert.equal(result[1].subtitles.length, 1);
+});
+
+test('automatic failover requires an explicit continuity ID and matching duration', () => {
+  const first = { continuityId: 'content-v1', durationSeconds: 7200 };
+  assert.equal(isCompatibleFailover(first, { continuityId: 'content-v1', durationSeconds: 7200.8 }), true);
+  assert.equal(isCompatibleFailover(first, { continuityId: 'content-v1', durationSeconds: 7204 }), false);
+  assert.equal(isCompatibleFailover(first, { continuityId: 'other-content', durationSeconds: 7200 }), false);
+  assert.equal(isCompatibleFailover(first, { durationSeconds: 7200 }), false);
+});
+
+test('formats time consistently for short and long media', () => {
+  assert.equal(formatTime(65), '1:05');
+  assert.equal(formatTime(3661), '1:01:01');
+  assert.equal(formatTime(NaN), '0:00');
+});
