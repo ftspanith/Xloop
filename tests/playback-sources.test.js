@@ -8,6 +8,7 @@ test('infers HLS, DASH, WebM and MP4 types from HTTPS media URLs', () => {
   assert.equal(inferPlaybackType('https://cdn.example/master.m3u8'), 'hls');
   assert.equal(inferPlaybackType('https://cdn.example/manifest.mpd'), 'dash');
   assert.equal(inferPlaybackType('https://cdn.example/movie.webm'), 'webm');
+  assert.equal(inferPlaybackType('https://cdn.example/movie.mkv?token=abc'), 'mkv');
   assert.equal(inferPlaybackType('https://cdn.example/movie.mp4?token=ok'), 'mp4');
   assert.equal(inferPlaybackType('https://cdn.example/watch/page'), '');
 });
@@ -29,6 +30,18 @@ test('normalizes direct source data and preserves explicit stream metadata', () 
   assert.deepEqual(source.subtitles[0], {
     label: 'English', language: 'en', url: 'https://cdn.example/subs/en.vtt', default: true
   });
+});
+
+test('normalizes MKV as an explicit direct Matroska playback source', () => {
+  const [source] = normalizePlaybackSources([{
+    url: 'https://cdn.example/original.mkv',
+    label: 'Original MKV',
+    type: 'mkv',
+    quality: '2160p'
+  }]);
+  assert.equal(source.type, 'mkv');
+  assert.equal(source.label, 'Original MKV');
+  assert.equal(source.quality, '2160p');
 });
 
 test('accepts explicit media type when a CDN hides the file extension', () => {
