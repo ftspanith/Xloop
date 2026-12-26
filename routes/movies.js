@@ -282,8 +282,18 @@ router.get('/by-language/:lang', async (req, res) => {
 // ── GET /api/movies/scan-all  (MUST be before /:id) ──────────────────────────
 router.get('/scan-all', auth, async (req, res) => {
   try {
-    const movies = await Movie.find({}, '_id title year poster type').sort({ createdAt: -1 }).limit(5000);
-    res.json({ movies, total: movies.length });
+    const requestedLimit = Number.parseInt(req.query.limit || '20000', 10);
+    const limit = Number.isInteger(requestedLimit) ? Math.min(25000, Math.max(100, requestedLimit)) : 20000;
+    const missingOnly = req.query.missingOnly === 'true';
+    const filter = missingOnly
+      ? { $or: [{ poster: { $exists: false } }, { poster: null }, { poster: '' }] }
+      : {};
+    const projection = '_id title year poster posterFallback backdrop type tmdbId imdbId';
+    const [movies, total] = await Promise.all([
+      Movie.find(filter, projection).sort({ createdAt: -1 }).limit(limit).lean(),
+      Movie.countDocuments(filter),
+    ]);
+    res.json({ movies, total, returned: movies.length, limit, hasMore: total > movies.length, missingOnly });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

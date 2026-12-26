@@ -1231,6 +1231,19 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
         const newDl = {
           quality, size, filename, language, codec, hdr, audio, source, container, bitDepth, audioChannels, audioTracks,
+          sourceChannelId: item.sourceChannelId || null,
+          sourceChannelTitle: item.sourceChannelTitle || '',
+          sourceMessageIds: Array.isArray(item.sourceMessageIds) && item.sourceMessageIds.length
+            ? item.sourceMessageIds.slice(0, 20)
+            : (item.messageId ? [Number(item.messageId)] : []),
+          sourceGroupedId: item.sourceGroupedId || '',
+          mediaFileName: item.mediaFileName || '',
+          mediaMimeType: item.mediaMimeType || '',
+          mediaType: item.mediaType || '',
+          mediaSizeBytes: Number(item.mediaSizeBytes) || null,
+          mediaDurationSeconds: Number(item.mediaDurationSeconds) || null,
+          mediaWidth: Number(item.mediaWidth) || null,
+          mediaHeight: Number(item.mediaHeight) || null,
           isRepack, releaseType, isIMAX, aspectRatio, languageType, languageCount,
           sourceDate: item.date || '',
           fileYear: item.fileYear || extractYear([filename]) || null,
@@ -1271,6 +1284,21 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
             const savedTracks = dbRec.downloads[duplicateDownloadIndex]?.audioTracks;
             if (audioTracks.length >= 2 && (!Array.isArray(savedTracks) || savedTracks.length < 2)) {
               dbRec.downloads[duplicateDownloadIndex].audioTracks = audioTracks;
+              workingDirty = true;
+            }
+            const duplicateDownload = dbRec.downloads[duplicateDownloadIndex] || {};
+            for (const field of ['sourceChannelId', 'sourceChannelTitle', 'sourceGroupedId', 'mediaFileName', 'mediaMimeType', 'mediaType', 'mediaSizeBytes', 'mediaDurationSeconds', 'mediaWidth', 'mediaHeight']) {
+              if ((duplicateDownload[field] == null || duplicateDownload[field] === '') && newDl[field] != null && newDl[field] !== '') {
+                duplicateDownload[field] = newDl[field];
+                workingDirty = true;
+              }
+            }
+            const mergedMessageIds = [...new Set([
+              ...(Array.isArray(duplicateDownload.sourceMessageIds) ? duplicateDownload.sourceMessageIds : []),
+              ...(Array.isArray(newDl.sourceMessageIds) ? newDl.sourceMessageIds : []),
+            ].map(Number).filter(Number.isSafeInteger))].slice(0, 20);
+            if (JSON.stringify(mergedMessageIds) !== JSON.stringify(duplicateDownload.sourceMessageIds || [])) {
+              duplicateDownload.sourceMessageIds = mergedMessageIds;
               workingDirty = true;
             }
             const savedPackDownload = dbRec.downloads[duplicateDownloadIndex] || {};
@@ -1386,11 +1414,14 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
 
           if (matchedIdx >= 0) {
             const matchedDownload = dbRec.downloads[matchedIdx] || {};
-            for (const field of ['source', 'container', 'bitDepth', 'audioChannels', 'codec', 'hdr', 'audio', 'filename', 'fileYear', 'isIMAX', 'aspectRatio', 'languageType', 'languageCount', 'releaseType', 'sourceDate', 'isSeasonPack', 'seasonStart', 'seasonEnd']) {
+            for (const field of ['source', 'container', 'bitDepth', 'audioChannels', 'codec', 'hdr', 'audio', 'filename', 'fileYear', 'isIMAX', 'aspectRatio', 'languageType', 'languageCount', 'releaseType', 'sourceDate', 'isSeasonPack', 'seasonStart', 'seasonEnd', 'sourceChannelId', 'sourceChannelTitle', 'sourceGroupedId', 'mediaFileName', 'mediaMimeType', 'mediaType', 'mediaSizeBytes', 'mediaDurationSeconds', 'mediaWidth', 'mediaHeight']) {
               if (!matchedDownload[field] && newDl[field]) {
                 metaSet[`downloads.${matchedIdx}.${field}`] = newDl[field];
               }
             }
+            const existingMessageIds = Array.isArray(matchedDownload.sourceMessageIds) ? matchedDownload.sourceMessageIds : [];
+            const mergedMessageIds = [...new Set([...existingMessageIds, ...(newDl.sourceMessageIds || [])].map(Number).filter(Number.isSafeInteger))].slice(0, 20);
+            if (mergedMessageIds.length !== existingMessageIds.length) metaSet[`downloads.${matchedIdx}.sourceMessageIds`] = mergedMessageIds;
             if (newDl.audioTracks.length >= 2 && (!Array.isArray(matchedDownload.audioTracks) || matchedDownload.audioTracks.length < 2)) {
               metaSet[`downloads.${matchedIdx}.audioTracks`] = newDl.audioTracks;
             }
@@ -1465,7 +1496,10 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
           formats: [quality].filter(Boolean),
           codecs: [],
           languages: allLangsSet,
-          telegramMessageIds: item.messageId ? [item.messageId] : [],
+          telegramMessageIds: [...new Set(
+            (Array.isArray(item.sourceMessageIds) ? item.sourceMessageIds : [item.messageId])
+              .map(Number).filter(Number.isSafeInteger)
+          )],
           downloads: [newDl],
         };
         recomputeAggregates(newMovieData);
@@ -1536,6 +1570,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
               formats: workingDoc.formats,
               codecs: workingDoc.codecs,
               languages: workingDoc.languages,
+              telegramMessageIds: workingDoc.telegramMessageIds || [],
               downloads: workingDoc.downloads,
             };
             const saved = await Movie.findByIdAndUpdate(workingDoc._id, { $set: setPayload }, { new: true }).lean();

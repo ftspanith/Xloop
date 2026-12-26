@@ -13,6 +13,17 @@ const LinkSchema = new mongoose.Schema({
 }, { _id: false });
 
 const DownloadSchema = new mongoose.Schema({
+  sourceChannelId: { type: Number, default: null },
+  sourceChannelTitle: { type: String, default: '' },
+  sourceMessageIds: { type: [Number], default: [] },
+  sourceGroupedId: { type: String, default: '' },
+  mediaFileName: { type: String, default: '' },
+  mediaMimeType: { type: String, default: '' },
+  mediaType: { type: String, default: '' },
+  mediaSizeBytes: { type: Number, default: null },
+  mediaDurationSeconds: { type: Number, default: null },
+  mediaWidth: { type: Number, default: null },
+  mediaHeight: { type: Number, default: null },
   season:   { type: Number },
   episode:  { type: Number },
   isSeasonPack: { type: Boolean, default: false },

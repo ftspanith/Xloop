@@ -68,7 +68,7 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
   if (!normalizedUrl || !isAllowedTelegramDownloadUrl(normalizedUrl)) return null;
 
   const host = classifyUrl(normalizedUrl);
-  const filename = normalizeReleaseFilename(String(rawEntry.filename || '').trim());
+  const filename = normalizeReleaseFilename(String(rawEntry.filename || rawEntry.mediaFileName || '').trim());
   const title = String(rawEntry.title || '').trim();
   const rawTitle = String(rawEntry.rawTitle || title).trim();
   const contextText = [filename, rawTitle, title].filter(Boolean).join(' ');
@@ -118,6 +118,19 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     host,
     title: title || cleanTitleForApi(filename) || '',
     rawTitle,
+    sourceChannelId: safeNum(rawEntry.sourceChannelId),
+    sourceChannelTitle: String(rawEntry.sourceChannelTitle || '').trim().slice(0, 160),
+    sourceMessageIds: Array.isArray(rawEntry.sourceMessageIds)
+      ? [...new Set(rawEntry.sourceMessageIds.map(safeNum).filter(Number.isSafeInteger))].slice(0, 20)
+      : [],
+    sourceGroupedId: String(rawEntry.sourceGroupedId || '').trim().slice(0, 80),
+    mediaFileName: String(rawEntry.mediaFileName || filename).trim().slice(0, 240),
+    mediaMimeType: String(rawEntry.mediaMimeType || '').trim().slice(0, 120),
+    mediaType: String(rawEntry.mediaType || '').trim().slice(0, 30),
+    mediaSizeBytes: safeNum(rawEntry.mediaSizeBytes),
+    mediaDurationSeconds: safeNum(rawEntry.mediaDurationSeconds),
+    mediaWidth: safeNum(rawEntry.mediaWidth),
+    mediaHeight: safeNum(rawEntry.mediaHeight),
     year: safeNum(rawEntry.year) ?? (contextText ? extractYear([contextText]) : null),
     messageYear: safeNum(rawEntry.messageYear),
     yearCandidates: Array.isArray(rawEntry.yearCandidates)
@@ -513,7 +526,10 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
         'hdr', 'audio', 'source', 'container', 'bitDepth', 'audioChannels', 'fileYear',
         'audioTracks', 'isRepack', 'releaseType', 'isIMAX', 'aspectRatio', 'languageType',
         'languageCount', 'runtimeMinutes', 'duration', 'certification', 'isSeries',
-        'contentType', 'date', 'imdbId', 'tmdbIdHint', 'sourceAccount'
+        'contentType', 'date', 'imdbId', 'tmdbIdHint', 'sourceAccount',
+        'sourceChannelId', 'sourceChannelTitle', 'sourceMessageIds', 'sourceGroupedId',
+        'mediaFileName', 'mediaMimeType', 'mediaType', 'mediaSizeBytes',
+        'mediaDurationSeconds', 'mediaWidth', 'mediaHeight'
       ];
       for (const incoming of allLinks) {
         const existing = existingByUrl.get(incoming.url);
