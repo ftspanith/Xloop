@@ -567,3 +567,60 @@ body.watch-body .ep-pack-subline {
     margin-left: 0;
   }
 }
+
+
+/* Mobile download list: avoid expensive blur, large shadows and animated layout
+   on mid-range phones while keeping the same card styling and controls. */
+@media (max-width:680px), (pointer:coarse) {
+  body.watch-body #downloadSection,
+  body.watch-body #downloadSection * {
+    -webkit-backdrop-filter:none!important;
+    backdrop-filter:none!important;
+  }
+  body.watch-body #downloadSection.wp-inline-downloads {
+    contain:layout style;
+    content-visibility:visible;
+    background:#111214!important;
+    box-shadow:none!important;
+    border-color:rgba(255,255,255,.09);
+  }
+  body.watch-body #downloadSection .dl-list-wrap,
+  body.watch-body #downloadSection .dl-list-toolbar,
+  body.watch-body #downloadSection .dl-quality-group,
+  body.watch-body #downloadSection .dl-row {
+    box-shadow:none!important;
+    text-shadow:none!important;
+    filter:none!important;
+    animation:none!important;
+    transition:none!important;
+  }
+  body.watch-body #downloadSection .dl-quality-group {
+    contain:layout style;
+    transform:none!important;
+    will-change:auto!important;
+  }
+  body.watch-body #downloadSection .dl-row {
+    contain:layout paint style;
+    background:#17181a!important;
+    border-color:rgba(255,255,255,.09)!important;
+    transform:none!important;
+    will-change:auto!important;
+  }
+  body.watch-body #downloadSection .dl-row-actions button,
+  body.watch-body #downloadSection .dl-row-actions a,
+  body.watch-body #downloadSection .dl-pill,
+  body.watch-body #downloadSection .dl-size-sort-btn {
+    transition:none!important;
+    animation:none!important;
+  }
+  body.watch-body #downloadSection .dl-row .dl-download-btn {
+    box-shadow:none!important;
+    background:#292a2d!important;
+  }
+  body.watch-body #downloadSection .dl-row .dl-copy-btn {
+    background:transparent!important;
+  }
+  body.watch-body #downloadSection .dl-rows-list {
+    gap:8px;
+  }
+}

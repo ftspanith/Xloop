@@ -962,7 +962,8 @@ window.dlFilter = (btn, quality) => {
   });
 
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const canAnimate = !reduceMotion && typeof Element.prototype.animate === 'function';
+  const isMobileDevice = window.matchMedia && window.matchMedia('(max-width: 680px), (pointer: coarse)').matches;
+  const canAnimate = !isMobileDevice && !reduceMotion && typeof Element.prototype.animate === 'function';
 
   list.querySelectorAll('.dl-quality-group').forEach(group => {
     // A fast follow-up tap cancels the old transition before applying the new filter.
@@ -1022,10 +1023,12 @@ window.dlSortBySize = (btn, direction) => {
 
   const descending = direction === 'largest';
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isMobileDevice = window.matchMedia && window.matchMedia('(max-width: 680px), (pointer: coarse)').matches;
+  const canAnimateSort = !isMobileDevice && !reduceMotion && typeof Element.prototype.animate === 'function';
 
   list.querySelectorAll('.dl-quality-group > .dl-rows-list').forEach(rowsList => {
     const rows = Array.from(rowsList.querySelectorAll(':scope > .dl-row'));
-    const firstPositions = new Map(rows.map(row => [row, row.getBoundingClientRect()]));
+    const firstPositions = canAnimateSort ? new Map(rows.map(row => [row, row.getBoundingClientRect()])) : null;
 
     rows.sort((a, b) => {
       const sizeA = Number(a.dataset.sizeMb) || 0;
@@ -1034,7 +1037,7 @@ window.dlSortBySize = (btn, direction) => {
     });
     rows.forEach(row => rowsList.appendChild(row));
 
-    if (reduceMotion || typeof Element.prototype.animate !== 'function') return;
+    if (!canAnimateSort) return;
     rows.forEach((row, index) => {
       const before = firstPositions.get(row);
       const after = row.getBoundingClientRect();
