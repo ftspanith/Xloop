@@ -163,6 +163,7 @@ test('player recovers stalled streams with position restore, backup switching an
   assert.match(player, /recoverStalledStream/);
   assert.match(player, /resumeAt: resumeAt, automatic: true/);
   assert.match(player, /previousSource === nextSource/);
+  assert.doesNotMatch(player, /if \(state\.video\.readyState >= 3\) \{\s*state\.lastProgressAt = Date\.now\(\);/);
   assert.match(player, /data-retry/);
   assert.match(player, /stopRecoveryWatchdog\(state\)/);
   assert.match(css, /\.xlp-retry/);
