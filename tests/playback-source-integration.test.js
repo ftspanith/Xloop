@@ -159,6 +159,9 @@ test('player controls use Cinejoy-style title overlay and 10-second seek buttons
 test('player recovers stalled streams with position restore, backup switching and manual retry', () => {
   const player = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'public/css/xloop-player.css'), 'utf8');
+  assert.match(player, /bufferingGoal: 45/);
+  assert.match(player, /rebufferingGoal: 8/);
+  assert.match(player, /bufferBehind: 30/);
   assert.match(player, /startRecoveryWatchdog/);
   assert.match(player, /recoverStalledStream/);
   assert.match(player, /resumeAt: resumeAt, automatic: true/);
