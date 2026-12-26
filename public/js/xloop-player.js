@@ -93,7 +93,7 @@
     const mime = String(item && item.contentType || '').split(';')[0].trim().toLowerCase();
     if (mime === 'video/mp4' || mime === 'application/mp4') return 'mp4';
     if (mime === 'video/webm') return 'webm';
-    if (mime === 'video/x-matroska' || mime === 'application/x-matroska') return 'mkv';
+    if (/^(?:video|audio)\/(?:x-)?matroska$/.test(mime) || mime === 'application/x-matroska') return 'mkv';
     if (/^(?:video\/x-msvideo|video\/mpeg|video\/mp2t|application\/ogg)$/i.test(mime)) return '';
 
     const fileValue = String(item && (item.filename || item.resolvedUrl || item.url) || '');
@@ -102,7 +102,7 @@
     pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
     if (/\.(?:mp4|m4v|mov)$/.test(pathname)) return 'mp4';
     if (pathname.endsWith('.webm')) return 'webm';
-    if (pathname.endsWith('.mkv')) return 'mkv';
+    if (/\.(?:mkv|mka)$/.test(pathname)) return 'mkv';
     return '';
   }
 
@@ -489,8 +489,15 @@
         }
       }
       refreshShakaTrackMenus(state, player);
-      if (source.type === 'mkv' && state.shakaTextTracks.length === 0) {
-        setNotice(state, 'No browser-playable text subtitles were detected. Image subtitles such as PGS may need conversion.', '');
+      if (source.type === 'mkv') {
+        const warnings = [];
+        if (!state.shakaAudioTracks.length) {
+          warnings.push('No browser-compatible audio track was found; DTS/DTS-HD may need conversion to AAC.');
+        }
+        if (!state.shakaTextTracks.length) {
+          warnings.push('No browser-playable text subtitles were detected; image subtitles such as PGS may need conversion.');
+        }
+        if (warnings.length) setNotice(state, warnings.join(' '), '');
       }
       return;
     }
