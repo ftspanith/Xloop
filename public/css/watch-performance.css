@@ -569,8 +569,8 @@ body.watch-body .ep-pack-subline {
 }
 
 
-/* Mobile download list: avoid expensive blur, large shadows and animated layout
-   on mid-range phones while keeping the same card styling and controls. */
+
+/* Mobile download list: keep the premium look without expensive glass repaints. */
 @media (max-width:680px), (pointer:coarse) {
   body.watch-body #downloadSection,
   body.watch-body #downloadSection * {
@@ -584,34 +584,47 @@ body.watch-body .ep-pack-subline {
     box-shadow:none!important;
     border-color:rgba(255,255,255,.09);
   }
-  body.watch-body #downloadSection .dl-list-wrap,
-  body.watch-body #downloadSection .dl-list-toolbar,
-  body.watch-body #downloadSection .dl-quality-group,
-  body.watch-body #downloadSection .dl-row {
+  body.watch-body #downloadSection .dl-list-wrap {
+    background:#101113!important;
     box-shadow:none!important;
+  }
+  body.watch-body #downloadSection .dl-list-toolbar,
+  body.watch-body #downloadSection .dl-quality-heading,
+  body.watch-body #downloadSection .dl-quality-chip {
     text-shadow:none!important;
     filter:none!important;
-    animation:none!important;
-    transition:none!important;
   }
   body.watch-body #downloadSection .dl-quality-group {
     contain:layout style;
-    transform:none!important;
     will-change:auto!important;
   }
   body.watch-body #downloadSection .dl-row {
-    contain:layout paint style;
+    contain:layout style;
     background:#17181a!important;
     border-color:rgba(255,255,255,.09)!important;
-    transform:none!important;
+    box-shadow:none!important;
+    text-shadow:none!important;
+    filter:none!important;
+    transition:
+      transform 180ms cubic-bezier(.2,.8,.2,1),
+      border-color 180ms ease,
+      background-color 180ms ease!important;
     will-change:auto!important;
   }
   body.watch-body #downloadSection .dl-row-actions button,
   body.watch-body #downloadSection .dl-row-actions a,
   body.watch-body #downloadSection .dl-pill,
-  body.watch-body #downloadSection .dl-size-sort-btn {
-    transition:none!important;
+  body.watch-body #downloadSection .dl-size-sort-btn,
+  body.watch-body #downloadSection .dl-copy-all-btn {
+    transition:
+      transform 180ms cubic-bezier(.2,.8,.2,1),
+      color 160ms ease,
+      background-color 180ms ease,
+      border-color 180ms ease!important;
     animation:none!important;
+  }
+  body.watch-body #downloadSection .dl-pill.active {
+    box-shadow:none!important;
   }
   body.watch-body #downloadSection .dl-row .dl-download-btn {
     box-shadow:none!important;
@@ -622,5 +635,40 @@ body.watch-body .ep-pack-subline {
   }
   body.watch-body #downloadSection .dl-rows-list {
     gap:8px;
+  }
+}
+@media (hover:none) {
+  body.watch-body #downloadSection .dl-row:hover,
+  body.watch-body #downloadSection .dl-row .dl-download-btn:hover,
+  body.watch-body #downloadSection .dl-row .dl-copy-btn:hover {
+    box-shadow:none!important;
+    transform:none!important;
+  }
+}
+@media (max-width:680px), (pointer:coarse) {
+  body.watch-body #downloadSection .dl-row:active {
+    transform:scale(.995);
+  }
+  body.watch-body #downloadSection .dl-pill:active,
+  body.watch-body #downloadSection .dl-size-sort-btn:active,
+  body.watch-body #downloadSection .dl-copy-all-btn:active {
+    transform:scale(.965);
+  }
+  body.watch-body #downloadSection .dl-row .dl-download-btn:active {
+    transform:scale(.93);
+  }
+  body.watch-body #downloadSection .dl-row .dl-copy-btn:active {
+    transform:scale(.92);
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  body.watch-body #downloadSection .dl-row,
+  body.watch-body #downloadSection .dl-row-actions button,
+  body.watch-body #downloadSection .dl-row-actions a,
+  body.watch-body #downloadSection .dl-pill,
+  body.watch-body #downloadSection .dl-size-sort-btn,
+  body.watch-body #downloadSection .dl-copy-all-btn {
+    transition:none!important;
+    animation:none!important;
   }
 }

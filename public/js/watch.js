@@ -199,6 +199,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         dlSection.querySelector('.wp-download-render-status')?.remove();
         if (html) {
           dlSection.insertAdjacentHTML('beforeend', html);
+          animateDownloadRowsIn(dlSection);
         } else {
           dlSection.insertAdjacentHTML('beforeend', '<p class="dl-modal-empty">No download links available</p>');
         }
@@ -944,6 +945,33 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
 
 
 
+function animateDownloadRowsIn(container) {
+  if (!container || !container.isConnected) return;
+  const reduceMotion = window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduceMotion || typeof Element.prototype.animate !== 'function') return;
+
+  // Keep the entrance choreography short and bounded; never animate hundreds
+  // of rows at once. Opacity + transform stay on the compositor.
+  const rows = Array.from(container.querySelectorAll('.dl-row')).slice(0, 12);
+  rows.forEach((row, index) => {
+    if (row.dataset.dlEntered === 'true') return;
+    row.dataset.dlEntered = 'true';
+    row.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, 7px, 0) scale(.995)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }
+      ],
+      {
+        duration: 235,
+        delay: Math.min(index, 7) * 14,
+        easing: 'cubic-bezier(.2,.8,.2,1)',
+        fill: 'backwards'
+      }
+    );
+  });
+}
+
 window.toggleAccordion = (i) => {
   const acc = document.getElementById(`dl-acc-${i}`);
   if (!acc) return;
@@ -961,14 +989,15 @@ window.dlFilter = (btn, quality) => {
     p.setAttribute('aria-pressed', String(active));
   });
 
-  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const isMobileDevice = window.matchMedia && window.matchMedia('(max-width: 680px), (pointer: coarse)').matches;
-  const canAnimate = !isMobileDevice && !reduceMotion && typeof Element.prototype.animate === 'function';
+  const reduceMotion = window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canAnimate = !reduceMotion && typeof Element.prototype.animate === 'function';
 
   list.querySelectorAll('.dl-quality-group').forEach(group => {
-    // A fast follow-up tap cancels the old transition before applying the new filter.
-    if (group._dlQualityAnimation) {
-      group._dlQualityAnimation.cancel();
+    const previousAnimation = group._dlQualityAnimation;
+    const wasAnimating = Boolean(previousAnimation);
+    if (previousAnimation) {
+      previousAnimation.cancel();
       group._dlQualityAnimation = null;
     }
 
@@ -976,32 +1005,40 @@ window.dlFilter = (btn, quality) => {
     if (shouldShow) {
       const wasHidden = group.hidden;
       group.hidden = false;
-      if (wasHidden && canAnimate) {
-        const targetHeight = group.getBoundingClientRect().height;
+      if (canAnimate && (wasHidden || wasAnimating)) {
         const animation = group.animate(
           [
-            { height: '0px', opacity: 0, transform: 'translateY(10px)', overflow: 'hidden' },
-            { height: `${targetHeight}px`, opacity: 1, transform: 'translateY(0)', overflow: 'hidden' }
+            { opacity: 0, transform: 'translate3d(0, 7px, 0) scale(.996)' },
+            { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }
           ],
-          { duration: 360, easing: 'cubic-bezier(.22,.8,.24,1)' }
-        );
-        group._dlQualityAnimation = animation;
-        animation.onfinish = () => { group._dlQualityAnimation = null; };
-      }
-    } else if (!group.hidden) {
-      if (canAnimate) {
-        const currentHeight = group.getBoundingClientRect().height;
-        const animation = group.animate(
-          [
-            { height: `${currentHeight}px`, opacity: 1, transform: 'translateY(0)', overflow: 'hidden' },
-            { height: '0px', opacity: 0, transform: 'translateY(-8px)', overflow: 'hidden' }
-          ],
-          { duration: 270, easing: 'cubic-bezier(.4,0,.2,1)' }
+          { duration: 195, easing: 'cubic-bezier(.2,.8,.2,1)' }
         );
         group._dlQualityAnimation = animation;
         animation.onfinish = () => {
+          if (group._dlQualityAnimation === animation) group._dlQualityAnimation = null;
+        };
+        animation.oncancel = () => {
+          if (group._dlQualityAnimation === animation) group._dlQualityAnimation = null;
+        };
+      }
+    } else if (!group.hidden) {
+      if (canAnimate) {
+        const animation = group.animate(
+          [
+            { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+            { opacity: 0, transform: 'translate3d(0, -4px, 0) scale(.997)' }
+          ],
+          { duration: 145, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }
+        );
+        group._dlQualityAnimation = animation;
+        animation.onfinish = () => {
+          if (group._dlQualityAnimation !== animation) return;
           group.hidden = true;
           group._dlQualityAnimation = null;
+          animation.cancel();
+        };
+        animation.oncancel = () => {
+          if (group._dlQualityAnimation === animation) group._dlQualityAnimation = null;
         };
       } else {
         group.hidden = true;
@@ -1022,31 +1059,58 @@ window.dlSortBySize = (btn, direction) => {
   });
 
   const descending = direction === 'largest';
-  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const isMobileDevice = window.matchMedia && window.matchMedia('(max-width: 680px), (pointer: coarse)').matches;
-  const canAnimateSort = !isMobileDevice && !reduceMotion && typeof Element.prototype.animate === 'function';
+  const reduceMotion = window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canAnimateSort = !reduceMotion &&
+    typeof Element.prototype.animate === 'function';
 
   list.querySelectorAll('.dl-quality-group > .dl-rows-list').forEach(rowsList => {
     const rows = Array.from(rowsList.querySelectorAll(':scope > .dl-row'));
-    const firstPositions = canAnimateSort ? new Map(rows.map(row => [row, row.getBoundingClientRect()])) : null;
+    const shouldAnimate = canAnimateSort && rows.length > 1 && rows.length <= 36;
+
+    // FLIP: batch the old measurements, move the nodes in one fragment,
+    // then animate transform only. No height or shadow interpolation.
+    const firstTops = shouldAnimate
+      ? new Map(rows.map(row => {
+          if (row._dlSortAnimation) {
+            row._dlSortAnimation.cancel();
+            row._dlSortAnimation = null;
+          }
+          return [row, row.getBoundingClientRect().top];
+        }))
+      : null;
 
     rows.sort((a, b) => {
       const sizeA = Number(a.dataset.sizeMb) || 0;
       const sizeB = Number(b.dataset.sizeMb) || 0;
       return descending ? sizeB - sizeA : sizeA - sizeB;
     });
-    rows.forEach(row => rowsList.appendChild(row));
 
-    if (!canAnimateSort) return;
-    rows.forEach((row, index) => {
-      const before = firstPositions.get(row);
-      const after = row.getBoundingClientRect();
-      const offset = before ? before.top - after.top : 0;
-      if (Math.abs(offset) < 1) return;
-      row.animate(
-        [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }],
-        { duration: 440, delay: Math.min(index, 9) * 14, easing: 'cubic-bezier(.22,.8,.24,1)' }
+    const fragment = document.createDocumentFragment();
+    rows.forEach(row => fragment.appendChild(row));
+    rowsList.appendChild(fragment);
+
+    if (!shouldAnimate) return;
+    rows.forEach(row => {
+      const firstTop = firstTops.get(row);
+      const lastTop = row.getBoundingClientRect().top;
+      const deltaY = firstTop - lastTop;
+      if (Math.abs(deltaY) < 1) return;
+
+      const animation = row.animate(
+        [
+          { transform: `translate3d(0, ${deltaY}px, 0)` },
+          { transform: 'translate3d(0, 0, 0)' }
+        ],
+        { duration: 245, easing: 'cubic-bezier(.2,.8,.2,1)' }
       );
+      row._dlSortAnimation = animation;
+      animation.onfinish = () => {
+        if (row._dlSortAnimation === animation) row._dlSortAnimation = null;
+      };
+      animation.oncancel = () => {
+        if (row._dlSortAnimation === animation) row._dlSortAnimation = null;
+      };
     });
   });
 };
@@ -1479,6 +1543,7 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
       <div class="wp-dl-title">Downloads: Season ${s} — Full Season Pack</div>
       <div id="qualityPanels">${html}</div>
     `;
+    animateDownloadRowsIn(dlSection);
     dlSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   
@@ -1545,6 +1610,7 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
       <div class="wp-dl-title">Downloads: Season ${s} Episode ${e}</div>
       <div id="qualityPanels">${html}</div>
     `;
+    animateDownloadRowsIn(dlSection);
     dlSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
