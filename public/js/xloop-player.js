@@ -6,17 +6,18 @@
   'use strict';
 
   const HLS_SCRIPT = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js';
-  const SHAKA_SCRIPT = 'https://cdn.jsdelivr.net/npm/shaka-player@5.4.0/dist/shaka-player.compiled.js';
+  const SHAKA_SCRIPT = 'https://cdn.jsdelivr.net/npm/shaka-player@5.4.0/dist/shaka-player.experimental.js';
   const scriptLoads = new Map();
   let activePlayer = null;
 
   function inferType(url, suppliedType) {
     const explicit = String(suppliedType || '').toLowerCase().trim();
-    if (['mp4', 'webm', 'hls', 'dash'].includes(explicit)) return explicit;
+    if (['mp4', 'webm', 'mkv', 'hls', 'dash'].includes(explicit)) return explicit;
     const pathname = String(url || '').split(/[?#]/, 1)[0].toLowerCase();
     if (pathname.endsWith('.m3u8')) return 'hls';
     if (pathname.endsWith('.mpd')) return 'dash';
     if (pathname.endsWith('.webm')) return 'webm';
+    if (pathname.endsWith('.mkv')) return 'mkv';
     if (/\.(mp4|m4v|mov)$/.test(pathname)) return 'mp4';
     return '';
   }
@@ -98,6 +99,7 @@
     pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
     if (/\.(?:mp4|m4v|mov)$/.test(pathname)) return 'mp4';
     if (pathname.endsWith('.webm')) return 'webm';
+    if (pathname.endsWith('.mkv')) return 'mkv';
     return '';
   }
 
@@ -285,6 +287,131 @@
     state.subtitleSelect.value = '-1';
   }
 
+  function resetSelect(select, placeholder, includeOff) {
+    if (!select) return;
+    select.innerHTML = '';
+    if (includeOff) {
+      const option = document.createElement('option');
+      option.value = '-1';
+      option.textContent = placeholder;
+      select.appendChild(option);
+    }
+    select.hidden = true;
+  }
+
+  function describeAudioTrack(track, index) {
+    const parts = [
+      track.label,
+      track.language,
+      track.channelsCount ? String(track.channelsCount) + ' ch' : '',
+      track.codecs || track.codec || ''
+    ].filter(Boolean);
+    return (parts.join(' · ') || ('Audio ' + (index + 1))).slice(0, 100);
+  }
+
+  function describeVideoTrack(track, index) {
+    const resolution = track.height ? String(track.height) + 'p' : (track.width && track.height ? track.width + '×' + track.height : '');
+    const parts = [
+      track.label,
+      resolution,
+      track.frameRate ? String(Math.round(track.frameRate * 10) / 10) + ' fps' : '',
+      track.hdr || '',
+      track.codecs || ''
+    ].filter(Boolean);
+    return (parts.join(' · ') || ('Video ' + (index + 1))).slice(0, 100);
+  }
+
+  function describeTextTrack(track, index) {
+    const parts = [
+      track.label,
+      track.language,
+      track.kind,
+      track.forced ? 'Forced' : ''
+    ].filter(Boolean);
+    return (parts.join(' · ') || ('Subtitle ' + (index + 1))).slice(0, 100);
+  }
+
+  async function syncShakaTrackMenus(state, token) {
+    const player = state && state.shaka;
+    if (!player || state.closed || token !== state.loadToken) return;
+    const refreshId = (state.trackMenuRefreshId || 0) + 1;
+    state.trackMenuRefreshId = refreshId;
+
+    state.shakaAudioTracks = (player.getAudioTracks ? player.getAudioTracks() : []) || [];
+    state.shakaVideoTracks = (player.getVideoTracks ? player.getVideoTracks() : []) || [];
+    state.shakaTextTracks = ((player.getTextTracks ? player.getTextTracks() : []) || [])
+      .filter(track => track && track.kind !== 'chapters' && track.kind !== 'metadata');
+
+    resetSelect(state.audioSelect, 'Audio', false);
+    state.shakaAudioTracks.forEach((track, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = describeAudioTrack(track, index);
+      if (track.active) option.selected = true;
+      state.audioSelect.appendChild(option);
+    });
+    state.audioSelect.hidden = !state.shakaAudioTracks.length;
+    if (state.shakaAudioTracks.length && !state.shakaAudioTracks.some(track => track.active)) {
+      state.audioSelect.value = '0';
+    }
+
+    resetSelect(state.videoSelect, 'Video', false);
+    state.shakaVideoTracks.forEach((track, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = describeVideoTrack(track, index);
+      if (track.active) option.selected = true;
+      state.videoSelect.appendChild(option);
+    });
+    state.videoSelect.hidden = state.shakaVideoTracks.length < 2;
+    if (state.shakaVideoTracks.length && !state.shakaVideoTracks.some(track => track.active)) {
+      state.videoSelect.value = '0';
+    }
+
+    resetSelect(state.subtitleSelect, 'Subtitles off', true);
+    state.shakaTextTracks.forEach((track, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = describeTextTrack(track, index);
+      if (track.active) option.selected = true;
+      state.subtitleSelect.appendChild(option);
+    });
+    state.subtitleSelect.hidden = !state.shakaTextTracks.length;
+    const activeTextIndex = state.shakaTextTracks.findIndex(track => track.active);
+    state.subtitleSelect.value = activeTextIndex >= 0 ? String(activeTextIndex) : '-1';
+
+    const chapterTracks = (player.getChaptersTracks ? player.getChaptersTracks() : []) || [];
+    const chapterItems = [];
+    for (const chapterTrack of chapterTracks) {
+      if (state.closed || token !== state.loadToken || state.trackMenuRefreshId !== refreshId) return;
+      const language = String(chapterTrack.language || 'und');
+      let chapters = [];
+      try {
+        chapters = await player.getChaptersAsync(language);
+      } catch (_) {}
+      chapters.forEach(chapter => {
+        chapterItems.push({
+          title: String(chapter.title || 'Chapter'),
+          startTime: Math.max(0, Number(chapter.startTime) || 0),
+          language
+        });
+      });
+    }
+    if (state.closed || token !== state.loadToken || state.trackMenuRefreshId !== refreshId) return;
+
+    state.shakaChapters = chapterItems;
+    resetSelect(state.chapterSelect, 'Chapters', false);
+    chapterItems.forEach((chapter, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = formatTime(chapter.startTime) + ' · ' +
+        (chapter.language && chapter.language !== 'und' ? chapter.language + ' · ' : '') +
+        chapter.title;
+      state.chapterSelect.appendChild(option);
+    });
+    state.chapterSelect.hidden = !chapterItems.length;
+  }
+
   function showFatalError(state, message) {
     setLoading(state, false);
     setNotice(state, message || 'This stream could not be played.', 'error');
@@ -369,21 +496,38 @@
       throw new Error('This browser does not support HLS playback.');
     }
 
-    if (source.type === 'dash') {
+    if (source.type === 'dash' || source.type === 'mkv') {
       const shaka = await loadScript(SHAKA_SCRIPT, 'shaka');
       if (state.closed || token !== state.loadToken) return;
       if (shaka.polyfill && shaka.polyfill.installAll) shaka.polyfill.installAll();
       if (!shaka.Player || !shaka.Player.isBrowserSupported()) {
-        throw new Error('This browser does not support DASH playback.');
+        throw new Error('This browser does not support the required MediaSource playback engine.');
       }
       const player = new shaka.Player(video);
       state.shaka = player;
       player.addEventListener('error', function () {
         if (!state.closed && token === state.loadToken) {
-          failover(state, 'The DASH stream failed. Trying a compatible backup…');
+          const reason = source.type === 'mkv'
+            ? 'MKV playback failed. Check byte-range/CORS access and Matroska Cues. DTS/TrueHD audio or PGS/VobSub subtitles may need server conversion.'
+            : 'The DASH stream failed. Trying a compatible backup…';
+          failover(state, reason);
         }
       });
-      await player.load(source.url);
+      player.addEventListener('trackschanged', function () { syncShakaTrackMenus(state, token); });
+      player.addEventListener('audiotrackschanged', function () { syncShakaTrackMenus(state, token); });
+      player.addEventListener('textchanged', function () { syncShakaTrackMenus(state, token); });
+      player.addEventListener('variantchanged', function () { syncShakaTrackMenus(state, token); });
+      await player.load(source.url, null, source.type === 'mkv' ? 'video/x-matroska' : undefined);
+      await syncShakaTrackMenus(state, token);
+      if (source.type === 'mkv') {
+        const audioTracks = player.getAudioTracks ? player.getAudioTracks() : [];
+        const textTracks = player.getTextTracks ? player.getTextTracks() : [];
+        if (!audioTracks.length) {
+          setNotice(state, 'No browser-compatible audio track was detected. DTS/DTS-HD/TrueHD usually needs server-side AAC/Opus conversion.', 'error');
+        } else if (!textTracks.length) {
+          setNotice(state, 'No browser-compatible embedded text subtitles were detected. PGS/VobSub image subtitles need conversion or an external text subtitle.', 'success');
+        }
+      }
       return;
     }
 
@@ -474,7 +618,10 @@
               '</div>',
               '<div class="xlp-control-group xlp-control-right">',
                 '<select class="xlp-select" data-source aria-label="Stream source"></select>',
+                '<select class="xlp-select" data-audio aria-label="Audio track" hidden></select>',
+                '<select class="xlp-select" data-video aria-label="Video track" hidden></select>',
                 '<select class="xlp-select" data-subtitles aria-label="Subtitles" hidden></select>',
+                '<select class="xlp-select" data-chapters aria-label="Chapters" hidden></select>',
                 '<select class="xlp-select" data-speed aria-label="Playback speed">',
                   '<option value="0.75">0.75×</option><option value="1" selected>1×</option>',
                   '<option value="1.25">1.25×</option><option value="1.5">1.5×</option>',
@@ -556,11 +703,32 @@
         if (playing) video.play().catch(function () {});
       });
     });
+    state.audioSelect.addEventListener('change', function () {
+      const selected = Number(state.audioSelect.value);
+      const track = state.shakaAudioTracks && state.shakaAudioTracks[selected];
+      if (state.shaka && track) state.shaka.selectAudioTrack(track);
+    });
+    state.videoSelect.addEventListener('change', function () {
+      const selected = Number(state.videoSelect.value);
+      const track = state.shakaVideoTracks && state.shakaVideoTracks[selected];
+      if (state.shaka && track) state.shaka.selectVideoTrack(track, true);
+    });
     state.subtitleSelect.addEventListener('change', function () {
       const selected = Number(state.subtitleSelect.value);
+      if (state.shaka) {
+        const track = selected >= 0 && state.shakaTextTracks
+          ? state.shakaTextTracks[selected] : null;
+        state.shaka.selectTextTrack(track || null);
+        return;
+      }
       Array.from(video.textTracks || []).forEach(function (track, index) {
         track.mode = selected >= 0 && index === selected ? 'showing' : 'disabled';
       });
+    });
+    state.chapterSelect.addEventListener('change', function () {
+      const selected = Number(state.chapterSelect.value);
+      const chapter = state.shakaChapters && state.shakaChapters[selected];
+      if (chapter) video.currentTime = chapter.startTime;
     });
     state.pipButton.addEventListener('click', function () {
       if (document.pictureInPictureElement) {
@@ -648,7 +816,15 @@
       muteButton: wrap.querySelector('[data-mute]'),
       speedSelect: wrap.querySelector('[data-speed]'),
       sourceSelect: wrap.querySelector('[data-source]'),
+      audioSelect: wrap.querySelector('[data-audio]'),
+      videoSelect: wrap.querySelector('[data-video]'),
       subtitleSelect: wrap.querySelector('[data-subtitles]'),
+      chapterSelect: wrap.querySelector('[data-chapters]'),
+      shakaAudioTracks: [],
+      shakaVideoTracks: [],
+      shakaTextTracks: [],
+      shakaChapters: [],
+      trackMenuRefreshId: 0,
       pipButton: wrap.querySelector('[data-pip]'),
       fullscreenButton: wrap.querySelector('[data-fullscreen]'),
       sources: sources,
