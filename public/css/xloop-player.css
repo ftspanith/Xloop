@@ -512,3 +512,21 @@ body.wp-stream-picker-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .wp-stream-file-option, #wpStreamStart { transition: none; }
 }
+
+.xlp-retry {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, 22px);
+  padding: 9px 15px;
+  color: #101216;
+  background: #f4f5f7;
+  border: 0;
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 28px rgba(0,0,0,.32);
+}
+.xlp-retry[hidden] { display: none !important; }
