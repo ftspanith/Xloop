@@ -1,6 +1,6 @@
 'use strict';
 
-const PLAYBACK_TYPES = new Set(['mp4', 'webm', 'hls', 'dash']);
+const PLAYBACK_TYPES = new Set(['mp4', 'webm', 'mkv', 'hls', 'dash']);
 
 function inferPlaybackType(url) {
   let pathname = '';
@@ -8,6 +8,7 @@ function inferPlaybackType(url) {
   if (pathname.endsWith('.m3u8')) return 'hls';
   if (pathname.endsWith('.mpd')) return 'dash';
   if (pathname.endsWith('.webm')) return 'webm';
+  if (/\.(?:mkv|mka)$/.test(pathname)) return 'mkv';
   if (/\.(mp4|m4v|mov)$/.test(pathname)) return 'mp4';
   return '';
 }
@@ -38,9 +39,10 @@ function normalizePlaybackSources(input) {
     if (type === 'm3u8') type = 'hls';
     if (type === 'mpd') type = 'dash';
     if (type === 'm4v' || type === 'mov') type = 'mp4';
+    if (type === 'matroska') type = 'mkv';
     if (!type) type = inferPlaybackType(parsed.href);
     if (!PLAYBACK_TYPES.has(type)) {
-      throw new TypeError('Playback source ' + (index + 1) + ' must have type MP4, WebM, HLS or DASH.');
+      throw new TypeError('Playback source ' + (index + 1) + ' must have type MP4, WebM, MKV, HLS or DASH.');
     }
 
     const rawDuration = raw.durationSeconds;
