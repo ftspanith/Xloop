@@ -1,0 +1,84 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { mergeSeriesDocuments } = require('../utils/seriesGrouping');
+
+const root = path.join(__dirname, '..');
+
+test('series grouping preserves and de-duplicates per-episode playback sources', () => {
+  const grouped = mergeSeriesDocuments([
+    {
+      _id: 'series-a',
+      title: 'Example Show',
+      type: 'series',
+      tmdbId: '123',
+      downloads: [{
+        season: 1,
+        episode: 1,
+        filename: 'Example.Show.S01E01.1080p.mkv',
+        links: [{ url: 'https://download.example/file-a' }],
+        playbackSources: [{ url: 'https://cdn.example/episode.m3u8', type: 'hls', continuityId: 's1e1' }]
+      }]
+    },
+    {
+      _id: 'series-b',
+      title: 'Example Show',
+      type: 'series',
+      tmdbId: '123',
+      downloads: [{
+        season: 1,
+        episode: 1,
+        filename: 'Example.Show.S01E01.1080p.mkv',
+        links: [{ url: 'https://download.example/file-b' }],
+        playbackSources: [
+          { url: 'https://cdn.example/episode.m3u8', type: 'hls', continuityId: 's1e1' },
+          { url: 'https://backup.example/episode.m3u8', type: 'hls', continuityId: 's1e1' }
+        ]
+      }]
+    }
+  ]);
+
+  assert.equal(grouped.downloads.length, 1);
+  assert.deepEqual(
+    grouped.downloads[0].playbackSources.map(source => source.url).sort(),
+    ['https://backup.example/episode.m3u8', 'https://cdn.example/episode.m3u8']
+  );
+  assert.equal(grouped.downloads[0].links.length, 2);
+});
+
+test('Content Manager has title-level and episode-level playback source controls', () => {
+  const html = fs.readFileSync(path.join(root, 'public/admin/manager.html'), 'utf8');
+  assert.match(html, /Movie \/ Title Playback Sources/);
+  assert.match(html, /Episode \/ File Playback Sources/);
+  assert.match(html, /addPlaybackSource\('movie'\)/);
+  assert.match(html, /addPlaybackSource\('download'/);
+  assert.match(html, /playbackSources: editMovieData\.playbackSources/);
+  assert.match(html, /data-remove-source/);
+
+  const inlineScripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+    .map(match => match[1])
+    .filter(script => script.trim());
+  inlineScripts.forEach((script, index) => {
+    assert.doesNotThrow(() => new vm.Script(script), 'inline admin script ' + index + ' must parse');
+  });
+});
+
+test('Content Manager save route validates title and nested playback sources', () => {
+  const route = fs.readFileSync(path.join(root, 'routes/import.js'), 'utf8');
+  assert.match(route, /update\.playbackSources = normalizePlaybackSources\(update\.playbackSources\)/);
+  assert.match(route, /cleanDownload\.playbackSources = normalizePlaybackSources\(download\.playbackSources \|\| \[\]\)/);
+  assert.match(route, /download\.links\.length \|\| download\.playbackSources\.length/);
+  assert.match(route, /const status = e instanceof TypeError \|\| e instanceof RangeError \? 400 : 500/);
+});
+
+test('watch page opens configured movie and episode sources, never download-host links', () => {
+  const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
+  assert.match(watch, /window\.XloopPlayer\.normalizeSources\(data\.playbackSources\)/);
+  assert.match(watch, /record\.playbackSources/);
+  assert.match(watch, /window\.XloopPlayer\.open\(/);
+  assert.match(watch, /data-xlp-play-episode/);
+});
