@@ -90,6 +90,70 @@ test('Instant DL, Fast DL, Cloud and Index options are extracted as separate typ
   assert.equal(classifyDownloadOption('Direct Server MGT'), 'direct-server-mgt');
 });
 
+test('GDFlix option parser prefers a published data target when href is a placeholder', () => {
+  const found = extractDownloadOptions(
+    '<a href="#" data-href="/wfile/index-one" class="btn">GD Index Links</a>',
+    'https://gdflix.dev/file/sample'
+  );
+  assert.equal(found.length, 1);
+  assert.equal(found[0].optionType, 'index');
+  assert.equal(found[0].href, 'https://gdflix.dev/wfile/index-one');
+});
+
+test('GDFlix index parser reads data-download-url and onclick targets behind placeholder hrefs', () => {
+  const found = extractIndexCandidates([
+    '<a href="#" data-download-url="/files/Movie.2026.mkv">Movie.2026.mkv</a>',
+    '<button href="#" onclick="window.open(\'/files/Episode.2026.mkv\')">Episode.2026.mkv</button>',
+  ].join(''), 'https://gdflix.dev/wfile/index-one');
+  assert.deepEqual(found.map(item => item.href), [
+    'https://gdflix.dev/files/Movie.2026.mkv',
+    'https://gdflix.dev/files/Episode.2026.mkv',
+  ]);
+});
+
+test('GDFlix Index listing with href placeholders resolves a published, verified file', async () => {
+  const requestedPages = [];
+  const probed = [];
+  const sourceUrl = 'https://gdflix.dev/file/index-placeholder';
+  const indexUrl = 'https://gdflix.dev/wfile/index-one';
+  const fileUrl = 'https://gdflix.dev/files/Movie.2026.1080p.HEVC.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.dev',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requestedPages.push(url);
+      if (url === sourceUrl) {
+        return htmlPage('<a href="#" data-href="/wfile/index-one" class="btn">GD Index Links</a>');
+      }
+      if (url === indexUrl) {
+        return htmlPage('<a href="#" data-download-url="/files/Movie.2026.1080p.HEVC.mkv" class="file-entry">Movie.2026.1080p.HEVC.mkv</a>');
+      }
+      throw new Error('Unexpected provider page: ' + url);
+    },
+    probeDownload: async url => {
+      probed.push(url);
+      assert.equal(url, fileUrl);
+      return {
+        ok: true,
+        statusCode: 206,
+        resolvedUrl: 'https://cdn.example/Movie.2026.1080p.HEVC.mkv?token=temporary',
+        host: 'cdn.example',
+        filename: 'Movie.2026.1080p.HEVC.mkv',
+        contentLength: 3_000_000_000,
+        contentType: 'video/x-matroska',
+        speedMbps: 42,
+      };
+    },
+  });
+
+  const result = await resolver.resolve(sourceUrl);
+  assert.equal(result.verified, true);
+  assert.equal(result.option, 'index');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/Movie.2026.1080p.HEVC.mkv?token=temporary');
+  assert.deepEqual(requestedPages, [sourceUrl, indexUrl]);
+  assert.deepEqual(probed, [fileUrl]);
+});
+
 test('the sample GDFlix .vip link resolves only a selected, verified page option', async () => {
   const requestedPages = [];
   const probed = [];
