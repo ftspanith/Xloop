@@ -101,9 +101,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       : '';
 
     const downloads = data.downloads || [];
-    const playbackSources = window.XloopPlayer
+    const configuredPlaybackSources = window.XloopPlayer
       ? window.XloopPlayer.normalizeSources(data.playbackSources)
       : [];
+    // Legacy streamEmbed values that are real media files/manifests can use the
+    // native player automatically. Non-media embeds keep the original iframe path.
+    const directEmbedSources = window.XloopPlayer && data.streamEmbed
+      ? window.XloopPlayer.normalizeSources([{
+          url: data.streamEmbed,
+          label: 'Primary stream',
+          continuityId: ''
+        }])
+      : [];
+    const playbackSources = configuredPlaybackSources.length
+      ? configuredPlaybackSources
+      : directEmbedSources;
     const actualType = String(data.type || type).toLowerCase();
     const isEpisodicContent = actualType === 'series' || actualType === 'anime';
     const availableLanguageLabels = getAvailableLanguageLabels(downloads);
