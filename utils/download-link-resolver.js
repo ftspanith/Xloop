@@ -640,7 +640,7 @@ function getHubCloudServerPriority(label, href = '') {
   if (/\b(?:cloudflare|cf[\s_-]*storage|r2|s3|aws)\b/.test(value)) return 1;
   if (/\b(?:cf[\s_-]*worker|worker|googleusercontent)\b/.test(value)) return 2;
   if (/\bfsl[\s_-]*v?2\b/.test(value)) return 3;
-  if (/\b(?:fast[\s_-]*(?:dl|cloud)|fastdl)\b/.test(value)) return 4;
+  if (/\b(?:fast[\s_-]*(?:dl|cloud|zip)|fastdl|fastzip)\b/.test(value)) return 4;
   if (/\bfsl\b/.test(value)) return 5;
   if (/\bhubcdn\b/.test(value)) return 6;
   if (/\bbuzz[\s_-]*server\b|fuckingfast\.net/.test(value)) return 7;
@@ -801,6 +801,7 @@ function extractHubCloudServerLinks(html, currentUrl, domains = DEFAULT_INTERMED
     else if (/\bmega\s+server\b/.test(text)) optionType = 'mega';
     else if (/\bpixeldrain\b|\bpixel\s*server\b/.test(text) || /pixeldrain\.dev$/i.test(host)) optionType = 'pixeldrain';
     else if (/\b(?:cloudflare\s+storage|cf\s+storage|r2)\b/.test(text) || /cloudflarestorage|r2\.dev$/i.test(host)) optionType = 'cf-storage';
+    else if (/\b(?:fast[\s_-]*zip|zip[\s_-]*fast)\b/.test(text) || /fastzip/i.test(host)) optionType = 'fastzip';
     else if (/\b(?:fastdl|fast\s*dl|zipdisk)\b/.test(text) || /fastdl/i.test(host)) optionType = 'fastdl';
     else if (/\b(?:hubcdn|pixel\.hubcdn)\b/.test(text) || /hubcdn/i.test(host)) optionType = 'hubcdn';
     else if (/(?:^|\.)workers\.dev$/i.test(host) && !target.searchParams.has('id')) optionType = 'cf-worker';
@@ -815,7 +816,7 @@ function extractHubCloudServerLinks(html, currentUrl, domains = DEFAULT_INTERMED
     );
     const looksFileLike = fileExt.test(target.href)
       || isHubCloudRelatedMirrorHost(host)
-      || /\b(?:download|direct|mirror|server|file|fsl|s3|buzz[\s_-]*server|mega|fastdl|zipdisk|hubcdn|worker|storage|cf\s*worker|pixel\s*server|pixeldrain|server\s*\d+|mirror\s*\d+)\b/i.test(linkLabel)
+      || /\b(?:download|direct|mirror|server|file|fsl|s3|buzz[\s_-]*server|mega|fastdl|fast[\s_-]*zip|fastzip|zipdisk|hubcdn|worker|storage|cf\s*worker|pixel\s*server|pixeldrain|server\s*\d+|mirror\s*\d+)\b/i.test(linkLabel)
       || /\/(?:download|dl|file|f|d)\/[a-z0-9_-]{4,}/i.test(target.pathname);
     if (optionType === 'other' && !looksFileLike && !isProviderPage) return;
     if (isProviderPage && optionType === 'other') optionType = 'hubcloud-page';
@@ -829,6 +830,7 @@ function extractHubCloudServerLinks(html, currentUrl, domains = DEFAULT_INTERMED
       pixeldrain: 'PixelServer',
       'cf-storage': 'Cloudflare R2',
       fastdl: 'FastDL',
+      fastzip: 'FastZip',
       hubcdn: 'HubCDN',
       'cf-worker': 'CF Worker',
       'download-file': 'Download File',
