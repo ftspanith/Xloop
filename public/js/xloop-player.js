@@ -721,14 +721,16 @@
           '<div class="xlp-notice" role="status" aria-live="polite" hidden></div>',
           '<button class="xlp-retry" data-retry type="button" hidden>Retry stream</button>',
           '<button class="xlp-center-play" type="button" aria-label="Play">▶</button>',
+          '<div class="xlp-gesture-hud" data-gesture-hud aria-live="polite" hidden><span class="xlp-gesture-icon" data-gesture-icon>☼</span><span class="xlp-gesture-label" data-gesture-label>Brightness</span><span class="xlp-gesture-meter"><i data-gesture-meter></i></span><b data-gesture-value>100%</b></div>',
+          '<div class="xlp-skip-flash" data-skip-flash aria-live="polite" hidden></div>',
           '<div class="xlp-controls">',
             '<input class="xlp-seek" data-seek type="range" min="0" max="0" value="0" step="0.1" aria-label="Seek video">',
             '<div class="xlp-buffered"><span></span></div>',
             '<div class="xlp-control-row">',
               '<div class="xlp-control-group">',
                 '<button class="xlp-control xlp-play" data-play type="button" aria-label="Play">▶</button>',
-                '<button class="xlp-control xlp-skip" data-rewind type="button" aria-label="Back 10 seconds">↶10</button>',
-                '<button class="xlp-control xlp-skip" data-forward type="button" aria-label="Forward 10 seconds">10↷</button>',
+                '<button class="xlp-control xlp-skip" data-rewind type="button" aria-label="Back 10 seconds"><span class="xlp-skip-glyph" aria-hidden="true">↶</span><small>10</small></button>',
+                '<button class="xlp-control xlp-skip" data-forward type="button" aria-label="Forward 10 seconds"><span class="xlp-skip-glyph" aria-hidden="true">↷</span><small>10</small></button>',
                 '<button class="xlp-control" data-mute type="button" aria-label="Mute">⌁</button>',
                 '<input class="xlp-volume" data-volume type="range" min="0" max="1" value="1" step="0.05" aria-label="Volume">',
                 '<span class="xlp-time"><span data-current>0:00</span> / <span data-duration>0:00</span></span>',
@@ -766,8 +768,29 @@
 
     state.playButton.addEventListener('click', togglePlay);
     state.centerPlay.addEventListener('click', togglePlay);
-    state.rewindButton.addEventListener('click', function () { video.currentTime = Math.max(0, (video.currentTime || 0) - 10); });
-    state.forwardButton.addEventListener('click', function () { video.currentTime = Math.min(video.duration || Infinity, (video.currentTime || 0) + 10); });
+    const showSkipFeedback = function (amount) {
+      if (!state.skipFlash) return;
+      state.skipFlash.textContent = amount < 0 ? '↶ 10 seconds' : '10 seconds ↷';
+      state.skipFlash.hidden = false;
+      state.skipFlash.classList.remove('is-visible');
+      void state.skipFlash.offsetWidth;
+      state.skipFlash.classList.add('is-visible');
+      window.clearTimeout(state.skipTimer);
+      state.skipTimer = window.setTimeout(function () {
+        if (state.skipFlash) {
+          state.skipFlash.classList.remove('is-visible');
+          state.skipFlash.hidden = true;
+        }
+      }, 650);
+    };
+    state.rewindButton.addEventListener('click', function () {
+      video.currentTime = Math.max(0, (video.currentTime || 0) - 10);
+      showSkipFeedback(-10);
+    });
+    state.forwardButton.addEventListener('click', function () {
+      video.currentTime = Math.min(video.duration || Infinity, (video.currentTime || 0) + 10);
+      showSkipFeedback(10);
+    });
     video.addEventListener('click', togglePlay);
     video.addEventListener('play', function () { updatePlayButton(state); });
     video.addEventListener('pause', function () { updatePlayButton(state); });
@@ -809,6 +832,66 @@
       video.muted = !video.muted;
       state.muteButton.textContent = video.muted ? '×' : '⌁';
     });
+
+    const showGestureHud = function (kind, value) {
+      if (!state.gestureHud) return;
+      const percent = Math.round(Math.max(0, Math.min(1, value)) * 100);
+      state.gestureHud.dataset.kind = kind;
+      state.gestureIcon.textContent = kind === 'brightness' ? '☼' : (percent === 0 ? '◌' : '◖');
+      state.gestureLabel.textContent = kind === 'brightness' ? 'Brightness' : 'Volume';
+      state.gestureValue.textContent = percent + '%';
+      state.gestureMeter.style.width = percent + '%';
+      state.gestureHud.hidden = false;
+      state.gestureHud.classList.remove('is-visible');
+      void state.gestureHud.offsetWidth;
+      state.gestureHud.classList.add('is-visible');
+      window.clearTimeout(state.hudTimer);
+      state.hudTimer = window.setTimeout(function () {
+        if (state.gestureHud) {
+          state.gestureHud.classList.remove('is-visible');
+          state.gestureHud.hidden = true;
+        }
+      }, 900);
+    };
+    const gestureStart = function (event) {
+      if (event.pointerType !== 'touch' || !event.isPrimary) return;
+      const rect = state.stage.getBoundingClientRect();
+      if (!rect.width || event.clientY > rect.bottom - 105) return;
+      state.gesture = {
+        id: event.pointerId,
+        kind: event.clientX < rect.left + rect.width / 2 ? 'brightness' : 'volume',
+        startY: event.clientY,
+        startValue: event.clientX < rect.left + rect.width / 2
+          ? state.brightness : (video.muted ? 0 : video.volume),
+        moved: false
+      };
+    };
+    const gestureMove = function (event) {
+      const gesture = state.gesture;
+      if (!gesture || gesture.id !== event.pointerId) return;
+      const delta = (gesture.startY - event.clientY) / Math.max(180, state.stage.clientHeight);
+      if (Math.abs(delta) < 0.025 && !gesture.moved) return;
+      gesture.moved = true;
+      const value = Math.max(0, Math.min(1, gesture.startValue + delta));
+      if (gesture.kind === 'brightness') {
+        state.brightness = value;
+        video.style.filter = 'brightness(' + (0.55 + value * 0.9).toFixed(2) + ')';
+      } else {
+        video.volume = value;
+        video.muted = value === 0;
+        state.volume.value = String(value);
+        state.muteButton.textContent = video.muted ? '×' : '⌁';
+      }
+      showGestureHud(gesture.kind, value);
+      event.preventDefault();
+    };
+    const gestureEnd = function (event) {
+      if (state.gesture && state.gesture.id === event.pointerId) state.gesture = null;
+    };
+    state.stage.addEventListener('pointerdown', gestureStart, { passive: true });
+    state.stage.addEventListener('pointermove', gestureMove, { passive: false });
+    state.stage.addEventListener('pointerup', gestureEnd);
+    state.stage.addEventListener('pointercancel', gestureEnd);
     state.speedSelect.addEventListener('change', function () {
       video.playbackRate = Number(state.speedSelect.value) || 1;
     });
@@ -907,6 +990,8 @@
     state.closed = true;
     state.loadToken += 1;
     stopRecoveryWatchdog(state);
+    window.clearTimeout(state.hudTimer);
+    window.clearTimeout(state.skipTimer);
     destroyEngines(state);
     try {
       state.video.pause();
