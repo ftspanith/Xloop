@@ -209,3 +209,51 @@ body.login-page{background:#090a0b!important;color:#f3f4f5}
 }
 @media(max-width:380px){.admin-content .dash-stats{grid-template-columns:1fr 1fr}.ap-topbar-link .ap-link-long{display:none}.admin-content .ap-dash-action-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.admin-content .ap-page-enter{animation:none!important}*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+
+
+/* Shared admin interaction polish: viewport-aware reveals and tactile controls. */
+.admin-content .ap-reveal { opacity:0; transform:translate3d(0,12px,0); }
+.admin-content .ap-reveal.ap-reveal-visible { animation:ap-surface-in .34s var(--ap-ease) both; animation-delay:var(--ap-reveal-delay,0ms); }
+@keyframes ap-surface-in {
+  from { opacity:0; transform:translate3d(0,12px,0) scale(.995); }
+  to { opacity:1; transform:translate3d(0,0,0) scale(1); }
+}
+.admin-content .card,.admin-content .add-card,.admin-content .form-card,.admin-content .paste-card,
+.admin-content .preview-card,.admin-content .cleaner-card,.admin-content .cm-panel,.admin-content .orch-card,
+.admin-content .dash-table-card,.admin-content .movie-card,.admin-content .poster-card,.admin-content .mode-card,
+.admin-content .orch-mode-card,.admin-content .ap-dash-action {
+  transition:border-color .18s var(--ap-ease),background-color .18s var(--ap-ease),box-shadow .18s var(--ap-ease),transform .18s var(--ap-ease);
+}
+.admin-content button,.admin-content .btn,.admin-content input[type="submit"],.admin-content .tab-btn,
+.admin-content .filter-chip,.admin-content .page-btn { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+.admin-content button:disabled,.admin-content .btn:disabled,.admin-content input:disabled,
+.admin-content select:disabled,.admin-content textarea:disabled { cursor:not-allowed!important; opacity:.48!important; transform:none!important; }
+.admin-content .tab-btn.active,.admin-content .tab-btn[aria-selected="true"],
+.admin-content .filter-chip.active,.admin-content .filter-chip[aria-pressed="true"] {
+  border-color:rgba(229,9,20,.38)!important; background:rgba(229,9,20,.11)!important; color:#fff!important;
+}
+.admin-content table { border-collapse:separate; border-spacing:0; }
+.admin-content table th { color:#a9afb8; font-size:.68rem; font-weight:760; letter-spacing:.055em; text-transform:uppercase; }
+.admin-content table td { color:#c8cdd4; border-color:rgba(255,255,255,.055); }
+.admin-content pre,.admin-content .output-pre,.admin-content .json-pre,.admin-content .cmd-box {
+  max-width:100%; overflow:auto; overscroll-behavior-x:contain; scrollbar-width:thin;
+}
+.admin-content .toast,.admin-content .success-banner,.admin-content .error-banner,.admin-content .warning-banner {
+  animation:ap-feedback-in .22s var(--ap-ease) both;
+}
+@keyframes ap-feedback-in { from { opacity:0; transform:translate3d(0,7px,0); } to { opacity:1; transform:translate3d(0,0,0); } }
+@media(max-width:620px) {
+  .admin-content .table-wrap,.admin-content .table-responsive,.admin-content .table-container,.admin-content .results-table-wrap {
+    max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; -webkit-overflow-scrolling:touch;
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  .admin-content .ap-reveal,.admin-content .ap-reveal.ap-reveal-visible,
+  .admin-content .toast,.admin-content .success-banner,.admin-content .error-banner,.admin-content .warning-banner {
+    opacity:1!important; transform:none!important; animation:none!important;
+  }
+  .admin-content .card,.admin-content .add-card,.admin-content .form-card,.admin-content .paste-card,
+  .admin-content .preview-card,.admin-content .cleaner-card,.admin-content .cm-panel,.admin-content .orch-card,
+  .admin-content .dash-table-card,.admin-content .movie-card,.admin-content .poster-card,.admin-content .mode-card,
+  .admin-content .orch-mode-card,.admin-content .ap-dash-action { transition:none!important; }
+}

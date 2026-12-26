@@ -101,63 +101,66 @@ const CURRENT_YEAR = new Date().getFullYear();
  *  • Year match bonus when query contains a 4-digit year
  *  • Original-language boost when query language matches
  */
-function relevanceScore(movie, normalizedQuery, tokens, queryYear) {
-  const title       = normalize(movie.title);
-  const words       = title.split(' ').filter(Boolean);
+function relevanceScore(movie, normalizedQuery, tokens, queryYear, expansions = [normalizedQuery]) {
+  const title = normalize(movie.title);
+  const titleWords = title.split(' ').filter(Boolean);
   const description = normalize(movie.description || '');
-  const genres      = normalize((movie.genre || []).join(' '));
-  const langString  = normalize(
-    [movie.language, movie.originalLanguage, ...(movie.languages || [])].filter(Boolean).join(' ')
-  );
+  const genres = normalize((movie.genre || []).join(' '));
+  const languages = normalize([
+    movie.language, movie.originalLanguage, ...(movie.languages || [])
+  ].filter(Boolean).join(' '));
+  const formats = normalize([
+    movie.quality, ...(movie.formats || []), ...(movie.codecs || [])
+  ].filter(Boolean).join(' '));
+  const has = (field, term) => Boolean(term) && field.includes(normalize(term));
 
-  let score = 0;
+  let score = 0, matchedTitleTokens = 0;
+  if (title === normalizedQuery) score += 260;
+  else if (title.startsWith(normalizedQuery)) score += 195;
+  else if (title.includes(normalizedQuery)) score += 170;
 
-  // ── Exact / prefix / substring (title) ───────────────────────────────────
-  if (title === normalizedQuery)             score += 200;
-  else if (title.startsWith(normalizedQuery)) score += 140;
-  else if (title.includes(normalizedQuery))   score += 110;
-
-  // ── Compact single-word match (DJTillu ↔ "DJ Tillu") ────────────────────
   if (!/\s/.test(normalizedQuery) && normalizedQuery.length >= 4) {
     const compact = title.replace(/\s+/g, '');
-    const qLen    = normalizedQuery.length;
-    if (levenshtein(compact.slice(0, qLen), normalizedQuery, 1) <= 1) score += 40;
+    const queryLength = Array.from(normalizedQuery).length;
+    if (levenshtein(compact.slice(0, queryLength), normalizedQuery, 1) <= 1) score += 52;
   }
 
-  // ── Per-token word matching ───────────────────────────────────────────────
-  let matched = 0;
   for (const token of tokens) {
     if (!token || token.length < 2) continue;
-
-    // Exact word
-    if (words.some(w => w === token))                               { score += 28; matched++; continue; }
-    // Prefix match
-    if (words.some(w => w.startsWith(token)))                       { score += 20; matched++; continue; }
-    // Fuzzy (Levenshtein ≤ 1 for ≥4-char tokens)
-    if (token.length >= 4 && words.some(w => w.length >= 3 && levenshtein(w, token, 1) <= 1)) {
-                                                                      score += 13; matched++; continue; }
-    // Description / genre / language secondary signals
-    if (description.includes(token)) score += 5;
-    if (genres.includes(token))      score += 11;
-    if (langString.includes(token))  score += 10;
+    const exact = titleWords.some(word => word === token);
+    const prefix = !exact && titleWords.some(word => word.startsWith(token));
+    const fuzzy = !exact && !prefix && token.length >= 4 &&
+      titleWords.some(word => word.length >= 3 && levenshtein(word, token, 1) <= 1);
+    if (exact) { score += 42; matchedTitleTokens++; }
+    else if (prefix) { score += 29; matchedTitleTokens++; }
+    else if (fuzzy) { score += 19; matchedTitleTokens++; }
+    if (has(genres, token)) score += 11;
+    if (has(languages, token)) score += 10;
+    if (has(formats, token)) score += 17;
+    if (has(description, token)) score += 3;
   }
+  if (tokens.length > 1 && matchedTitleTokens === tokens.length) score += 28;
+  if (tokens.length > 0) score += (matchedTitleTokens / tokens.length) * 14;
 
-  // ── All tokens matched in title → phrase bonus ───────────────────────────
-  if (tokens.length > 1 && matched === tokens.length) score += 22;
-  // ── Partial coverage ratio bonus ─────────────────────────────────────────
-  if (tokens.length > 0) score += (matched / tokens.length) * 12;
+  // Alias expansions must affect ranking as well as candidate retrieval.
+  const aliases = [...new Set((expansions || []).filter(term => term && term !== normalizedQuery))];
+  let aliasHits = 0;
+  for (const alias of aliases) {
+    let aliasScore = 0;
+    if (has(title, alias)) aliasScore = Math.max(aliasScore, 23);
+    if (has(genres, alias)) aliasScore = Math.max(aliasScore, 24);
+    if (has(languages, alias)) aliasScore = Math.max(aliasScore, 27);
+    if (has(formats, alias)) aliasScore = Math.max(aliasScore, 29);
+    if (has(description, alias)) aliasScore = Math.max(aliasScore, 7);
+    if (aliasScore) { score += aliasScore; aliasHits++; }
+  }
+  if (aliasHits > 1) score += Math.min(12, (aliasHits - 1) * 3);
+  if (queryYear && Number(movie.year) === queryYear) score += 38;
 
-  // ── Year match (query contains a 4-digit year) ───────────────────────────
-  if (queryYear && Number(movie.year) === queryYear) score += 30;
-
-  // ── Recency boost — newer movies rank slightly higher, capped at 15 ──────
   const age = CURRENT_YEAR - (Number(movie.year) || CURRENT_YEAR);
-  score += Math.max(0, 15 - age * 0.6);
-
-  // ── Popularity signals ────────────────────────────────────────────────────
-  score += Math.min(Number(movie.rating) || 0, 10) * 0.8;
-  score += Math.min(Number(movie.views)  || 0, 50000) / 50000 * 5;
-
+  score += Math.max(0, 8 - age * 0.3);
+  score += Math.min(Number(movie.rating) || 0, 10) * 0.45;
+  score += Math.min(Number(movie.views) || 0, 50000) / 50000 * 2;
   return score;
 }
 
@@ -190,7 +193,9 @@ router.get('/', async (req, res) => {
       const queryYear = yearMatch ? Number(yearMatch[1]) : null;
 
       // Tokens: use the first expansion (the query itself) for per-token scoring
-      const tokens = normalizedQuery.split(' ').filter(t => t.length > 1).slice(0, 10);
+      const tokens = normalizedQuery.split(' ')
+        .filter(t => t.length > 1 && !/^(?:19|20)\d{2}$/.test(t))
+        .slice(0, 10);
 
       // Prefer the Mongo text index when available, but always retain live regex/title
       // fallbacks because newly imported and manually edited catalogue records can be
@@ -214,6 +219,12 @@ router.get('/', async (req, res) => {
           $or: [
             { title: { $regex: escaped, $options: 'i' } },
             { description: { $regex: escaped, $options: 'i' } },
+            { genre: { $regex: escaped, $options: 'i' } },
+            { language: { $regex: escaped, $options: 'i' } },
+            { originalLanguage: { $regex: escaped, $options: 'i' } },
+            { languages: { $regex: escaped, $options: 'i' } },
+            { formats: { $regex: escaped, $options: 'i' } },
+            { quality: { $regex: escaped, $options: 'i' } },
           ],
         };
         const [regexDocs, regexCount] = await Promise.all([
@@ -243,19 +254,31 @@ router.get('/', async (req, res) => {
           { language: { $regex: escaped, $options: 'i' } },
           { originalLanguage: { $regex: escaped, $options: 'i' } },
           { languages: { $regex: escaped, $options: 'i' } },
-          { genre: { $regex: escaped, $options: 'i' } }
+          { genre: { $regex: escaped, $options: 'i' } },
+          { formats: { $regex: escaped, $options: 'i' } },
+          { quality: { $regex: escaped, $options: 'i' } }
         );
       }
 
       // Token prefix patterns for fuzzy recall (3-char prefix minimum)
-      const tokenPatterns = tokens
-        .filter(t => t.length >= 3)
-        .slice(0, 6)
-        .map(t => new RegExp(escapeRegex(Array.from(t).slice(0, 4).join('')), 'i'));
-
+      const tokenPatterns = [];
+      tokens.filter(t => t.length >= 3).slice(0, 6).forEach(token => {
+        const prefix = Array.from(token).slice(0, 4);
+        const variants = new Set([prefix.join('')]);
+        if (prefix.length === 4) {
+          for (let index = 0; index < prefix.length; index++) {
+            variants.add(prefix.filter((_, i) => i !== index).join(''));
+          }
+        }
+        variants.forEach(value => {
+          if (value.length >= 3) tokenPatterns.push(new RegExp(escapeRegex(value), 'i'));
+        });
+      });
       for (const pat of tokenPatterns) {
-        orPatterns.push({ title: pat }, { language: pat }, { genre: pat });
+        orPatterns.push({ title: pat }, { language: pat }, { originalLanguage: pat },
+          { languages: pat }, { genre: pat }, { formats: pat }, { quality: pat });
       }
+      if (queryYear) orPatterns.push({ year: queryYear });
 
       const searchFilter = { ...filter, $or: orPatterns };
 
@@ -282,16 +305,17 @@ router.get('/', async (req, res) => {
       const uniqueCandidates = [...movieCandidates, ...seriesCandidates];
       total = uniqueCandidates.length;
 
-      results = uniqueCandidates
-        .map(m => ({ m, score: relevanceScore(m, normalizedQuery, tokens, queryYear) }))
-        .filter(({ score }) => score > 0)          // drop zero-relevance noise
+      const rankedResults = uniqueCandidates
+        .map(m => ({ m, score: relevanceScore(m, normalizedQuery, tokens, queryYear, expansions) }))
+        .filter(({ score }) => score > 0)
         .sort((a, b) =>
           b.score - a.score ||
           (Number(b.m.rating) || 0) - (Number(a.m.rating) || 0) ||
           new Date(b.m.createdAt) - new Date(a.m.createdAt)
-        )
-        .slice((page - 1) * limit, page * limit)
-        .map(({ m }) => m);
+        );
+      total = rankedResults.length;
+      matchedTotal = total;
+      results = rankedResults.slice((page - 1) * limit, page * limit).map(({ m }) => m);
 
     } else {
       // No query — browse mode: return newest content

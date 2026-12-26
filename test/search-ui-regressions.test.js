@@ -100,3 +100,40 @@ test('search input suppresses inner focus outline inside pill wrapper', () => {
   assert.match(css, /\.search-input-wrap input:focus,\s*\.search-input-wrap input:focus-visible[\s\S]*box-shadow:\s*none/);
   assert.match(html, /\.search-input-wrap input:focus,\s*\.search-input-wrap input:focus-visible\s*\{[^}]*box-shadow:\s*none/);
 });
+
+
+test('synonym expansions affect ranking, not only candidate retrieval', () => {
+  const vm = require('node:vm');
+  const normalizeStart = searchApi.indexOf('function normalize(');
+  const routeEnd = searchApi.indexOf('// GET /api/search', normalizeStart);
+  const helpers = vm.runInNewContext(searchApi.slice(normalizeStart, routeEnd) + String.fromCharCode(10) +
+    '({ normalize, expandQuery, relevanceScore });');
+  const query = helpers.normalize('Tollywood');
+  const expansions = helpers.expandQuery(query);
+  const telugu = { title: 'A Regional Story', language: 'Telugu, Hindi', genre: ['Drama'] };
+  const hindi = { title: 'A Regional Story', language: 'Hindi', genre: ['Drama'] };
+  assert.ok(helpers.relevanceScore(telugu, query, ['tollywood'], null, expansions) >
+    helpers.relevanceScore(hindi, query, ['tollywood'], null, expansions));
+});
+
+test('quality aliases and explicit release years improve ranking', () => {
+  const vm = require('node:vm');
+  const normalizeStart = searchApi.indexOf('function normalize(');
+  const routeEnd = searchApi.indexOf('// GET /api/search', normalizeStart);
+  const helpers = vm.runInNewContext(searchApi.slice(normalizeStart, routeEnd) + String.fromCharCode(10) +
+    '({ normalize, expandQuery, relevanceScore });');
+  const q = helpers.normalize('4K');
+  const expansions = helpers.expandQuery(q);
+  assert.ok(helpers.relevanceScore({ title: 'A Movie', quality: '4K', formats: ['2160p'] }, q, ['4k'], null, expansions) >
+    helpers.relevanceScore({ title: 'A Movie', quality: '1080p', formats: ['FHD'] }, q, ['4k'], null, expansions));
+  const yearQuery = helpers.normalize('Dune 2021');
+  const tokens = yearQuery.split(' ').filter(token => !/^(?:19|20)\d{2}$/.test(token));
+  assert.ok(helpers.relevanceScore({ title: 'Dune', year: 2021 }, yearQuery, tokens, 2021) >
+    helpers.relevanceScore({ title: 'Dune', year: 1984 }, yearQuery, tokens, 2021));
+});
+
+test('candidate recall covers formats, fuzzy prefixes and release years', () => {
+  assert.match(searchApi, /\{ formats: \{ \$regex: escaped, \$options: 'i' \} \}/);
+  assert.match(searchApi, /if \(queryYear\) orPatterns\.push\(\{ year: queryYear \}\)/);
+  assert.ok(searchApi.includes('prefix.filter((_, i) => i !== index)'));
+});

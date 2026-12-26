@@ -192,6 +192,40 @@
     main.classList.add('ap-ready');
     const firstContent = [...main.children].find(node => !node.classList.contains('ap-topbar'));
     if (firstContent) firstContent.classList.add('ap-page-enter');
+    enhanceAdminPageMotion(main);
+  }
+
+  function enhanceAdminPageMotion(main) {
+    if (!main || main.dataset.apMotionReady === 'true') return;
+    main.dataset.apMotionReady = 'true';
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || !('IntersectionObserver' in window)) return;
+    const selector = [
+      '.admin-content .dash-stat','.admin-content .ap-dash-action','.admin-content .orch-card',
+      '.admin-content .cm-panel','.admin-content .add-card','.admin-content .form-card',
+      '.admin-content .paste-card','.admin-content .preview-card','.admin-content .cleaner-card',
+      '.admin-content .poster-card','.admin-content .mode-card','.admin-content .orch-mode-card',
+      '.admin-content .dash-table-card','.admin-content .ap-dash-shortcuts','.admin-content .ap-dash-pipeline',
+      '.admin-content .ap-dash-sync','.admin-content .ap-dash-recent'
+    ].join(',');
+    const nodes = [...main.querySelectorAll(selector)].slice(0, 48);
+    if (!nodes.length) return;
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        const node = entry.target;
+        const siblings = node.parentElement ? [...node.parentElement.querySelectorAll(':scope > .ap-reveal')] : [];
+        node.style.setProperty('--ap-reveal-delay', Math.max(0, siblings.indexOf(node)) % 6 * 35 + 'ms');
+        node.classList.add('ap-reveal-visible');
+        observer.unobserve(node);
+      });
+    }, { threshold: 0.06, rootMargin: '0px 0px -28px 0px' });
+    nodes.forEach(node => {
+      if (node.getBoundingClientRect().top > window.innerHeight * 0.9) {
+        node.classList.add('ap-reveal');
+        observer.observe(node);
+      }
+    });
   }
 
   function start() {
