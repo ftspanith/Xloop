@@ -11,6 +11,14 @@ const DOWNLOAD_WRAPPER_SOURCE_HOSTS = Object.freeze([
 const MAX_CANDIDATES = 7;
 const MAX_FIRST_PARTY_SCRIPTS = 5;
 
+function retryAfterMilliseconds(headers = {}) {
+  const raw = String(headers['retry-after'] || headers['Retry-After'] || '').trim();
+  if (!raw) return 0;
+  if (/^\\d+(?:\\.\\d+)?$/.test(raw)) return Math.max(0, Math.min(15 * 60_000, Math.round(Number(raw) * 1000)));
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.max(0, Math.min(15 * 60_000, at - Date.now())) : 0;
+}
+
 function isDriveNextHost(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
   return DRIVENEXT_ROOT_DOMAINS.some(domain => host === domain || host.endsWith('.' + domain));
@@ -567,6 +575,13 @@ function createDriveNextAdapter({
         continue;
       }
 
+      if (status === 429) {
+        const error = new Error(sourceName + ' is temporarily rate-limiting requests (HTTP 429).');
+        error.code = 'PROVIDER_RATE_LIMITED';
+        error.statusCode = 429;
+        error.retryAfterMs = retryAfterMilliseconds(headers);
+        throw error;
+      }
       if (status < 200 || status >= 300) {
         addTrace({ type: 'page-status', url: safeUrl(current.href), status, depth: current.depth });
         continue;
