@@ -462,6 +462,12 @@ function classifyDownloadOption(value) {
   return '';
 }
 
+function firstPublishedHref(values) {
+  return (Array.isArray(values) ? values : [])
+    .map(value => String(value || '').trim())
+    .find(value => value && !/^(?:#|javascript:|data:|mailto:|tel:)/i.test(value)) || '';
+}
+
 function extractDownloadOptions(html, currentUrl) {
   const $ = cheerio.load(String(html || ''));
   const candidates = [];
@@ -476,14 +482,15 @@ function extractDownloadOptions(html, currentUrl) {
     const onclick = String(node.attr('onclick') || '');
     const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
       || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
-    const rawHref = node.attr('href')
-      || node.attr('data-download-url')
-      || node.attr('data-href')
-      || node.attr('data-url')
-      || node.attr('data-link')
-      || (jsTarget && jsTarget[1])
-      || '';
-    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+    const rawHref = firstPublishedHref([
+      node.attr('href'),
+      node.attr('data-download-url'),
+      node.attr('data-href'),
+      node.attr('data-url'),
+      node.attr('data-link'),
+      jsTarget && jsTarget[1],
+    ]);
+    if (!rawHref) return;
 
     const classifyText = [
       node.text(),
@@ -579,14 +586,15 @@ function extractIndexCandidates(html, currentUrl) {
     const onclick = String(node.attr('onclick') || '');
     const jsTarget = onclick.match(/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]/i)
       || onclick.match(/(?:window\.)?location(?:\.href)?\s*(?:=|\.assign\s*\(|\.replace\s*\()\s*['"]([^'"]+)['"]/i);
-    const rawHref = node.attr('href')
-      || node.attr('data-download-url')
-      || node.attr('data-href')
-      || node.attr('data-url')
-      || node.attr('data-link')
-      || (jsTarget && jsTarget[1])
-      || '';
-    if (!rawHref || /^(?:#|javascript:|data:|mailto:|tel:)/i.test(rawHref.trim())) return;
+    const rawHref = firstPublishedHref([
+      node.attr('href'),
+      node.attr('data-download-url'),
+      node.attr('data-href'),
+      node.attr('data-url'),
+      node.attr('data-link'),
+      jsTarget && jsTarget[1],
+    ]);
+    if (!rawHref) return;
 
     let target;
     try {
