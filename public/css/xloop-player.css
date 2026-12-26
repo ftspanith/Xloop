@@ -290,3 +290,26 @@
     max-width: 116px;
   }
 }
+
+
+.xlp-track-status {
+  position: absolute;
+  z-index: 5;
+  top: 58px;
+  left: 50%;
+  width: min(760px, calc(100% - 28px));
+  padding: 9px 12px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(251,191,36,.28);
+  border-radius: 9px;
+  color: rgba(255,244,214,.94);
+  background: rgba(36,27,10,.82);
+  font-size: .76rem;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+}
+.xlp-track-status[hidden] { display:none !important; }
+@media(max-width:680px) {
+  .xlp-track-status { top:48px; width:calc(100% - 16px); padding:7px 9px; font-size:.69rem; }
+}
