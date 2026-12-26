@@ -26,6 +26,25 @@ test('DriveNext host matching accepts observed roots and rejects lookalikes', ()
   assert.equal(isDriveNextHost('notdrivenext.cfd'), false);
 });
 
+test('DriveNext propagates HTTP 429 Retry-After without probing around the provider limit', async () => {
+  const resolver = createDownloadLinkResolver({
+    requestPage: async () => ({
+      statusCode: 429,
+      headers: { 'retry-after': '11', 'content-type': 'text/html' },
+      body: 'Rate limited',
+    }),
+    probeDownload: async () => {
+      throw new Error('A rate-limited page must not start candidate probes.');
+    },
+  });
+  await assert.rejects(
+    () => resolver.resolve('https://dl1.drivenext.cfd/dl/rate-limited'),
+    error => error.code === 'PROVIDER_RATE_LIMITED'
+      && error.statusCode === 429
+      && error.retryAfterMs === 11_000
+  );
+});
+
 test('DriveNext parser extracts only published ZipDisk anchors and deliberately ignores TG Cloud', () => {
   const html = [
     '<div class="card"><h3>ZipDisk</h3><a href="https://test.god-loki.workers.dev/dl/file-123">Download</a></div>',
