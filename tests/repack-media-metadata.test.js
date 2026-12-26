@@ -167,5 +167,8 @@ test('import matching keeps repack and main releases in separate download groups
   assert.ok(pipeline.includes("doc.language = doc.languages.join(', ');"));
   assert.doesNotMatch(pipeline, /origLang2/);
   assert.match(watch, /sourceDate:\s*dl\.sourceDate\s*\|\|\s*dl\.date/);
-  assert.match(watch, /telegramDateToMs\(b\.sourceDate\)\s*-\s*telegramDateToMs\(a\.sourceDate\)/);
+  // Date conversion is precomputed once per row before sorting to avoid
+  // reparsing the same Telegram timestamp inside every O(n log n) comparison.
+  assert.match(watch, /row\._sortSourceDate = telegramDateToMs\(row\.sourceDate\)/);
+  assert.match(watch, /b\._sortSourceDate - a\._sortSourceDate/);
 });
