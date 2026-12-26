@@ -169,6 +169,7 @@ app.use('/api/movies',       require('./routes/movies'));
 app.use('/api/collections',  require('./routes/collections'));
 app.use('/api/series',       require('./routes/series'));
 app.use('/api/search',       require('./routes/search'));
+app.use('/api/recommendations', require('./routes/recommendations'));
 app.use('/api/import',       require('./routes/import'));
 app.use('/api/scrape',       require('./routes/scrape'));
 app.use('/api/orchestrator', require('./routes/orchestrator'));

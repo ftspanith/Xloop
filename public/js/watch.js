@@ -200,6 +200,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Reuse the title record already fetched above; recommendations do not need
     // another full detail request for the same item.
+    rememberXloopTaste(data);
     loadSimilar(type, id, data);
 
   } catch (err) {
@@ -1731,6 +1732,61 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     });
 }
 
+function readXloopTasteProfile() {
+  try {
+    const part = document.cookie.split(';').map(value => value.trim())
+      .find(value => value.startsWith('xloop_taste_v1='));
+    if (!part) return { g: {}, l: {}, r: [] };
+    const parsed = JSON.parse(decodeURIComponent(part.slice('xloop_taste_v1='.length)));
+    return {
+      g: parsed.g && typeof parsed.g === 'object' ? parsed.g : {},
+      l: parsed.l && typeof parsed.l === 'object' ? parsed.l : {},
+      r: Array.isArray(parsed.r) ? parsed.r.filter(value => /^[a-f\\d]{24}$/i.test(String(value))).slice(0, 18) : [],
+    };
+  } catch (_) {
+    return { g: {}, l: {}, r: [] };
+  }
+}
+
+function rememberXloopTaste(item) {
+  if (!item || !item._id) return;
+  const profile = readXloopTasteProfile();
+  const decay = source => Object.fromEntries(Object.entries(source)
+    .map(([name, weight]) => [String(name).slice(0, 48), Math.max(0, Math.min(50, Number(weight) * .94))])
+    .filter(([, weight]) => weight >= .35));
+  profile.g = decay(profile.g);
+  profile.l = decay(profile.l);
+
+  const add = (target, value, amount) => {
+    const label = String(value || '').trim().slice(0, 48);
+    if (label) target[label] = Math.min(50, (Number(target[label]) || 0) + amount);
+  };
+  [...new Set((Array.isArray(item.genre) ? item.genre : []).map(String).map(value => value.trim()).filter(Boolean))]
+    .slice(0, 6).forEach(genre => add(profile.g, genre, 3));
+
+  const languages = [
+    item.originalLanguage,
+    ...(Array.isArray(item.languages) ? item.languages : []),
+    ...String(item.language || '').split(/[,|/·]+/),
+  ].map(value => String(value || '').trim()).filter(Boolean);
+  [...new Set(languages)].slice(0, 5).forEach(language => add(profile.l, language, 1.5));
+
+  profile.r = [String(item._id), ...profile.r.filter(value => String(value) !== String(item._id))].slice(0, 16);
+  const encoded = () => encodeURIComponent(JSON.stringify({ v: 1, g: profile.g, l: profile.l, r: profile.r }));
+  let value = encoded();
+  while (value.length > 3000 && profile.r.length > 5) {
+    profile.r.pop();
+    value = encoded();
+  }
+  if (value.length > 3000) {
+    const topG = Object.entries(profile.g).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const topL = Object.entries(profile.l).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    value = encodeURIComponent(JSON.stringify({ v: 1, g: Object.fromEntries(topG), l: Object.fromEntries(topL), r: profile.r.slice(0, 6) }));
+  }
+  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = 'xloop_taste_v1=' + value + '; Max-Age=15552000; Path=/; SameSite=Lax' + secure;
+}
+
 // ── Load similar content slider ───────────────────────────────────
 const REGIONAL_LANGS = ['Telugu', 'Tamil', 'Hindi', 'Malayalam', 'Kannada', 'Bengali', 'Marathi', 'Punjabi'];
 
@@ -1738,90 +1794,57 @@ async function loadSimilar(type, currentId, initialData) {
   const similarGrid = document.getElementById('similarGrid');
   const freshGrid = document.getElementById('freshSuggestionsGrid');
   const freshSection = document.getElementById('freshSuggestionsSection');
-  const setLoading = (target) => {
-    if(!target)return;
-    if(typeof showCardSkeletons==='function')showCardSkeletons(target,6);
-    else target.innerHTML='<div class="spinner"></div>';
+  const similarSubtitle = document.getElementById('similarSubheading');
+  const personalSubtitle = document.getElementById('freshSuggestionsSubheading');
+  const setLoading = target => {
+    if (!target) return;
+    if (typeof showCardSkeletons === 'function') showCardSkeletons(target, 6);
+    else target.innerHTML = '<div class="spinner"></div>';
   };
+
+  if (freshSection) freshSection.hidden = false;
   setLoading(similarGrid);
   setLoading(freshGrid);
 
   try {
-    // watch-page bootstrap already fetched this record. Keep the fallback for
-    // callers that do not provide it, but avoid the duplicate network request.
     let selfData = initialData;
     if (!selfData || !selfData.title) {
-      const selfRes = await fetch(`/api/${type === 'movie' ? 'movies' : 'series'}/${currentId}`);
+      const selfRes = await fetch(`/api/${type === 'movie' ? 'movies' : 'series'}/${encodeURIComponent(currentId)}`);
       selfData = await selfRes.json();
-      if (!selfRes.ok || !selfData || !selfData.title) {
-        throw new Error('Could not load recommendation context');
-      }
+      if (!selfRes.ok || !selfData || !selfData.title) throw new Error('Could not load recommendation context');
     }
 
-    const selfLang = String(selfData.language || '').split(',')[0].trim();
-    const selfGenre = Array.isArray(selfData.genre) ? (selfData.genre[0] || '') : '';
-    const isRegional = REGIONAL_LANGS.some(language => selfLang.toLowerCase().includes(language.toLowerCase()));
-    const selfId = String(currentId);
-    const seen = new Set([selfId]);
-    const keyFor = item => item.tmdbId ? String(item.tmdbId) : String(item.title || '').trim().toLowerCase();
+    const response = await fetch(`/api/recommendations/${encodeURIComponent(currentId)}`, {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+    if (!response.ok) throw new Error('Recommendations API HTTP ' + response.status);
+    const payload = await response.json();
+    const similarItems = Array.isArray(payload.similar) ? payload.similar : [];
+    const personalItems = Array.isArray(payload.personalized) ? payload.personalized : [];
+    const genres = Array.isArray(payload.basedOn?.genres) ? payload.basedOn.genres : [];
+    const personalGenres = Array.isArray(payload.basedOn?.personalGenres) ? payload.basedOn.personalGenres : [];
 
-    const fetchSearchPayload = async url => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      return response.json();
-    };
-    const similarPromise = selfGenre
-      ? fetchSearchPayload(`/api/search?genre=${encodeURIComponent(selfGenre)}&type=${encodeURIComponent(type)}&limit=30`)
-          .catch(error => {
-            console.warn('[XLOOP recommendations] Similar titles unavailable:', error.message);
-            return null;
-          })
-      : Promise.resolve(null);
-    const freshPromise = fetchSearchPayload(`/api/search?type=${encodeURIComponent(type)}&limit=30`)
-      .catch(error => {
-        console.warn('[XLOOP recommendations] New titles unavailable:', error.message);
-        return null;
-      });
-    const [similarPayload, freshPayload] = await Promise.all([similarPromise, freshPromise]);
-
-    let similarItems = [];
-    if (similarPayload) {
-      const candidates = similarPayload.results || similarPayload.movies || similarPayload.series || [];
-      similarItems = candidates.filter(item => {
-        const key = keyFor(item);
-        if (!key || seen.has(key) || String(item._id) === selfId) return false;
-        if (isRegional) {
-          const itemLanguage = String(item.language || '').toLowerCase();
-          if (!REGIONAL_LANGS.some(language =>
-            itemLanguage.includes(language.toLowerCase()) &&
-            selfLang.toLowerCase().includes(language.toLowerCase())
-          )) return false;
-        }
-        seen.add(key);
-        return true;
-      });
+    if (similarSubtitle) {
+      similarSubtitle.textContent = genres.length
+        ? 'Shared genres: ' + genres.slice(0, 3).join(' · ') + '  ·  TMDB story matches'
+        : 'Story and theme matches from the XLOOP catalogue';
     }
-
-    let freshItems = [];
-    if (freshPayload) {
-      const candidates = freshPayload.results || freshPayload.movies || freshPayload.series || [];
-      freshItems = candidates.filter(item => {
-        const key = keyFor(item);
-        if (!key || seen.has(key) || String(item._id) === selfId) return false;
-        seen.add(key);
-        return true;
-      });
+    if (personalSubtitle) {
+      personalSubtitle.textContent = personalGenres.length
+        ? 'Based on your interests: ' + personalGenres.slice(0, 4).join(' · ')
+        : 'Building your taste profile from titles you explore on this device';
     }
 
     const renderItems = (target, items, emptyMessage) => {
       if (!target) return;
       target.innerHTML = items.length
-        ? items.slice(0, 18).map((item, index) =>
+        ? items.slice(0, 14).map((item, index) =>
             typeof createCard === 'function'
               ? createCard(item, item.type || type, index)
               : '<a class="card" href="/watch.html?id=' + encodeURIComponent(item._id) +
                 '&type=' + encodeURIComponent(item.type || type) + '">' +
-                '<img class="card-img" src="' + (item.poster || '') + '" alt="">' +
+                '<img class="card-img" src="' + (item.poster || item.posterFallback || '') + '" alt="">' +
                 '<div class="card-info"><div class="card-title">' + (item.title || '') +
                 '</div><div class="card-sub">' + (item.year || '') + ' · ' +
                 (item.rating || 'N/A') + '</div></div></a>'
@@ -1829,9 +1852,9 @@ async function loadSimilar(type, currentId, initialData) {
         : '<div class="empty-state">' + emptyMessage + '</div>';
     };
 
-    renderItems(similarGrid, similarItems, 'No close matches are available yet.');
-    renderItems(freshGrid, freshItems, 'More titles will appear here soon.');
-    if (freshSection) freshSection.hidden = freshItems.length === 0;
+    renderItems(similarGrid, similarItems, 'No close genre or story matches are available yet.');
+    renderItems(freshGrid, personalItems, 'Explore a few more titles and your personal picks will improve.');
+    if (freshSection) freshSection.hidden = personalItems.length === 0;
     if (typeof activateLazyImages === 'function') activateLazyImages();
   } catch (error) {
     console.error('[XLOOP recommendations]', error);
@@ -1839,7 +1862,6 @@ async function loadSimilar(type, currentId, initialData) {
     if (freshSection) freshSection.hidden = true;
   }
 }
-
 
 // User-assisted continuation for providers that require an on-site Generate Link step.
 const generatedVerifyButton = document.getElementById('dlResolveGeneratedVerify');

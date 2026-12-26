@@ -772,3 +772,19 @@ body.watch-body .ep-pack-subline {
 @media(prefers-reduced-motion:reduce) {
   #downloadSection .dl-skeleton-shape::after { animation:none!important;display:none; }
 }
+
+
+/* Recommendation heading hierarchy: title -> subtitle -> cards. */
+body.watch-body .wp-section-heading { align-items:flex-start; gap:5px; }
+body.watch-body .wp-section-heading .section-title { margin:0; line-height:1.15; }
+body.watch-body .wp-section-subheading {
+  margin:0;
+  color:rgba(255,255,255,.48);
+  font-size:.74rem;
+  line-height:1.45;
+  font-weight:500;
+  letter-spacing:.005em;
+}
+@media(max-width:680px) {
+  body.watch-body .wp-section-subheading { max-width:min(78vw,420px); font-size:.7rem; }
+}

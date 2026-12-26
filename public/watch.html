@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="/css/watch.css?v=xloop-watch-layout-20261221-1">
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
   <link rel="stylesheet" href="/css/cinejoy-ui.css?v=cinejoy-nav-cards-1">
-  <link rel="stylesheet" href="/css/watch-performance.css?v=xloop-download-skeleton-20261226-5">
+  <link rel="stylesheet" href="/css/watch-performance.css?v=xloop-personal-recommendations-20261226-6">
 </head>
 <body class="watch-body">
 
@@ -96,8 +96,8 @@
   <section class="section wp-recommendation-section" aria-labelledby="similarHeading">
     <div class="section-header">
       <div class="wp-section-heading">
-        <span class="wp-section-kicker">FROM THE SAME WORLD</span>
         <h2 class="section-title" id="similarHeading">More Like This</h2>
+        <p class="wp-section-subheading" id="similarSubheading">Shared genres, themes and story recommendations</p>
       </div>
       <div class="slider-nav-arrows">
         <button class="slider-btn prev" onclick="scrollSlider('similarGrid',-1)" aria-label="Previous similar titles">&#8249;</button>
@@ -111,8 +111,8 @@
   <section class="section wp-recommendation-section wp-fresh-suggestions" id="freshSuggestionsSection" aria-labelledby="freshSuggestionsHeading" hidden>
     <div class="section-header">
       <div class="wp-section-heading">
-        <span class="wp-section-kicker">KEEP EXPLORING</span>
-        <h2 class="section-title" id="freshSuggestionsHeading">New on XLOOP</h2>
+        <h2 class="section-title" id="freshSuggestionsHeading">Picked for You</h2>
+        <p class="wp-section-subheading" id="freshSuggestionsSubheading">Based on genres and languages you explore</p>
       </div>
       <div class="slider-nav-arrows">
         <button class="slider-btn prev" onclick="scrollSlider('freshSuggestionsGrid',-1)" aria-label="Previous new titles">&#8249;</button>
@@ -153,7 +153,7 @@
 </div>
 
 <script src="/js/app.js?v=xloop-motion-system-20261216-4"></script>
-<script src="/js/watch.js?v=xloop-download-skeleton-20261226-5"></script>
+<script src="/js/watch.js?v=xloop-personal-recommendations-20261226-6"></script>
 <script>
   document.getElementById("dlResolveCopyLink")?.addEventListener("click", async () => {
     const link = document.getElementById("dlResolveOpenLink");
