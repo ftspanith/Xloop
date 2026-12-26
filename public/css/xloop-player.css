@@ -269,3 +269,246 @@
 .dl-row .dl-watch-btn .dl-watch-icon {
   flex: 0 0 18px;
 }
+
+
+/* ── Single stream file picker ─────────────────────────────────────────── */
+.wp-btn-stream { min-width: 112px; }
+.wp-btn-stream svg { flex: 0 0 auto; }
+.wp-stream-picker[hidden] { display: none !important; }
+.wp-stream-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  box-sizing: border-box;
+}
+.wp-stream-picker-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 7, 11, .82);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.wp-stream-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: min(84vh, 820px);
+  overflow: hidden;
+  color: #f5f6fa;
+  background: #101216;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 18px;
+  box-shadow: 0 24px 90px rgba(0,0,0,.55);
+  contain: content;
+}
+.wp-stream-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 22px 24px 15px;
+}
+.wp-stream-kicker {
+  display: block;
+  margin-bottom: 7px;
+  color: #9aa4b5;
+  font-size: .66rem;
+  font-weight: 800;
+  letter-spacing: .17em;
+}
+.wp-stream-dialog-header h2 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(1.1rem, 2.6vw, 1.35rem);
+  font-weight: 800;
+  letter-spacing: -.025em;
+}
+.wp-stream-dialog-header p {
+  margin: 6px 0 0;
+  color: #8f98a7;
+  font-size: .78rem;
+}
+.wp-stream-close {
+  display: grid;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  color: #d8dce4;
+  font-size: 1.5rem;
+  line-height: 1;
+  background: rgba(255,255,255,.07);
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.wp-stream-close:hover { background: rgba(255,255,255,.14); }
+.wp-stream-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 24px 12px;
+  padding: 0 13px;
+  min-height: 43px;
+  background: #191d24;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 10px;
+}
+.wp-stream-search-wrap svg {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: #8c96a6;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.wp-stream-search-wrap input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 0;
+  color: #f1f3f7;
+  font: inherit;
+  font-size: .82rem;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+.wp-stream-search-wrap input::placeholder { color: #717b8b; }
+.wp-stream-file-list {
+  min-height: 130px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 24px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: #4a5260 transparent;
+}
+.wp-stream-file-option {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  margin: 0 0 7px;
+  padding: 12px 13px;
+  background: #171b22;
+  border: 1px solid rgba(255,255,255,.075);
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease;
+}
+.wp-stream-file-option:hover { background: #1d222b; border-color: rgba(255,255,255,.17); }
+.wp-stream-file-option.is-selected {
+  background: rgba(255,255,255,.075);
+  border-color: rgba(255,255,255,.42);
+}
+.wp-stream-file-option input {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: #f4f5f7;
+}
+.wp-stream-file-copy { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.wp-stream-file-copy strong {
+  overflow: hidden;
+  color: #f5f6f8;
+  font-size: .83rem;
+  font-weight: 720;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wp-stream-file-copy > span {
+  color: #b0b8c5;
+  font-size: .72rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.wp-stream-file-copy small {
+  color: #788495;
+  font-size: .68rem;
+  line-height: 1.3;
+}
+.wp-stream-empty {
+  padding: 32px 12px;
+  color: #8e98a8;
+  font-size: .84rem;
+  text-align: center;
+}
+.wp-stream-dialog-footer {
+  padding: 15px 24px 21px;
+  background: #0d1015;
+  border-top: 1px solid rgba(255,255,255,.08);
+}
+.wp-stream-provider-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.wp-stream-provider-choice[hidden] { display: none; }
+.wp-stream-provider-choice label {
+  color: #aeb6c3;
+  font-size: .75rem;
+  font-weight: 650;
+}
+.wp-stream-provider-choice select {
+  max-width: 60%;
+  min-width: 160px;
+  padding: 9px 34px 9px 11px;
+  color: #f4f5f7;
+  background: #1a2029;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 8px;
+  font: inherit;
+  font-size: .76rem;
+}
+.wp-stream-start-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.wp-stream-start-row > span {
+  min-width: 0;
+  color: #7f8998;
+  font-size: .7rem;
+  line-height: 1.4;
+}
+#wpStreamStart {
+  flex: 0 0 auto;
+  min-height: 41px;
+  padding: 0 19px;
+  color: #111318;
+  font-size: .8rem;
+  font-weight: 800;
+  background: #f4f5f7;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: opacity .14s ease, transform .14s ease;
+}
+#wpStreamStart:hover:not(:disabled) { transform: translateY(-1px); }
+#wpStreamStart:disabled { opacity: .4; cursor: not-allowed; }
+#wpStreamStart.is-loading { opacity: .7; cursor: progress; }
+body.wp-stream-picker-open { overflow: hidden; }
+
+@media (max-width: 640px) {
+  .wp-stream-picker { padding: 8px; align-items: end; }
+  .wp-stream-dialog { width: 100%; max-height: 90dvh; border-radius: 17px 17px 12px 12px; }
+  .wp-stream-dialog-header { padding: 18px 17px 13px; }
+  .wp-stream-search-wrap { margin: 0 17px 10px; }
+  .wp-stream-file-list { padding: 2px 17px 10px; }
+  .wp-stream-dialog-footer { padding: 13px 17px 17px; }
+  .wp-stream-start-row { align-items: stretch; flex-direction: column; gap: 10px; }
+  #wpStreamStart { width: 100%; }
+  .wp-stream-provider-choice select { max-width: 66%; min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wp-stream-file-option, #wpStreamStart { transition: none; }
+}
