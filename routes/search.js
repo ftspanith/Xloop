@@ -114,15 +114,21 @@ function relevanceScore(movie, normalizedQuery, tokens, queryYear, expansions = 
   ].filter(Boolean).join(' '));
   const has = (field, term) => Boolean(term) && field.includes(normalize(term));
 
-  let score = 0, matchedTitleTokens = 0;
-  if (title === normalizedQuery) score += 260;
-  else if (title.startsWith(normalizedQuery)) score += 195;
-  else if (title.includes(normalizedQuery)) score += 170;
+  let score = 0;
+  let matchedTitleTokens = 0;
+  let strongSignal = false;
+  if (title === normalizedQuery) { score += 260; strongSignal = true; }
+  else if (title.startsWith(normalizedQuery)) { score += 195; strongSignal = true; }
+  else if (title.includes(normalizedQuery)) { score += 170; strongSignal = true; }
+  if (description.includes(normalizedQuery)) strongSignal = true;
 
   if (!/\s/.test(normalizedQuery) && normalizedQuery.length >= 4) {
     const compact = title.replace(/\s+/g, '');
     const queryLength = Array.from(normalizedQuery).length;
-    if (levenshtein(compact.slice(0, queryLength), normalizedQuery, 1) <= 1) score += 52;
+    if (levenshtein(compact.slice(0, queryLength), normalizedQuery, 1) <= 1) {
+      score += 52;
+      strongSignal = true;
+    }
   }
 
   for (const token of tokens) {
@@ -130,32 +136,39 @@ function relevanceScore(movie, normalizedQuery, tokens, queryYear, expansions = 
     const exact = titleWords.some(word => word === token);
     const prefix = !exact && titleWords.some(word => word.startsWith(token));
     const fuzzy = !exact && !prefix && token.length >= 4 &&
-      titleWords.some(word => word.length >= 3 && levenshtein(word, token, 1) <= 1);
-    if (exact) { score += 42; matchedTitleTokens++; }
-    else if (prefix) { score += 29; matchedTitleTokens++; }
-    else if (fuzzy) { score += 19; matchedTitleTokens++; }
-    if (has(genres, token)) score += 11;
-    if (has(languages, token)) score += 10;
-    if (has(formats, token)) score += 17;
+      titleWords.some(word =>
+        word.length >= 3 &&
+        word.slice(0, 3) === token.slice(0, 3) &&
+        levenshtein(word, token, 1) <= 1
+      );
+    if (exact) { score += 42; matchedTitleTokens++; strongSignal = true; }
+    else if (prefix) { score += 29; matchedTitleTokens++; strongSignal = true; }
+    else if (fuzzy) { score += 19; matchedTitleTokens++; strongSignal = true; }
+    if (has(genres, token)) { score += 11; strongSignal = true; }
+    if (has(languages, token)) { score += 10; strongSignal = true; }
+    if (has(formats, token)) { score += 17; strongSignal = true; }
     if (has(description, token)) score += 3;
   }
   if (tokens.length > 1 && matchedTitleTokens === tokens.length) score += 28;
   if (tokens.length > 0) score += (matchedTitleTokens / tokens.length) * 14;
 
-  // Alias expansions must affect ranking as well as candidate retrieval.
   const aliases = [...new Set((expansions || []).filter(term => term && term !== normalizedQuery))];
   let aliasHits = 0;
   for (const alias of aliases) {
     let aliasScore = 0;
-    if (has(title, alias)) aliasScore = Math.max(aliasScore, 23);
-    if (has(genres, alias)) aliasScore = Math.max(aliasScore, 24);
-    if (has(languages, alias)) aliasScore = Math.max(aliasScore, 27);
-    if (has(formats, alias)) aliasScore = Math.max(aliasScore, 29);
+    if (has(title, alias)) { aliasScore = Math.max(aliasScore, 23); strongSignal = true; }
+    if (has(genres, alias)) { aliasScore = Math.max(aliasScore, 24); strongSignal = true; }
+    if (has(languages, alias)) { aliasScore = Math.max(aliasScore, 27); strongSignal = true; }
+    if (has(formats, alias)) { aliasScore = Math.max(aliasScore, 29); strongSignal = true; }
     if (has(description, alias)) aliasScore = Math.max(aliasScore, 7);
     if (aliasScore) { score += aliasScore; aliasHits++; }
   }
   if (aliasHits > 1) score += Math.min(12, (aliasHits - 1) * 3);
-  if (queryYear && Number(movie.year) === queryYear) score += 38;
+  if (queryYear && Number(movie.year) === queryYear) { score += 38; strongSignal = true; }
+
+  // Candidate retrieval is deliberately broad; only rank documents with an
+  // actual title, genre, language, format, full-description or year signal.
+  if (!strongSignal) return 0;
 
   const age = CURRENT_YEAR - (Number(movie.year) || CURRENT_YEAR);
   score += Math.max(0, 8 - age * 0.3);
