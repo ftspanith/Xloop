@@ -172,7 +172,7 @@ function refreshStreamProviderChoices() {
     option.textContent = link.host || ("Provider " + (index + 1));
     provider.appendChild(option);
   });
-  provider.hidden = item.directSources.length + item.links.length < 2;
+  provider.hidden = item.directSources.length + item.links.length === 0;
   if (!provider.hidden && item.directSources.length) provider.value = "direct";
   start.disabled = item.directSources.length + item.links.length === 0;
 }
