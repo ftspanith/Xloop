@@ -1393,7 +1393,7 @@ document.addEventListener('click', async event => {
     if (!sources.length) {
       showVerifiedDownload(payload);
       updateDownloadResolveOverlay(
-        'The provider link resolved, but the verified file is not a range-enabled MP4/WebM stream. MKV, AVI and archive files stay download-only in browser playback.',
+        'The provider link resolved, but the verified file is not a range-enabled MP4/WebM/MKV stream. MKV requires byte-range access, Matroska cues and browser-supported codecs; DTS/TrueHD audio or PGS subtitles may need server conversion. AVI and archives stay download-only.',
         true
       );
       return;
