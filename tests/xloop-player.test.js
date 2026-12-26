@@ -15,6 +15,9 @@ test('infers supported media types from file extensions', () => {
   assert.equal(inferType('https://cdn.example/list.m3u8'), 'hls');
   assert.equal(inferType('https://cdn.example/manifest.mpd'), 'dash');
   assert.equal(inferType('https://cdn.example/video.webm'), 'webm');
+  assert.equal(inferType('https://cdn.example/video.mkv?token=x'), 'mkv');
+  assert.equal(inferType('https://cdn.example/audio.mka'), 'mkv');
+  assert.equal(inferType('https://cdn.example/video.bin', 'mkv'), 'mkv');
   assert.equal(inferType('https://cdn.example/unknown.bin'), '');
 });
 
@@ -79,40 +82,59 @@ test('resolver output opens only verified range-enabled MP4 and WebM mirrors', (
   assert.equal(isCompatibleFailover(sources[0], sources[1]), true);
 });
 
-test('resolver output does not expose MKV or non-range responses as browser-playable streams', () => {
+test('resolver output accepts range-verified MKV while rejecting non-range or unverified files', () => {
   const mkv = normalizeResolvedSources({
     verified: true,
-    resolvedUrl: 'https://edge.example/movie.mkv',
+    resolvedUrl: 'https://edge.example/movie.mkv?token=abc',
     statusCode: 206,
     rangeSupported: true,
     filename: 'Movie.2026.mkv',
     contentLength: 9000000,
     contentType: 'video/x-matroska'
   }, 'https://gdflix.example/file/mkv');
+  const octetStreamMkv = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/download?id=movie',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.2026.mkv',
+    contentLength: 9000000,
+    contentType: 'application/octet-stream'
+  }, 'https://gdflix.example/file/mkv-octet');
   const nonRange = normalizeResolvedSources({
     verified: true,
-    resolvedUrl: 'https://edge.example/movie.mp4',
+    resolvedUrl: 'https://edge.example/movie.mkv',
     statusCode: 200,
     rangeSupported: false,
-    filename: 'Movie.2026.mp4',
+    filename: 'Movie.2026.mkv',
     contentLength: 9000000,
-    contentType: 'video/mp4'
+    contentType: 'video/x-matroska'
   }, 'https://gdflix.example/file/mp4');
   const unverified = normalizeResolvedSources({
     verified: false,
-    resolvedUrl: 'https://edge.example/movie.mp4',
+    resolvedUrl: 'https://edge.example/movie.mkv',
     statusCode: 206,
     rangeSupported: true,
-    filename: 'Movie.2026.mp4',
+    filename: 'Movie.2026.mkv',
     contentLength: 9000000,
-    contentType: 'video/mp4'
+    contentType: 'video/x-matroska'
   }, 'https://gdflix.example/file/unverified');
-  assert.deepEqual(mkv, []);
+  assert.equal(mkv.length, 1);
+  assert.equal(mkv[0].type, 'mkv');
+  assert.equal(octetStreamMkv.length, 1);
+  assert.equal(octetStreamMkv[0].type, 'mkv');
   assert.deepEqual(nonRange, []);
   assert.deepEqual(unverified, []);
 });
 
-test('resolver media output rejects insecure URLs and only allows HTML5-native formats', () => {
+test('MKV backup sources resume only when the verified file identity matches', () => {
+  const primary = { type: 'mkv', continuityId: 'same-file', durationSeconds: 7200 };
+  assert.equal(isCompatibleFailover(primary, { type: 'mkv', continuityId: 'same-file', durationSeconds: 7200.6 }), true);
+  assert.equal(isCompatibleFailover(primary, { type: 'mkv', continuityId: 'different-file', durationSeconds: 7200 }), false);
+  assert.equal(isCompatibleFailover(primary, { type: 'mp4', continuityId: 'same-file', durationSeconds: 7200 }), false);
+});
+
+test('resolver media output rejects insecure URLs and recognizes WebM plus Matroska MIME aliases', () => {
   const insecure = normalizeResolvedSources({
     verified: true,
     resolvedUrl: 'http://edge.example/movie.mp4',
@@ -131,9 +153,31 @@ test('resolver media output rejects insecure URLs and only allows HTML5-native f
     contentLength: 1000,
     contentType: 'video/webm'
   }, 'https://gdflix.example/file/webm');
+  const matroskaVideo = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/video?id=1',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.mkv',
+    contentLength: 2000,
+    contentType: 'video/matroska'
+  }, 'https://gdflix.example/file/mkv');
+  const matroskaAudio = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/audio?id=1',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Audio.mka',
+    contentLength: 2000,
+    contentType: 'audio/x-matroska'
+  }, 'https://gdflix.example/file/mka');
   assert.deepEqual(insecure, []);
   assert.equal(webm.length, 1);
   assert.equal(webm[0].type, 'webm');
+  assert.equal(matroskaVideo.length, 1);
+  assert.equal(matroskaVideo[0].type, 'mkv');
+  assert.equal(matroskaAudio.length, 1);
+  assert.equal(matroskaAudio[0].type, 'mkv');
 });
 
 test('formats time consistently for short and long media', () => {

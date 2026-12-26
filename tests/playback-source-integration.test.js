@@ -100,7 +100,8 @@ test('watch download rows expose resolver-backed Play only for eligible file lin
   assert.match(watch, /normalizeResolvedSources\(payload, originalUrl\)/);
   assert.match(watch, /!row\.isSeasonPack/);
   assert.match(watch, /isSeriesDownloadList \|\| Number\(row\.episode\) > 0/);
-  assert.match(watch, /video\/x-matroska|MKV, AVI and archive files stay download-only/);
+  assert.match(watch, /browser-playable range-enabled MP4\/WebM\/MKV/);
+  assert.match(watch, /DTS\/DTS-HD audio or PGS image subtitles may need conversion/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
   assert.doesNotThrow(() => new vm.Script(watch), 'watch.js must parse');
 });
