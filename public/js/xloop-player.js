@@ -1,0 +1,635 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.XloopPlayer = api;
+})(typeof window !== 'undefined' ? window : null, function () {
+  'use strict';
+
+  const HLS_SCRIPT = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js';
+  const SHAKA_SCRIPT = 'https://cdn.jsdelivr.net/npm/shaka-player@5.4.0/dist/shaka-player.compiled.js';
+  const scriptLoads = new Map();
+  let activePlayer = null;
+
+  function inferType(url, suppliedType) {
+    const explicit = String(suppliedType || '').toLowerCase().trim();
+    if (['mp4', 'webm', 'hls', 'dash'].includes(explicit)) return explicit;
+    const pathname = String(url || '').split(/[?#]/, 1)[0].toLowerCase();
+    if (pathname.endsWith('.m3u8')) return 'hls';
+    if (pathname.endsWith('.mpd')) return 'dash';
+    if (pathname.endsWith('.webm')) return 'webm';
+    if (/\.(mp4|m4v|mov)$/.test(pathname)) return 'mp4';
+    return '';
+  }
+
+  function normalizeSources(input, baseUrl) {
+    const base = baseUrl || (typeof location !== 'undefined' ? location.href : 'https://xloop.invalid/');
+    if (!Array.isArray(input)) return [];
+    return input.slice(0, 12).map(function (raw, index) {
+      if (!raw || typeof raw !== 'object') return null;
+      const rawUrl = String(raw.url || raw.src || '').trim();
+      if (!rawUrl || rawUrl.length > 2048) return null;
+
+      let parsed;
+      try {
+        parsed = new URL(rawUrl, base);
+      } catch (_) {
+        return null;
+      }
+      const localHttp = parsed.protocol === 'http:' &&
+        /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(parsed.hostname);
+      if ((parsed.protocol !== 'https:' && !localHttp) || parsed.username || parsed.password) return null;
+
+      const type = inferType(parsed.href, raw.type);
+      if (!type) return null;
+
+      const subtitles = (Array.isArray(raw.subtitles) ? raw.subtitles : []).slice(0, 12)
+        .map(function (track) {
+          if (!track || typeof track !== 'object' || !track.url) return null;
+          try {
+            const trackUrl = new URL(String(track.url), base);
+            const trackLocalHttp = trackUrl.protocol === 'http:' &&
+              /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(trackUrl.hostname);
+            if ((trackUrl.protocol !== 'https:' && !trackLocalHttp) || trackUrl.username || trackUrl.password) return null;
+            return {
+              label: String(track.label || track.language || 'Subtitle').slice(0, 48),
+              language: String(track.language || 'und').slice(0, 12),
+              url: trackUrl.href,
+              isDefault: track.default === true
+            };
+          } catch (_) {
+            return null;
+          }
+        }).filter(Boolean);
+
+      return {
+        id: String(raw.id || 'source-' + (index + 1)).slice(0, 64),
+        label: String(raw.label || raw.quality || ('Source ' + (index + 1))).slice(0, 64),
+        url: parsed.href,
+        type: type,
+        quality: String(raw.quality || '').slice(0, 24),
+        language: String(raw.language || '').slice(0, 32),
+        continuityId: String(raw.continuityId || '').slice(0, 96),
+        durationSeconds: Number.isFinite(Number(raw.durationSeconds)) && Number(raw.durationSeconds) > 0
+          ? Number(raw.durationSeconds) : null,
+        subtitles: subtitles
+      };
+    }).filter(Boolean);
+  }
+
+  function isCompatibleFailover(first, second) {
+    if (!first || !second || !first.continuityId || first.continuityId !== second.continuityId) return false;
+    // Keep protocol/timeline handling consistent; do not jump between arbitrary
+    // MP4/HLS/DASH encodings merely because their durations look similar.
+    if (!first.type || first.type !== second.type) return false;
+    if (first.durationSeconds && second.durationSeconds &&
+        Math.abs(first.durationSeconds - second.durationSeconds) > 1.5) return false;
+    return true;
+  }
+
+  function formatTime(value) {
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+    const total = Math.floor(seconds);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const rest = total % 60;
+    return hours
+      ? hours + ':' + String(minutes).padStart(2, '0') + ':' + String(rest).padStart(2, '0')
+      : minutes + ':' + String(rest).padStart(2, '0');
+  }
+
+  function loadScript(url, globalName) {
+    if (typeof document === 'undefined') return Promise.reject(new Error('Player scripts require a browser.'));
+    if (globalName && window[globalName]) return Promise.resolve(window[globalName]);
+    if (scriptLoads.has(url)) return scriptLoads.get(url);
+
+    const promise = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = url;
+      script.async = true;
+      script.crossOrigin = 'anonymous';
+      script.onload = function () {
+        if (globalName && !window[globalName]) {
+          reject(new Error('The playback engine did not initialize.'));
+          return;
+        }
+        resolve(globalName ? window[globalName] : true);
+      };
+      script.onerror = function () {
+        scriptLoads.delete(url);
+        reject(new Error('Could not load the playback engine. Check the network and try again.'));
+      };
+      document.head.appendChild(script);
+    });
+    scriptLoads.set(url, promise);
+    return promise;
+  }
+
+  function setNotice(state, message, kind) {
+    if (!state || !state.notice) return;
+    state.notice.textContent = message || '';
+    state.notice.hidden = !message;
+    state.notice.classList.toggle('is-error', kind === 'error');
+    state.notice.classList.toggle('is-success', kind === 'success');
+  }
+
+  function setLoading(state, loading) {
+    if (!state || !state.loading) return;
+    state.loading.hidden = !loading;
+  }
+
+  function destroyEngines(state) {
+    if (!state) return;
+    if (state.hls) {
+      try { state.hls.destroy(); } catch (_) {}
+      state.hls = null;
+    }
+    if (state.shaka) {
+      const instance = state.shaka;
+      state.shaka = null;
+      try {
+        const result = instance.destroy();
+        if (result && typeof result.catch === 'function') result.catch(function () {});
+      } catch (_) {}
+    }
+  }
+
+  function updateTime(state) {
+    const video = state.video;
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    state.currentTime.textContent = formatTime(current);
+    state.duration.textContent = formatTime(duration);
+    state.seek.max = duration > 0 ? String(duration) : '0';
+    if (!state.seeking) state.seek.value = duration > 0 ? String(current) : '0';
+
+    let bufferedEnd = 0;
+    try {
+      if (video.buffered && video.buffered.length) {
+        bufferedEnd = video.buffered.end(video.buffered.length - 1);
+      }
+    } catch (_) {}
+    state.buffered.style.width = duration > 0
+      ? Math.min(100, Math.max(0, bufferedEnd / duration * 100)) + '%' : '0%';
+  }
+
+  function updatePlayButton(state) {
+    const playing = state.video && !state.video.paused && !state.video.ended;
+    state.playButton.textContent = playing ? 'Ⅱ' : '▶';
+    state.playButton.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    state.centerPlay.textContent = playing ? 'Ⅱ' : '▶';
+    state.centerPlay.hidden = playing;
+  }
+
+  function rebuildSubtitleMenu(state, source) {
+    state.video.querySelectorAll('track').forEach(function (track) { track.remove(); });
+    state.subtitleSelect.innerHTML = '';
+    const off = document.createElement('option');
+    off.value = '-1';
+    off.textContent = 'Subtitles off';
+    state.subtitleSelect.appendChild(off);
+
+    (source.subtitles || []).forEach(function (subtitle, index) {
+      const track = document.createElement('track');
+      track.kind = 'subtitles';
+      track.label = subtitle.label;
+      track.srclang = subtitle.language || 'und';
+      track.src = subtitle.url;
+      track.default = subtitle.isDefault;
+      state.video.appendChild(track);
+
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = subtitle.label;
+      state.subtitleSelect.appendChild(option);
+    });
+    state.subtitleSelect.hidden = !source.subtitles || !source.subtitles.length;
+    state.subtitleSelect.value = '-1';
+  }
+
+  function showFatalError(state, message) {
+    setLoading(state, false);
+    setNotice(state, message || 'This stream could not be played.', 'error');
+    state.centerPlay.hidden = true;
+  }
+
+  function findBackup(state, failedIndex) {
+    const failed = state.sources[failedIndex];
+    if (!failed || !failed.continuityId) return -1;
+    for (let index = 0; index < state.sources.length; index += 1) {
+      if (index === failedIndex || state.failedSources.has(index)) continue;
+      if (isCompatibleFailover(failed, state.sources[index])) return index;
+    }
+    return -1;
+  }
+
+  function failover(state, reason) {
+    if (!state || state.closed || state.failoverPending) return false;
+    const failedIndex = state.index;
+    state.failedSources.add(failedIndex);
+    const nextIndex = findBackup(state, failedIndex);
+    if (nextIndex < 0) {
+      showFatalError(state, reason || 'The stream failed. No compatible backup source is configured.');
+      return false;
+    }
+    state.failoverPending = true;
+    const currentTime = Number.isFinite(state.video.currentTime) ? state.video.currentTime : 0;
+    setNotice(state, 'Stream interrupted. Switching to a compatible backup…', 'success');
+    startSource(state, nextIndex, { resumeAt: currentTime, automatic: true })
+      .catch(function (error) {
+        showFatalError(state, error.message || 'The backup source could not be loaded.');
+      })
+      .finally(function () { state.failoverPending = false; });
+    return true;
+  }
+
+  async function attachSource(state, source, token) {
+    const video = state.video;
+    if (source.type === 'mp4' || source.type === 'webm') {
+      video.src = source.url;
+      video.load();
+      return;
+    }
+
+    if (source.type === 'hls') {
+      const Hls = await loadScript(HLS_SCRIPT, 'Hls');
+      if (state.closed || token !== state.loadToken) return;
+      if (Hls.isSupported()) {
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          backBufferLength: 30,
+          maxBufferLength: 30,
+          maxMaxBufferLength: 60,
+          capLevelToPlayerSize: true,
+          startLevel: -1
+        });
+        state.hls = hls;
+        hls.on(Hls.Events.ERROR, function (_event, data) {
+          if (!data || !data.fatal || state.closed || token !== state.loadToken) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !state.networkRetried) {
+            state.networkRetried = true;
+            hls.startLoad();
+            return;
+          }
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !state.mediaRetried) {
+            state.mediaRetried = true;
+            hls.recoverMediaError();
+            return;
+          }
+          failover(state, 'The HLS stream failed. Trying a compatible backup…');
+        });
+        hls.loadSource(source.url);
+        hls.attachMedia(video);
+        return;
+      }
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = source.url;
+        video.load();
+        return;
+      }
+      throw new Error('This browser does not support HLS playback.');
+    }
+
+    if (source.type === 'dash') {
+      const shaka = await loadScript(SHAKA_SCRIPT, 'shaka');
+      if (state.closed || token !== state.loadToken) return;
+      if (shaka.polyfill && shaka.polyfill.installAll) shaka.polyfill.installAll();
+      if (!shaka.Player || !shaka.Player.isBrowserSupported()) {
+        throw new Error('This browser does not support DASH playback.');
+      }
+      const player = new shaka.Player(video);
+      state.shaka = player;
+      player.addEventListener('error', function () {
+        if (!state.closed && token === state.loadToken) {
+          failover(state, 'The DASH stream failed. Trying a compatible backup…');
+        }
+      });
+      await player.load(source.url);
+      return;
+    }
+
+    throw new Error('Unsupported media format.');
+  }
+
+  async function startSource(state, index, options) {
+    const opts = options || {};
+    if (state.closed || !state.sources[index]) return;
+    const previousSource = state.sources[state.index];
+    const nextSource = state.sources[index];
+    const canResume = opts.resumeAt != null &&
+      (previousSource && isCompatibleFailover(previousSource, nextSource));
+    const resumeAt = canResume ? Math.max(0, Number(opts.resumeAt) || 0) : 0;
+    const token = ++state.loadToken;
+
+    // Suppress the expected media error emitted while unloading the previous
+    // source. Genuine failures are handled after the new source is attached.
+    state.changingSource = true;
+    destroyEngines(state);
+    state.index = index;
+    state.source = nextSource;
+    state.networkRetried = false;
+    state.mediaRetried = false;
+    state.video.pause();
+    state.video.removeAttribute('src');
+    state.video.load();
+    state.sourceSelect.value = String(index);
+    rebuildSubtitleMenu(state, nextSource);
+    setNotice(state, opts.automatic ? 'Backup selected. Restoring playback position…' : '', opts.automatic ? 'success' : '');
+    setLoading(state, true);
+    state.stage.dataset.sourceType = nextSource.type;
+
+    try {
+      await attachSource(state, nextSource, token);
+      if (state.closed || token !== state.loadToken) return;
+      state.changingSource = false;
+
+      const restore = function () {
+        if (state.closed || token !== state.loadToken) return;
+        if (resumeAt > 0 && Number.isFinite(state.video.duration)) {
+          state.video.currentTime = Math.min(resumeAt, Math.max(0, state.video.duration - 0.25));
+        }
+        setLoading(state, false);
+        updateTime(state);
+      };
+      if (state.video.readyState >= 1) restore();
+      else state.video.addEventListener('loadedmetadata', restore, { once: true });
+
+      state.video.play().catch(function () {
+        setLoading(state, false);
+        state.centerPlay.hidden = false;
+        setNotice(state, 'Ready to play. Tap Play to start the stream.', 'success');
+      });
+    } catch (error) {
+      if (state.closed || token !== state.loadToken) return;
+      state.changingSource = false;
+      setLoading(state, false);
+      if (opts.automatic) {
+        state.failedSources.add(index);
+        const backupIndex = findBackup(state, index);
+        if (backupIndex >= 0) {
+          await startSource(state, backupIndex, { resumeAt: resumeAt, automatic: true });
+          return;
+        }
+      }
+      showFatalError(state, error.message || 'The stream could not be loaded.');
+    }
+  }
+
+  function buildPlayerMarkup() {
+    return [
+      '<div class="xlp-player" tabindex="0" aria-label="Xloop video player">',
+        '<div class="xlp-stage">',
+          '<video class="xlp-video" playsinline preload="metadata" disablepictureinpicture></video>',
+          '<div class="xlp-loading" aria-live="polite"><span class="xlp-spinner"></span><span>Preparing stream…</span></div>',
+          '<div class="xlp-notice" role="status" aria-live="polite" hidden></div>',
+          '<button class="xlp-center-play" type="button" aria-label="Play">▶</button>',
+          '<div class="xlp-controls">',
+            '<input class="xlp-seek" data-seek type="range" min="0" max="0" value="0" step="0.1" aria-label="Seek video">',
+            '<div class="xlp-buffered"><span></span></div>',
+            '<div class="xlp-control-row">',
+              '<div class="xlp-control-group">',
+                '<button class="xlp-control xlp-play" data-play type="button" aria-label="Play">▶</button>',
+                '<button class="xlp-control" data-mute type="button" aria-label="Mute">⌁</button>',
+                '<input class="xlp-volume" data-volume type="range" min="0" max="1" value="1" step="0.05" aria-label="Volume">',
+                '<span class="xlp-time"><span data-current>0:00</span> / <span data-duration>0:00</span></span>',
+              '</div>',
+              '<div class="xlp-control-group xlp-control-right">',
+                '<select class="xlp-select" data-source aria-label="Stream source"></select>',
+                '<select class="xlp-select" data-subtitles aria-label="Subtitles" hidden></select>',
+                '<select class="xlp-select" data-speed aria-label="Playback speed">',
+                  '<option value="0.75">0.75×</option><option value="1" selected>1×</option>',
+                  '<option value="1.25">1.25×</option><option value="1.5">1.5×</option>',
+                  '<option value="1.75">1.75×</option><option value="2">2×</option>',
+                '</select>',
+                '<button class="xlp-control" data-pip type="button" aria-label="Picture in picture">▣</button>',
+                '<button class="xlp-control" data-fullscreen type="button" aria-label="Fullscreen">⛶</button>',
+              '</div>',
+            '</div>',
+          '</div>',
+        '</div>',
+      '</div>'
+    ].join('');
+  }
+
+  function attachControls(state) {
+    const video = state.video;
+    const togglePlay = function () {
+      if (video.paused) {
+        video.play().catch(function () { setNotice(state, 'Playback was blocked. Tap Play again.', 'error'); });
+      } else {
+        video.pause();
+      }
+    };
+
+    state.playButton.addEventListener('click', togglePlay);
+    state.centerPlay.addEventListener('click', togglePlay);
+    video.addEventListener('click', togglePlay);
+    video.addEventListener('play', function () { updatePlayButton(state); });
+    video.addEventListener('pause', function () { updatePlayButton(state); });
+    video.addEventListener('timeupdate', function () { updateTime(state); });
+    video.addEventListener('durationchange', function () { updateTime(state); });
+    video.addEventListener('progress', function () { updateTime(state); });
+    video.addEventListener('loadedmetadata', function () { updateTime(state); });
+    video.addEventListener('playing', function () {
+      setLoading(state, false);
+      setNotice(state, '', '');
+      updatePlayButton(state);
+    });
+    video.addEventListener('waiting', function () { setLoading(state, true); });
+    video.addEventListener('stalled', function () { setLoading(state, true); });
+    video.addEventListener('canplay', function () { setLoading(state, false); });
+    video.addEventListener('error', function () {
+      if (!state.closed && !state.changingSource && state.source && !state.failoverPending) {
+        failover(state, 'This stream is unavailable. No compatible backup source could be selected.');
+      }
+    });
+
+    state.seek.addEventListener('input', function () {
+      state.seeking = true;
+      state.currentTime.textContent = formatTime(Number(state.seek.value));
+    });
+    state.seek.addEventListener('change', function () {
+      if (Number.isFinite(video.duration)) video.currentTime = Number(state.seek.value);
+      state.seeking = false;
+      updateTime(state);
+    });
+    state.volume.addEventListener('input', function () {
+      video.volume = Math.max(0, Math.min(1, Number(state.volume.value)));
+      video.muted = video.volume === 0;
+      state.muteButton.textContent = video.muted ? '×' : '⌁';
+    });
+    state.muteButton.addEventListener('click', function () {
+      video.muted = !video.muted;
+      state.muteButton.textContent = video.muted ? '×' : '⌁';
+    });
+    state.speedSelect.addEventListener('change', function () {
+      video.playbackRate = Number(state.speedSelect.value) || 1;
+    });
+    state.sourceSelect.addEventListener('change', function () {
+      const nextIndex = Number(state.sourceSelect.value);
+      if (!Number.isInteger(nextIndex) || !state.sources[nextIndex] || nextIndex === state.index) return;
+      const currentTime = video.currentTime || 0;
+      const playing = !video.paused;
+      startSource(state, nextIndex, {
+        resumeAt: isCompatibleFailover(state.source, state.sources[nextIndex]) ? currentTime : 0,
+        automatic: false
+      }).then(function () {
+        if (playing) video.play().catch(function () {});
+      });
+    });
+    state.subtitleSelect.addEventListener('change', function () {
+      const selected = Number(state.subtitleSelect.value);
+      Array.from(video.textTracks || []).forEach(function (track, index) {
+        track.mode = selected >= 0 && index === selected ? 'showing' : 'disabled';
+      });
+    });
+    state.pipButton.addEventListener('click', function () {
+      if (document.pictureInPictureElement) {
+        document.exitPictureInPicture().catch(function () {});
+      } else if (video.requestPictureInPicture) {
+        video.requestPictureInPicture().catch(function () {});
+      }
+    });
+    state.fullscreenButton.addEventListener('click', function () {
+      const target = state.stage;
+      if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      else if (target.requestFullscreen) target.requestFullscreen().catch(function () {});
+    });
+
+    state.container.addEventListener('keydown', function (event) {
+      if (event.target && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(event.target.tagName)) return;
+      if (event.key === ' ' || event.key === 'k') {
+        event.preventDefault();
+        togglePlay();
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        video.currentTime = Math.max(0, (video.currentTime || 0) - 10);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        video.currentTime = Math.min(video.duration || Infinity, (video.currentTime || 0) + 10);
+      } else if (event.key.toLowerCase() === 'm') {
+        video.muted = !video.muted;
+      } else if (event.key.toLowerCase() === 'f') {
+        state.fullscreenButton.click();
+      }
+    });
+  }
+
+  function close() {
+    if (!activePlayer) return;
+    const state = activePlayer;
+    activePlayer = null;
+    state.closed = true;
+    state.loadToken += 1;
+    destroyEngines(state);
+    try {
+      state.video.pause();
+      state.video.removeAttribute('src');
+      state.video.querySelectorAll('track').forEach(function (track) { track.remove(); });
+      state.video.load();
+    } catch (_) {}
+    if (state.modal) {
+      state.modal.style.display = 'none';
+      state.modal.setAttribute('aria-hidden', 'true');
+    }
+    if (document.body) document.body.style.overflow = state.previousOverflow || '';
+    if (state.wrap) state.wrap.innerHTML = '';
+  }
+
+  function open(config) {
+    const options = config || {};
+    const modal = document.getElementById('watchPlayerModal');
+    const wrap = document.getElementById('playerWrap');
+    const title = document.getElementById('wpPlayerTitle');
+    const sources = normalizeSources(options.sources);
+    if (!modal || !wrap || !sources.length) return false;
+
+    close();
+    if (title) title.textContent = String(options.title || 'Now playing').slice(0, 160);
+    wrap.innerHTML = buildPlayerMarkup();
+    modal.style.display = 'flex';
+    modal.setAttribute('aria-hidden', 'false');
+
+    const container = wrap.querySelector('.xlp-player');
+    const state = {
+      modal: modal,
+      wrap: wrap,
+      container: container,
+      stage: wrap.querySelector('.xlp-stage'),
+      video: wrap.querySelector('.xlp-video'),
+      loading: wrap.querySelector('.xlp-loading'),
+      notice: wrap.querySelector('.xlp-notice'),
+      centerPlay: wrap.querySelector('.xlp-center-play'),
+      playButton: wrap.querySelector('[data-play]'),
+      seek: wrap.querySelector('[data-seek]'),
+      buffered: wrap.querySelector('.xlp-buffered span'),
+      currentTime: wrap.querySelector('[data-current]'),
+      duration: wrap.querySelector('[data-duration]'),
+      volume: wrap.querySelector('[data-volume]'),
+      muteButton: wrap.querySelector('[data-mute]'),
+      speedSelect: wrap.querySelector('[data-speed]'),
+      sourceSelect: wrap.querySelector('[data-source]'),
+      subtitleSelect: wrap.querySelector('[data-subtitles]'),
+      pipButton: wrap.querySelector('[data-pip]'),
+      fullscreenButton: wrap.querySelector('[data-fullscreen]'),
+      sources: sources,
+      index: -1,
+      source: null,
+      hls: null,
+      shaka: null,
+      loadToken: 0,
+      failedSources: new Set(),
+      failoverPending: false,
+      networkRetried: false,
+      mediaRetried: false,
+      seeking: false,
+      closed: false,
+      changingSource: false,
+      previousOverflow: document.body ? document.body.style.overflow : ''
+    };
+    activePlayer = state;
+
+    state.video.controls = false;
+    state.video.poster = String(options.poster || '');
+    state.video.setAttribute('playsinline', '');
+    state.video.setAttribute('preload', 'metadata');
+    if (state.video.poster) state.video.setAttribute('poster', state.video.poster);
+
+    sources.forEach(function (source, index) {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = source.label + (source.quality ? ' · ' + source.quality : '');
+      state.sourceSelect.appendChild(option);
+    });
+    state.sourceSelect.hidden = sources.length < 2;
+    document.body.style.overflow = 'hidden';
+
+    attachControls(state);
+    updatePlayButton(state);
+    const closeButton = document.getElementById('closePlayerBtn');
+    if (closeButton) closeButton.focus({ preventScroll: true });
+
+    if (options.autoplay === false) {
+      state.video.poster = String(options.poster || '');
+      setLoading(state, false);
+      setNotice(state, 'Ready to play. Tap Play to start.', 'success');
+      state.index = 0;
+      state.source = sources[0];
+      state.sourceSelect.value = '0';
+      rebuildSubtitleMenu(state, sources[0]);
+      return attachSource(state, sources[0], ++state.loadToken).then(function () { return true; });
+    }
+    startSource(state, 0, { automatic: false });
+    return true;
+  }
+
+  return {
+    open: open,
+    close: close,
+    normalizeSources: normalizeSources,
+    inferType: inferType,
+    isCompatibleFailover: isCompatibleFailover,
+    formatTime: formatTime
+  };
+});

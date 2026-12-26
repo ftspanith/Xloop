@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
   <link rel="stylesheet" href="/css/cinejoy-ui.css?v=cinejoy-nav-cards-1">
   <link rel="stylesheet" href="/css/watch-performance.css?v=xloop-personal-recommendations-20261226-6">
+  <link rel="stylesheet" href="/css/xloop-player.css?v=xloop-player-20261226-1">
 </head>
 <body class="watch-body">
 
@@ -63,7 +64,7 @@
 <div class="wp-below" id="wpBelow">
 
   <!-- VIDEO PLAYER MODAL -->
-  <div class="wp-player-modal" id="watchPlayerModal" style="display:none;">
+  <div class="wp-player-modal" id="watchPlayerModal" style="display:none;" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="wpPlayerTitle">
     <div class="wp-player-header">
       <span id="wpPlayerTitle" class="wp-player-title"></span>
       <button class="wp-close-btn" id="closePlayerBtn">
@@ -153,7 +154,8 @@
 </div>
 
 <script src="/js/app.js?v=xloop-motion-system-20261216-4"></script>
-<script src="/js/watch.js?v=xloop-personal-recommendations-20261226-6"></script>
+<script src="/js/xloop-player.js?v=xloop-player-20261226-1"></script>
+<script src="/js/watch.js?v=xloop-player-integration-20261226-1"></script>
 <script>
   document.getElementById("dlResolveCopyLink")?.addEventListener("click", async () => {
     const link = document.getElementById("dlResolveOpenLink");
