@@ -14,7 +14,7 @@ const MAX_FIRST_PARTY_SCRIPTS = 5;
 function retryAfterMilliseconds(headers = {}) {
   const raw = String(headers['retry-after'] || headers['Retry-After'] || '').trim();
   if (!raw) return 0;
-  if (/^\\d+(?:\\.\\d+)?$/.test(raw)) return Math.max(0, Math.min(15 * 60_000, Math.round(Number(raw) * 1000)));
+  if (/^\d+(?:\.\d+)?$/.test(raw)) return Math.max(0, Math.min(15 * 60_000, Math.round(Number(raw) * 1000)));
   const at = Date.parse(raw);
   return Number.isFinite(at) ? Math.max(0, Math.min(15 * 60_000, at - Date.now())) : 0;
 }
