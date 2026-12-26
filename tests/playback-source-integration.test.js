@@ -130,6 +130,8 @@ test('watch download rows expose resolver-backed Play only for eligible file lin
   assert.match(watch, /!row\.isSeasonPack/);
   assert.match(watch, /isSeriesDownloadList \|\| Number\(row\.episode\) > 0/);
   assert.match(watch, /range-enabled MP4\/WebM\/MKV stream/);
+  assert.match(watch, /data-play-audio-info/);
+  assert.match(watch, /source\.audioInfo = button\.dataset\.playAudioInfo/);
   assert.match(watch, /Matroska cues and browser-supported codecs/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
   assert.doesNotThrow(() => new vm.Script(watch), 'watch.js must parse');
