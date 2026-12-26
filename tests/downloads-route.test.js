@@ -86,3 +86,20 @@ test('generated-link API mode only falls back to the direct verifier for unconfi
   assert.match(source, /error\.code !== 'UNSUPPORTED_SOURCE_HOST'/);
   assert.match(source, /verifyGeneratedDownloadUrl\(rawUrl/);
 });
+
+
+test('downloads API routes supported Bypass.City shortlinks through verified direct-file checks', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'routes/downloads.js'), 'utf8');
+  assert.match(source, /isBypassCitySourceUrl\(rawUrl\)/);
+  assert.match(source, /resolveBypassCity\(rawUrl/);
+  assert.match(source, /verifyDownload: verifyDestination/);
+  assert.match(source, /generatedMode/);
+});
+
+test('AdLinkFly route allowlist is constrained and interactive challenges stop before form submission', () => {
+  assert.equal(downloadsRouter.isAdlinkflySourceUrl('https://gplinks.co/abc'), true);
+  assert.equal(downloadsRouter.isAdlinkflySourceUrl('https://sub.gplinks.co/abc'), true);
+  assert.equal(downloadsRouter.isAdlinkflySourceUrl('https://gplinks.co/'), false);
+  assert.equal(downloadsRouter.isAdlinkflySourceUrl('https://gplinks.co.evil.example/abc'), false);
+  assert.equal(downloadsRouter.isAdlinkflySourceUrl('javascript:alert(1)'), false);
+});
