@@ -536,6 +536,14 @@ test('download verification accepts binary/ranged file responses and rejects HTM
     'content-length': '1024',
   }, Buffer.from([0x1a, 0x45, 0xdf, 0xa3])), true);
 
+  assert.equal(responseLooksLikeDownload(206, {
+    'content-type': 'video/x-matroska',
+    'content-disposition': 'inline; filename="movie.mkv"',
+    'content-range': 'bytes 0-1023/500000',
+    'content-length': '1024',
+  }, Buffer.from([0x1a, 0x45, 0xdf, 0xa3])), true,
+  'inline MKV is valid only when the provider proves byte-range support');
+
   assert.equal(responseLooksLikeDownload(200, {
     'content-type': 'text/html; charset=utf-8',
     'content-length': '300',
