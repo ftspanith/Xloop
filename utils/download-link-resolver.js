@@ -221,7 +221,7 @@ function normalizeHttpsUrl(rawValue, baseUrl) {
 function parseRetryAfterMs(headers = {}, now = Date.now()) {
   const raw = String(headers['retry-after'] || headers['Retry-After'] || '').trim();
   if (!raw) return 0;
-  if (/^\\d+(?:\\.\\d+)?$/.test(raw)) {
+  if (/^\d+(?:\.\d+)?$/.test(raw)) {
     return Math.max(0, Math.min(15 * 60_000, Math.round(Number(raw) * 1000)));
   }
   const at = Date.parse(raw);
