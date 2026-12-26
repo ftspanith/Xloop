@@ -12,7 +12,7 @@ const watch = fs.readFileSync(path.join(root, 'public', 'js', 'watch.js'), 'utf8
 
 test('watch player overlays are outside the below-content stacking context', () => {
   const belowStart = html.indexOf('<div class="wp-below" id="wpBelow">');
-  const belowCloseMarker = '\\n</div>\\n\\n<!-- Global overlays: keep outside #wpBelow stacking context. -->';
+  const belowCloseMarker = '\n</div>\n\n<!-- Global overlays: keep outside #wpBelow stacking context. -->';
   const belowClose = html.indexOf(belowCloseMarker, belowStart);
   const overlayMarker = html.indexOf('<!-- Global overlays: keep outside #wpBelow stacking context. -->');
   const playerModal = html.indexOf('id="watchPlayerModal"');
