@@ -59,10 +59,16 @@ test('season availability counts pack-only episodes without presenting them as i
 
 test('watch page shows seasons first and only renders episode buttons after a season tap', () => {
   assert.ok(watch.includes('let currentSeason = null'));
-  const initialRender = watch.slice(watch.indexOf('// Initial page load intentionally shows seasons only'));
+  const initialStart = watch.indexOf('// Initial page load intentionally shows seasons only');
+  const tmdbRefreshStart = watch.indexOf('fetch(`/api/series/${id}/tmdb-data`', initialStart);
+  assert.ok(initialStart >= 0 && tmdbRefreshStart > initialStart);
+  const initialRender = watch.slice(initialStart, tmdbRefreshStart);
   assert.ok(initialRender.includes('renderSeasons()'));
   assert.ok(initialRender.includes('episodeGrid.innerHTML ='));
   assert.equal(initialRender.includes('renderEpisodes()'), false);
+  // A background count refresh may re-render only when the user has already
+  // selected a season; the initial no-selection state remains episode-free.
+  assert.match(watch, /if \(currentSeason != null\) renderEpisodes\(\)/);
 
   const selectStart = watch.indexOf('window.selectSeason = (s)');
   const selectEnd = watch.indexOf('window.selectSeasonPack', selectStart);
