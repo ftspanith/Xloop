@@ -22,6 +22,7 @@
 const { TelegramClient } = require('telegram');
 const { StringSession }  = require('telegram/sessions');
 const { Api }            = require('telegram');
+const { extractTelegramMediaMetadata } = require('./utils/telegram-media');
 const fs                 = require('fs');
 const path               = require('path');
 require('dotenv').config();
@@ -220,24 +221,31 @@ function isChannelInaccessibleError(err) {
 }
 
 // ── Exponential backoff wrapper ───────────────────────────────
-async function withRetry(fn, maxRetries = 4) {
+async function withRetry(fn, maxRetries = 4, maxFloodWaits = 12) {
+  let transientAttempts = 0;
+  let floodWaits = 0;
   let delay = 1000;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+  while (true) {
     try {
       return await fn();
     } catch (err) {
-      const msg = err.message || err.errorMessage || '';
-      // FloodWait: always wait exactly as told
-      if (msg.includes('FLOOD_WAIT') || (err.errorMessage && err.errorMessage.includes('FLOOD_WAIT'))) {
-        const waitSec = parseInt(msg.match(/\d+/)?.[0]) || 30;
-        logFn(`   [FloodWait] Telegram rate limit — waiting ${waitSec}s...`);
-        await sleep(waitSec * 1000 + 2000);
-        continue;
+      const msg = String(err && (err.message || err.errorMessage) || '');
+      const floodMatch = msg.match(/FLOOD_WAIT_?(\d+)/i) || msg.match(/wait(?: of)?\s+(\d+)\s+seconds?/i);
+      if (floodMatch || /FLOOD_WAIT/i.test(msg)) {
+        floodWaits++;
+        if (floodWaits > maxFloodWaits) {
+          err.message = msg + ` (FloodWait retry limit ${maxFloodWaits} reached)`;
+          throw err;
+        }
+        const waitSeconds = Math.max(1, Number(floodMatch && floodMatch[1]) || Number(err.seconds || err.secondsLeft) || 30);
+        logFn(`   [FloodWait ${floodWaits}/${maxFloodWaits}] Telegram rate limit — waiting ${waitSeconds}s...`);
+        await sleep(waitSeconds * 1000 + 750);
+        continue; // FloodWait does not consume the transient network retry budget.
       }
-      // Fatal: channel inaccessible — skip immediately, no retries
       if (isChannelInaccessibleError(err)) throw err;
-      if (attempt === maxRetries) throw err;
-      logFn(`   [Retry ${attempt + 1}/${maxRetries}] ${msg.slice(0,80)} — retrying in ${delay/1000}s`);
+      if (transientAttempts >= maxRetries) throw err;
+      transientAttempts++;
+      logFn(`   [Retry ${transientAttempts}/${maxRetries}] ${msg.slice(0,80)} — retrying in ${delay/1000}s`);
       await sleep(delay);
       delay = Math.min(delay * 2, 30000);
     }
@@ -249,7 +257,7 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
   const peer = `-100${channelId}`;
   let inputPeer = peer;
   let channelName = `channel_${channelId}`;
-  let scanned = 0, collected = 0, skipped = 0, offsetId = 0;
+  let scanned = 0, collected = 0, skipped = 0, offsetId = 0, fetchedBatches = 0;
   const msgs_out = [];
 
   // Resolve channel name
@@ -293,21 +301,32 @@ async function scrapeChannel(client, channelId, { minId = 0, minDate = 0, maxDat
       // Relevance filter — skip junk messages
       if (!isRelevant(text, msg)) { skipped++; continue; }
 
+      const mediaMetadata = extractTelegramMediaMetadata(msg);
       msgs_out.push({
-        id:            msg.id,
-        type:          'message',
-        channel_id:    channelId,
-        channel_name:  channelName,
+        id: msg.id,
+        type: 'message',
+        channel_id: channelId,
+        channel_name: channelName,
         sourceAccount: String(PROFILE),
-        date:          new Date(msg.date * 1000).toISOString(),
-        text:          text.trim(),
+        date: new Date(msg.date * 1000).toISOString(),
+        text: text.trim(),
+        ...(mediaMetadata ? {
+          media: mediaMetadata,
+          ...(mediaMetadata.groupedId ? { grouped_id: mediaMetadata.groupedId } : {}),
+        } : {}),
       });
       collected++;
     }
 
     offsetId = msgs[msgs.length - 1].id;
+    fetchedBatches++;
     logFn(`   Scanned ${scanned} | Collected ${collected} | Skipped ${skipped}`);
-
+    if (onBatch && (fetchedBatches % 10 === 0 || hitBoundary || msgs.length < BATCH_SIZE)) {
+      try { await onBatch(msgs_out.slice(), { scanned, collected, skipped, offsetId }); }
+      catch (checkpointError) {
+        logFn(`   [WARN] Progress checkpoint could not be saved: ${checkpointError.message}`);
+      }
+    }
     if (hitBoundary || msgs.length < BATCH_SIZE) break;
     await sleep(INTER_BATCH_DELAY);
   }
@@ -480,6 +499,7 @@ process.on('beforeExit', () => {
   // ── Split channels into parallel groups ──────────────────
   const allNew = [...survivedMessages];
   const completedChannels = [...alreadyDone];
+  const partialByChannel = new Map();
 
   const channelsToRun = TARGET_CHANNELS.filter(id => !alreadyDone.has(id));
   const totalChannels = TARGET_CHANNELS.length;
@@ -493,9 +513,17 @@ process.on('beforeExit', () => {
       globalIdx++;
       logFn(`\n[${globalIdx}/${totalChannels}] Channel: ${channelId}`);
       try {
-        const msgs = await scrapeChannel(client, channelId, { 
-          minId: minIdMap[channelId] || 0, 
-          minDate, maxDate, 
+        const msgs = await scrapeChannel(client, channelId, {
+          minId: minIdMap[channelId] || 0,
+          minDate, maxDate,
+          onBatch: async channelMessages => {
+            partialByChannel.set(String(channelId), channelMessages);
+            const partialSnapshot = deduplicateMessages([
+              ...allNew,
+              ...[...partialByChannel.values()].flat(),
+            ]);
+            saveProgress(completedChannels, partialSnapshot);
+          },
         });
         return { channelId, msgs };
       } catch (err) {
@@ -512,6 +540,7 @@ process.on('beforeExit', () => {
     for (const result of results) {
       if (!result) continue;
       allNew.push(...result.msgs);
+      partialByChannel.delete(String(result.channelId));
       completedChannels.push(result.channelId);
     }
 

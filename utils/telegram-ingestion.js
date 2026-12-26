@@ -16,6 +16,7 @@ const {
   parseMessageBlock, splitMultiTitleMessage, classifyUrl, isJunkTitle, isGenericTitleCandidate,
   cleanTitleForApi, normalizeGdflixUrl, isKnownProviderHost, pickBestTitleFromSources,
 } = require('./parser');
+const { extractTelegramMediaMetadata, extractTelegramAlbumId, safePositiveNumber } = require('./telegram-media');
 
 // ─── Host priority (v2: expanded from 3 to 10 entries) ───────────────────────
 // Lower index = higher priority in slot selection.
@@ -108,10 +109,12 @@ function normalizeTelegramUrl(value) {
 }
 
 function telegramMessageText(message) {
-  let text = '';
-  if (typeof message.text === 'string') text = message.text;
-  else if (Array.isArray(message.text)) {
-    text = message.text.map((part) => {
+  const msg = message || {};
+  let text = typeof msg.text === 'string' && msg.text.trim() ? msg.text
+    : typeof msg.raw_text === 'string' && msg.raw_text.trim() ? msg.raw_text
+    : typeof msg.message === 'string' ? msg.message : '';
+  if (!text && Array.isArray(msg.text)) {
+    text = msg.text.map(part => {
       if (typeof part === 'string') return part;
       if (!part || typeof part !== 'object') return '';
       if (part.type === 'text_link' && part.href) return String(part.text || '') + '\n' + part.href + '\n';
@@ -119,13 +122,25 @@ function telegramMessageText(message) {
       return part.text || '';
     }).join('');
   }
-  // Extract URLs from inline keyboard buttons
-  const keyboard = message.reply_markup && message.reply_markup.inline_keyboard;
-  if (Array.isArray(keyboard)) {
-    for (const row of keyboard) for (const button of (row || [])) {
-      if (button && button.url) text += '\n' + button.url;
-    }
+  const appendUnique = value => {
+    const candidate = String(value || '').trim();
+    if (candidate && !text.includes(candidate)) text += (text ? '\n' : '') + candidate;
+  };
+  for (const entity of (Array.isArray(msg.entities) ? msg.entities : [])) appendUnique(entity && (entity.url || entity.href));
+  for (const link of (Array.isArray(msg.links) ? msg.links : [])) appendUnique(link && (link.url || link.href));
+  for (const button of (Array.isArray(msg.buttons) ? msg.buttons : [])) appendUnique(button && (button.url || button.href));
+  const markup = msg.reply_markup || msg.replyMarkup || {};
+  const keyboard = markup.inline_keyboard || markup.rows || [];
+  for (const row of (Array.isArray(keyboard) ? keyboard : [])) {
+    for (const button of (Array.isArray(row) ? row : (row && row.buttons) || [])) appendUnique(button && (button.url || button.href));
   }
+  const media = extractTelegramMediaMetadata(msg);
+  if (media && media.fileName) appendUnique(media.fileName);
+  for (const file of (Array.isArray(msg.mediaFiles) ? msg.mediaFiles : [])) {
+    if (file && file.fileName) appendUnique(file.fileName);
+  }
+  const metadataFilename = msg.content_metadata && msg.content_metadata.file && msg.content_metadata.file.filename;
+  appendUnique(metadataFilename);
   return text.trim();
 }
 
@@ -137,6 +152,56 @@ function dedupeTelegramMessages(messages) {
     if (!map.has(key)) map.set(key, message);
   }
   return [...map.values()];
+}
+
+function groupTelegramAlbumMessages(messages) {
+  const groups = [];
+  const albums = new Map();
+  for (const message of (Array.isArray(messages) ? messages : [])) {
+    if (!message || typeof message !== 'object') continue;
+    const albumId = extractTelegramAlbumId(message);
+    const channelId = String(message.channel_id || message.channelId || '0');
+    const key = albumId ? channelId + ':' + albumId : '';
+    if (!key) {
+      groups.push({
+        ...message,
+        messageIds: [safePositiveNumber(message.id)].filter(Number.isSafeInteger),
+        mediaFiles: [extractTelegramMediaMetadata(message)].filter(Boolean),
+        text: telegramMessageText(message),
+      });
+      continue;
+    }
+    let group = albums.get(key);
+    if (!group) {
+      group = { ...message, grouped_id: albumId, messageIds: [], mediaFiles: [], _albumMessages: [] };
+      albums.set(key, group);
+      groups.push(group);
+    }
+    group._albumMessages.push(message);
+    const messageId = safePositiveNumber(message.id);
+    if (Number.isSafeInteger(messageId) && !group.messageIds.includes(messageId)) group.messageIds.push(messageId);
+    const media = extractTelegramMediaMetadata(message);
+    if (media && (media.fileName || media.sizeBytes !== null || media.mimeType)) group.mediaFiles.push({ ...media, messageId });
+  }
+  return groups.map(group => {
+    if (!group._albumMessages) return group;
+    const combinedText = [...new Set(group._albumMessages.map(telegramMessageText).filter(Boolean))].join('\n');
+    const { _albumMessages, ...result } = group;
+    return { ...result, text: combinedText, raw_text: combinedText, messageIds: result.messageIds.slice().sort((a, b) => a - b) };
+  });
+}
+
+function matchTelegramMediaFile(download, mediaFiles, downloadIndex, downloadCount) {
+  const files = Array.isArray(mediaFiles) ? mediaFiles : [];
+  if (!files.length) return null;
+  const filename = String(download && download.filename || '').trim().toLowerCase();
+  if (filename) {
+    const exact = files.find(file => String(file.fileName || '').trim().toLowerCase() === filename);
+    if (exact) return exact;
+  }
+  if (files.length === 1) return files[0];
+  if (files.length === downloadCount && files[downloadIndex]) return files[downloadIndex];
+  return null;
 }
 
 // ─── slotKey (v2: NOW USED for slot deduplication, was dead code) ─────────────
@@ -154,6 +219,7 @@ function slotKey(entry) {
 function extractTelegramLinks(inputMessages, account = '1') {
   const rawMessages  = Array.isArray(inputMessages) ? inputMessages : [];
   const messages     = dedupeTelegramMessages(rawMessages);
+  const parseGroups  = groupTelegramAlbumMessages(messages);
   const seenUrls     = new Set();
   const links        = [];
   let skipped        = 0;
@@ -163,7 +229,7 @@ function extractTelegramLinks(inputMessages, account = '1') {
   // v2: Track per-message provider stats
   const providerCounts = {};
 
-  for (const message of messages) {
+  for (const message of parseGroups) {
     const rawText = telegramMessageText(message);
     if (!rawText) { skipped++; continue; }
 
@@ -197,8 +263,10 @@ function extractTelegramLinks(inputMessages, account = '1') {
 
       // v2: Use slotKey for per-message deduplication (was just message+id key)
       const slots = new Map();
-      for (const download of parsed.downloads) {
+      for (let downloadIndex = 0; downloadIndex < parsed.downloads.length; downloadIndex++) {
+        const download = parsed.downloads[downloadIndex];
         const language = download.language || parsed.language || '';
+        const mediaFile = matchTelegramMediaFile(download, message.mediaFiles, downloadIndex, parsed.downloads.length);
         for (const link of (download.links || [])) {
           const url  = normalizeTelegramUrl(link && link.url);
           if (!url || isJunkTelegramUrl(url) || seenUrls.has(url)) continue;
@@ -211,6 +279,18 @@ function extractTelegramLinks(inputMessages, account = '1') {
 
           const entry = {
             messageId:      parsed.messageId,
+            sourceMessageIds: Array.isArray(message.messageIds) && message.messageIds.length
+              ? message.messageIds : [safePositiveNumber(message.id)].filter(Number.isSafeInteger),
+            sourceGroupedId: String(message.grouped_id || ''),
+            sourceChannelId: safePositiveNumber(message.channel_id),
+            sourceChannelTitle: String(message.channel_name || message.channel_title || '').trim().slice(0, 160),
+            mediaFileName: mediaFile && mediaFile.fileName || '',
+            mediaMimeType: mediaFile && mediaFile.mimeType || '',
+            mediaType: mediaFile && mediaFile.mediaType || '',
+            mediaSizeBytes: mediaFile && mediaFile.sizeBytes != null ? mediaFile.sizeBytes : null,
+            mediaDurationSeconds: mediaFile && mediaFile.durationSeconds != null ? mediaFile.durationSeconds : null,
+            mediaWidth: mediaFile && mediaFile.width != null ? mediaFile.width : null,
+            mediaHeight: mediaFile && mediaFile.height != null ? mediaFile.height : null,
             title:          parsed.title,
             rawTitle:       resolvedRawTitle,
             year:           parsed.isSeries ? (parsed.messageYear ?? null) : (parsed.year ?? null),
@@ -225,7 +305,7 @@ function extractTelegramLinks(inputMessages, account = '1') {
             language,
             quality:        download.quality || parsed.quality || 'HD',
             size:           download.size || '',
-            filename:       download.filename || '',
+            filename:       download.filename || (mediaFile && mediaFile.fileName) || '',
             codec:          download.codec || '',
             hdr:            download.hdr || '',
             audio:          download.audio || '',
@@ -281,15 +361,23 @@ function extractTelegramLinks(inputMessages, account = '1') {
     messages,
     links,
     stats: {
-      rawMessages:      rawMessages.length,
-      uniqueMessages:   messages.length,
+      rawMessages: rawMessages.length,
+      uniqueMessages: messages.length,
+      albumGroups: parseGroups.length,
+      groupedMessages: messages.length - parseGroups.length,
+      mediaFiles: parseGroups.reduce((sum, group) => sum + (group.mediaFiles || []).length, 0),
+      messagesWithMedia: parseGroups.filter(group => (group.mediaFiles || []).length > 0).length,
       duplicateMessages: rawMessages.length - messages.length,
       parsedMessages,
-      skippedMessages:  skipped,
-      parseErrors,          // v2: separate parse error count
-      extractedLinks:   links.length,
+      skippedMessages: skipped,
+      parseErrors,
+      extractedLinks: links.length,
       rejectedLinks,
-      providerCounts,       // v2: per-provider link counts
+      linksWithFilename: links.filter(link => !!link.filename).length,
+      linksWithSize: links.filter(link => !!link.size).length,
+      linksWithLanguage: links.filter(link => !!link.language && link.language !== 'Multi').length,
+      linksWithChannelOrigin: links.filter(link => !!link.sourceChannelId).length,
+      providerCounts,
     },
   };
 }
@@ -297,6 +385,8 @@ function extractTelegramLinks(inputMessages, account = '1') {
 module.exports = {
   extractTelegramLinks,
   dedupeTelegramMessages,
+  groupTelegramAlbumMessages,
+  matchTelegramMediaFile,
   normalizeTelegramUrl,
   isJunkTelegramUrl,
   telegramMessageText,
