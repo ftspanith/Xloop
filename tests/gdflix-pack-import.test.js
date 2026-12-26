@@ -151,5 +151,5 @@ test('expands the supplied Unstoppable S04 pack into all eleven episode-specific
     messageYear: 2023,
     downloads: [expanded.links[0]],
   });
-  assert.deepEqual(candidates, ['Unstoppable']);
+  assert.deepEqual(candidates, ['Unstoppable with NBK', 'Unstoppable']);
 });
