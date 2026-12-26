@@ -101,7 +101,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       : '';
 
     const downloads = data.downloads || [];
-    const downloadHtml = buildDownloadSection(downloads, '', data.type);
+    const actualType = String(data.type || type).toLowerCase();
+    const isEpisodicContent = actualType === 'series' || actualType === 'anime';
     const availableLanguageLabels = getAvailableLanguageLabels(downloads);
 
     let displayQuality = data.quality || '';
@@ -178,25 +179,40 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('wpSpinner') && document.getElementById('wpSpinner').remove();
 
     // ── For series: show episodes ─────────────────────────────
-    const actualType = (data.type || type).toLowerCase();
-    if (actualType === 'series' || actualType === 'anime') {
+    if (isEpisodicContent) {
       loadEpisodes(downloads, bgUrl, '', actualType, data._id);
-    } else {
-      // ── Show download links directly on the page for movies ───
-      if (downloads.length > 0) {
-        const dlSection = document.createElement('div');
-        dlSection.id = 'downloadSection';
-        dlSection.className = 'wp-inline-downloads';
-        dlSection.innerHTML = `
-          <div class="wp-download-heading"><span class="wp-section-kicker">AVAILABLE FILES</span><div class="wp-dl-title">Download Links</div></div>
-          ${downloadHtml || '<p class="dl-modal-empty">No download links available</p>'}
-        `;
-        document.getElementById('wpBelow').prepend(dlSection);
+    } else if (downloads.length > 0) {
+      // Show title information first. Parsing and laying out a large list of
+      // mirrors is deferred until the browser has had a chance to paint.
+      const dlSection = document.createElement('div');
+      dlSection.id = 'downloadSection';
+      dlSection.className = 'wp-inline-downloads';
+      dlSection.innerHTML = `
+        <div class="wp-download-heading"><span class="wp-section-kicker">AVAILABLE FILES</span><div class="wp-dl-title">Download Links</div></div>
+        <div class="wp-download-render-status" aria-live="polite">Preparing download links…</div>
+      `;
+      document.getElementById('wpBelow').prepend(dlSection);
+
+      const renderMovieDownloads = () => {
+        if (!dlSection.isConnected) return;
+        const html = buildDownloadSection(downloads, '', actualType);
+        dlSection.querySelector('.wp-download-render-status')?.remove();
+        if (html) {
+          dlSection.insertAdjacentHTML('beforeend', html);
+        } else {
+          dlSection.insertAdjacentHTML('beforeend', '<p class="dl-modal-empty">No download links available</p>');
+        }
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(renderMovieDownloads, { timeout: 900 });
+      } else {
+        window.setTimeout(renderMovieDownloads, 0);
       }
     }
 
-    // ── Similar content ───────────────────────────────────────
-    loadSimilar(type, id);
+    // Reuse the title record already fetched above; recommendations do not need
+    // another full detail request for the same item.
+    loadSimilar(type, id, data);
 
   } catch (err) {
     console.error(err);
@@ -1286,28 +1302,11 @@ document.getElementById('closePlayerBtn')?.addEventListener('click', () => {
 async function loadEpisodes(downloads, fallbackImg, language, type, id) {
   document.getElementById('episodeSection').style.display = 'block';
 
-  let tmdbSeasons = [];
-  try {
-    const res = await fetch(`/api/series/${id}/tmdb-data`);
-    const tmdbData = await res.json();
-    tmdbSeasons = tmdbData.seasons || [];
-  } catch(e) { console.error('TMDB fetch error', e); }
-
+  // Build the first season list from stored records without waiting for TMDB.
+  // Remote season counts are merged in after the initial page render.
   const seasons = {};
-  
-  // 1. Initialize from TMDB data (authoritative episode counts)
-  tmdbSeasons.forEach(ts => {
-    if (ts.seasonNumber === 0) return; // skip specials
-    seasons[ts.seasonNumber] = {
-      tmdbCount: ts.episodeCount,
-      name: ts.name || `Season ${ts.seasonNumber}`,
-      year: Number(ts.year) || null,
-      eps: {},
-      packs: []  // Season packs (full season zip files, episode=null)
-    };
-  });
 
-  // 2. Map available downloads — SEPARATE packs from individual episodes
+  // Map available downloads — SEPARATE packs from individual episodes
   if (downloads) {
     downloads.forEach(dl => {
       // Read the real season from the filename if the DB season is wrong
@@ -1327,12 +1326,6 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
         seasons[s].eps[e].downloads.push(dl);
       }
     });
-  }
-
-  // 3. Fallback if no seasons found
-  if (Object.keys(seasons).length === 0) {
-    document.getElementById('episodeSection').style.display = 'none';
-    return;
   }
 
   const seasonTabs  = document.getElementById('seasonTabs');
@@ -1540,12 +1533,59 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
   episodeGrid.innerHTML = '';
   const episodeStatus = document.getElementById('seasonEpCountBadge');
   if (episodeStatus) episodeStatus.textContent = '';
+
+  // Enrich counts and add seasons that have no local files yet, without delaying
+  // the first usable season list behind a third-party TMDB round trip.
+  fetch(`/api/series/${id}/tmdb-data`)
+    .then(response => response.ok ? response.json() : { seasons: [] })
+    .then(tmdbData => {
+      let changed = false;
+      (Array.isArray(tmdbData.seasons) ? tmdbData.seasons : []).forEach(ts => {
+        const seasonNumber = Number(ts.seasonNumber);
+        if (!seasonNumber || seasonNumber === 0) return;
+        const existing = seasons[seasonNumber];
+        if (!existing) {
+          seasons[seasonNumber] = {
+            tmdbCount: Number(ts.episodeCount) || 0,
+            name: ts.name || `Season ${seasonNumber}`,
+            year: Number(ts.year) || null,
+            eps: {},
+            packs: [],
+          };
+          changed = true;
+          return;
+        }
+        const nextCount = Number(ts.episodeCount) || 0;
+        const nextYear = Number(ts.year) || null;
+        if (existing.tmdbCount !== nextCount) {
+          existing.tmdbCount = nextCount;
+          changed = true;
+        }
+        if (!existing.year && nextYear) {
+          existing.year = nextYear;
+          changed = true;
+        }
+      });
+      if (changed) {
+        renderSeasons();
+        if (currentSeason != null) renderEpisodes();
+      }
+      if (!Object.keys(seasons).length) {
+        document.getElementById('episodeSection').style.display = 'none';
+      }
+    })
+    .catch(error => {
+      console.warn('[XLOOP seasons] TMDB counts unavailable:', error.message);
+      if (!Object.keys(seasons).length) {
+        document.getElementById('episodeSection').style.display = 'none';
+      }
+    });
 }
 
 // ── Load similar content slider ───────────────────────────────────
 const REGIONAL_LANGS = ['Telugu', 'Tamil', 'Hindi', 'Malayalam', 'Kannada', 'Bengali', 'Marathi', 'Punjabi'];
 
-async function loadSimilar(type, currentId) {
+async function loadSimilar(type, currentId, initialData) {
   const similarGrid = document.getElementById('similarGrid');
   const freshGrid = document.getElementById('freshSuggestionsGrid');
   const freshSection = document.getElementById('freshSuggestionsSection');
@@ -1558,9 +1598,16 @@ async function loadSimilar(type, currentId) {
   setLoading(freshGrid);
 
   try {
-    const selfRes = await fetch(`/api/${type === 'movie' ? 'movies' : 'series'}/${currentId}`);
-    const selfData = await selfRes.json();
-    if (!selfRes.ok || !selfData || !selfData.title) throw new Error('Could not load recommendation context');
+    // watch-page bootstrap already fetched this record. Keep the fallback for
+    // callers that do not provide it, but avoid the duplicate network request.
+    let selfData = initialData;
+    if (!selfData || !selfData.title) {
+      const selfRes = await fetch(`/api/${type === 'movie' ? 'movies' : 'series'}/${currentId}`);
+      selfData = await selfRes.json();
+      if (!selfRes.ok || !selfData || !selfData.title) {
+        throw new Error('Could not load recommendation context');
+      }
+    }
 
     const selfLang = String(selfData.language || '').split(',')[0].trim();
     const selfGenre = Array.isArray(selfData.genre) ? (selfData.genre[0] || '') : '';
@@ -1569,43 +1616,52 @@ async function loadSimilar(type, currentId) {
     const seen = new Set([selfId]);
     const keyFor = item => item.tmdbId ? String(item.tmdbId) : String(item.title || '').trim().toLowerCase();
 
+    const fetchSearchPayload = async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    };
+    const similarPromise = selfGenre
+      ? fetchSearchPayload(`/api/search?genre=${encodeURIComponent(selfGenre)}&type=${encodeURIComponent(type)}&limit=30`)
+          .catch(error => {
+            console.warn('[XLOOP recommendations] Similar titles unavailable:', error.message);
+            return null;
+          })
+      : Promise.resolve(null);
+    const freshPromise = fetchSearchPayload(`/api/search?type=${encodeURIComponent(type)}&limit=30`)
+      .catch(error => {
+        console.warn('[XLOOP recommendations] New titles unavailable:', error.message);
+        return null;
+      });
+    const [similarPayload, freshPayload] = await Promise.all([similarPromise, freshPromise]);
+
     let similarItems = [];
-    if (selfGenre) {
-      try {
-        const response = await fetch(`/api/search?genre=${encodeURIComponent(selfGenre)}&type=${encodeURIComponent(type)}&limit=30`);
-        const payload = await response.json();
-        const candidates = payload.results || payload.movies || payload.series || [];
-        similarItems = candidates.filter(item => {
-          const key = keyFor(item);
-          if (!key || seen.has(key) || String(item._id) === selfId) return false;
-          if (isRegional) {
-            const itemLanguage = String(item.language || '').toLowerCase();
-            if (!REGIONAL_LANGS.some(language =>
-              itemLanguage.includes(language.toLowerCase()) &&
-              selfLang.toLowerCase().includes(language.toLowerCase())
-            )) return false;
-          }
-          seen.add(key);
-          return true;
-        });
-      } catch (error) {
-        console.warn('[XLOOP recommendations] Similar titles unavailable:', error.message);
-      }
+    if (similarPayload) {
+      const candidates = similarPayload.results || similarPayload.movies || similarPayload.series || [];
+      similarItems = candidates.filter(item => {
+        const key = keyFor(item);
+        if (!key || seen.has(key) || String(item._id) === selfId) return false;
+        if (isRegional) {
+          const itemLanguage = String(item.language || '').toLowerCase();
+          if (!REGIONAL_LANGS.some(language =>
+            itemLanguage.includes(language.toLowerCase()) &&
+            selfLang.toLowerCase().includes(language.toLowerCase())
+          )) return false;
+        }
+        seen.add(key);
+        return true;
+      });
     }
 
     let freshItems = [];
-    try {
-      const response = await fetch(`/api/search?type=${encodeURIComponent(type)}&limit=30`);
-      const payload = await response.json();
-      const candidates = payload.results || payload.movies || payload.series || [];
+    if (freshPayload) {
+      const candidates = freshPayload.results || freshPayload.movies || freshPayload.series || [];
       freshItems = candidates.filter(item => {
         const key = keyFor(item);
         if (!key || seen.has(key) || String(item._id) === selfId) return false;
         seen.add(key);
         return true;
       });
-    } catch (error) {
-      console.warn('[XLOOP recommendations] New titles unavailable:', error.message);
     }
 
     const renderItems = (target, items, emptyMessage) => {
