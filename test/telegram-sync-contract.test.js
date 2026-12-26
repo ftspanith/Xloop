@@ -38,8 +38,12 @@ test('Admin dashboard shows MongoDB link status without the removed Termux sync 
   assert.doesNotMatch(dashboard, /Waiting for Termux sync|Copy Termux Token|Live status refreshes every 3 seconds/);
 });
 
-test('Termux uploader enforces expected export counts and uses small retryable chunks', () => {
-  assert.match(uploader, /account1: 37455, account2: 32216, total: 69671/);
+test('Termux uploader validates export manifests and uses dynamic counts by default', () => {
+  assert.match(uploader, /validateExportManifest\(filePath, expectedAccount\)/);
+  assert.match(uploader, /SYNC_EXPECTED_ACCOUNT1/);
+  assert.match(uploader, /SYNC_EXPECTED_ACCOUNT2/);
+  assert.match(uploader, /const expectedCounts = \{ account1: account1.length, account2: account2.length, total: links.length \}/);
+  assert.doesNotMatch(uploader, /account1: 37455|account2: 32216|total: 69671/);
   assert.match(uploader, /CHUNK_SIZE = 300/);
   assert.match(uploader, /telegram-sync\/start/);
   assert.match(uploader, /telegram-sync\/chunk/);

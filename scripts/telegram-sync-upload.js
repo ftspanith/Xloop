@@ -24,9 +24,35 @@ try {
 }
 
 const EXPORT_DIR = path.resolve(__dirname, '../../Xloop-local-safe');
-const EXPECTED = { account1: 37455, account2: 32216, total: 69671 };
-const ALLOW_DYNAMIC_COUNTS = process.argv.includes('--dynamic') || process.argv.includes('--force') || process.env.SYNC_DYNAMIC === '1';
+const FORCE_DYNAMIC_COUNTS = process.argv.includes('--dynamic') || process.argv.includes('--force') || process.env.SYNC_DYNAMIC === '1';
+const STRICT_COUNTS = !FORCE_DYNAMIC_COUNTS &&
+  (process.argv.includes('--strict-counts') || process.env.SYNC_STRICT_COUNTS === '1');
+const EXPECTED = {
+  account1: Number(process.env.SYNC_EXPECTED_ACCOUNT1) || null,
+  account2: Number(process.env.SYNC_EXPECTED_ACCOUNT2) || null,
+  total: Number(process.env.SYNC_EXPECTED_TOTAL) || null,
+};
 const CHUNK_SIZE = 300;
+
+function validateExportManifest(filePath, expectedAccount) {
+  const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  const messages = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.messages) ? parsed.messages : null);
+  if (!messages) throw new Error('Invalid Telegram export: messages array is missing in ' + path.basename(filePath));
+  for (const key of ['account', 'sourceAccount']) {
+    if (parsed && parsed[key] != null && String(parsed[key]) !== expectedAccount) {
+      throw new Error(path.basename(filePath) + ' manifest ' + key + ' is ' + parsed[key] + ', expected account ' + expectedAccount + '.');
+    }
+  }
+  if (parsed && parsed.total_messages_collected != null &&
+      Number(parsed.total_messages_collected) !== messages.length) {
+    throw new Error(path.basename(filePath) + ' manifest message count does not match the messages array. Re-export before syncing.');
+  }
+  const mismatched = messages.filter(message =>
+    message && message.sourceAccount != null && String(message.sourceAccount) !== expectedAccount
+  );
+  if (mismatched.length) throw new Error(path.basename(filePath) + ' contains ' + mismatched.length + ' messages tagged for another account.');
+  return messages;
+}
 
 function comparableUrl(value) {
   const raw = String(value || '').trim().replace(/^http:\/\//i, 'https://');
@@ -103,13 +129,15 @@ async function main() {
     if (!fs.existsSync(file)) throw new Error('Missing export: ' + file);
   }
 
-  console.log('[1/4] Parsing latest Account 1 export...');
+  console.log('[1/4] Validating and parsing latest Account 1 export...');
+  const manifest1 = validateExportManifest(file1, '1');
   const export1 = readExport(file1, '1');
-  const parsed1 = extractLinksFromMessages(export1.messages, '1');
+  const parsed1 = extractLinksFromMessages(export1.messages || manifest1, '1');
   const account1 = parsed1.links.map(link => ({ ...link, sourceAccount: '1' }));
   console.log('Account 1 extracted:', account1.length.toLocaleString());
 
-  console.log('[2/4] Parsing latest Account 2 export and removing cross-account duplicates...');
+  console.log('[2/4] Validating and parsing latest Account 2 export and removing cross-account duplicates...');
+  const manifest2 = validateExportManifest(file2, '2');
   const export2 = readExport(file2, '2');
   const parsed2 = extractLinksFromMessages(export2.messages, '2');
   const seen = new Set(account1.map(link => comparableUrl(link.url)));
@@ -124,21 +152,19 @@ async function main() {
   console.log('Account 2 unique additions:', account2.length.toLocaleString());
   console.log('Combined unique total:', links.length.toLocaleString());
 
-  const expectedCounts = ALLOW_DYNAMIC_COUNTS
-    ? { account1: account1.length, account2: account2.length, total: links.length }
-    : EXPECTED;
-
-  if (!ALLOW_DYNAMIC_COUNTS &&
-      (account1.length !== EXPECTED.account1 ||
-       account2.length !== EXPECTED.account2 ||
-       links.length !== EXPECTED.total)) {
-    throw new Error(
-      'Export counts changed. Expected A1=' + EXPECTED.account1 +
-      ', A2=' + EXPECTED.account2 + ', total=' + EXPECTED.total +
-      '; got A1=' + account1.length + ', A2=' + account2.length +
-      ', total=' + links.length + '. Nothing uploaded. (Re-run with --dynamic to upload new export counts.)'
-    );
+  const expectedCounts = { account1: account1.length, account2: account2.length, total: links.length };
+  if (STRICT_COUNTS) {
+    if (!EXPECTED.account1 || !EXPECTED.account2) {
+      throw new Error('Strict count mode needs SYNC_EXPECTED_ACCOUNT1 and SYNC_EXPECTED_ACCOUNT2. Fixed historical counts are no longer assumed.');
+    }
+    const expectedTotal = EXPECTED.total || EXPECTED.account1 + EXPECTED.account2;
+    if (account1.length !== EXPECTED.account1 || account2.length !== EXPECTED.account2 || links.length !== expectedTotal) {
+      throw new Error('Strict export count mismatch. Nothing uploaded. Expected A1=' + EXPECTED.account1 +
+        ', A2=' + EXPECTED.account2 + ', total=' + expectedTotal +
+        '; got A1=' + account1.length + ', A2=' + account2.length + ', total=' + links.length + '.');
+    }
   }
+  console.log('Export manifests verified. Sync uses current parsed counts; strict fixed counts:', STRICT_COUNTS ? 'ON' : 'OFF');
   if (!expectedCounts.total) throw new Error('No links extracted. Check export files and parser.');
 
   const baseInput = process.env.XLOOP_API_BASE ||

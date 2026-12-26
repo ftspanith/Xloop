@@ -119,11 +119,22 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     title: title || cleanTitleForApi(filename) || '',
     rawTitle,
     sourceChannelId: safeNum(rawEntry.sourceChannelId),
+    sourceChannelIds: Array.isArray(rawEntry.sourceChannelIds)
+      ? [...new Set(rawEntry.sourceChannelIds.map(safeNum).filter(value => Number.isSafeInteger(value) && value > 0))].slice(0, 20)
+      : (safeNum(rawEntry.sourceChannelId) > 0 ? [safeNum(rawEntry.sourceChannelId)] : []),
     sourceChannelTitle: String(rawEntry.sourceChannelTitle || '').trim().slice(0, 160),
     sourceMessageIds: Array.isArray(rawEntry.sourceMessageIds)
-      ? [...new Set(rawEntry.sourceMessageIds.map(safeNum).filter(Number.isSafeInteger))].slice(0, 20)
+      ? [...new Set(rawEntry.sourceMessageIds.map(safeNum).filter(value => Number.isSafeInteger(value) && value > 0))].slice(0, 20)
       : [],
     sourceGroupedId: String(rawEntry.sourceGroupedId || '').trim().slice(0, 80),
+    sourceGroupedIds: [...new Set([
+      ...(Array.isArray(rawEntry.sourceGroupedIds) ? rawEntry.sourceGroupedIds : []),
+      rawEntry.sourceGroupedId,
+    ].map(value => String(value || '').trim()).filter(Boolean))].slice(0, 20),
+    sourceAccounts: [...new Set([
+      ...(Array.isArray(rawEntry.sourceAccounts) ? rawEntry.sourceAccounts : []),
+      resolvedSourceAccount,
+    ].map(value => String(value || '').trim()).filter(value => ['1', '2'].includes(value)))],
     mediaFileName: String(rawEntry.mediaFileName || filename).trim().slice(0, 240),
     mediaMimeType: String(rawEntry.mediaMimeType || '').trim().slice(0, 120),
     mediaType: String(rawEntry.mediaType || '').trim().slice(0, 30),
@@ -527,7 +538,8 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
         'audioTracks', 'isRepack', 'releaseType', 'isIMAX', 'aspectRatio', 'languageType',
         'languageCount', 'runtimeMinutes', 'duration', 'certification', 'isSeries',
         'contentType', 'date', 'imdbId', 'tmdbIdHint', 'sourceAccount',
-        'sourceChannelId', 'sourceChannelTitle', 'sourceMessageIds', 'sourceGroupedId',
+        'sourceChannelId', 'sourceChannelIds', 'sourceChannelTitle', 'sourceMessageIds',
+        'sourceGroupedId', 'sourceGroupedIds', 'sourceAccounts',
         'mediaFileName', 'mediaMimeType', 'mediaType', 'mediaSizeBytes',
         'mediaDurationSeconds', 'mediaWidth', 'mediaHeight'
       ];
@@ -535,9 +547,25 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
         const existing = existingByUrl.get(incoming.url);
         if (!existing) continue;
         const set = {};
+        const unionFields = new Set(['sourceMessageIds', 'sourceChannelIds', 'sourceAccounts', 'sourceGroupedIds']);
+        const preserveFirstSourceFields = new Set(['sourceChannelId', 'sourceChannelTitle', 'sourceGroupedId', 'sourceAccount']);
         for (const field of refreshFields) {
           const value = incoming[field];
           if (value === undefined || value === null || value === '') continue;
+          if (unionFields.has(field)) {
+            const legacyPrimary = field === 'sourceMessageIds' ? existing.messageId
+              : field === 'sourceChannelIds' ? existing.sourceChannelId
+              : field === 'sourceAccounts' ? existing.sourceAccount
+              : existing.sourceGroupedId;
+            const merged = [...new Set([
+              ...(Array.isArray(existing[field]) ? existing[field] : []),
+              legacyPrimary,
+              ...(Array.isArray(value) ? value : []),
+            ].filter(item => item !== null && item !== undefined && item !== ''))].slice(0, 20);
+            if (JSON.stringify(existing[field] || []) !== JSON.stringify(merged)) set[field] = merged;
+            continue;
+          }
+          if (preserveFirstSourceFields.has(field) && existing[field] != null && existing[field] !== '') continue;
           if (Array.isArray(value) && value.length === 0) continue;
           if (JSON.stringify(existing[field] ?? null) !== JSON.stringify(value)) set[field] = value;
         }

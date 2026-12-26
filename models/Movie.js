@@ -14,9 +14,12 @@ const LinkSchema = new mongoose.Schema({
 
 const DownloadSchema = new mongoose.Schema({
   sourceChannelId: { type: Number, default: null },
+  sourceChannelIds: { type: [Number], default: [] },
   sourceChannelTitle: { type: String, default: '' },
   sourceMessageIds: { type: [Number], default: [] },
   sourceGroupedId: { type: String, default: '' },
+  sourceGroupedIds: { type: [String], default: [] },
+  sourceAccounts: { type: [String], default: [] },
   mediaFileName: { type: String, default: '' },
   mediaMimeType: { type: String, default: '' },
   mediaType: { type: String, default: '' },

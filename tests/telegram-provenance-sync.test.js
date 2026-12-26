@@ -50,3 +50,23 @@ test('poster repair scan can include the entire current catalogue and optionally
   assert.ok(movies.includes("req.query.missingOnly === 'true'"));
   assert.ok(movies.includes('hasMore: total > movies.length'));
 });
+
+
+test('replace-mode uploads are account-scoped and preserve shared cross-account URLs', () => {
+  const routes = read('routes/scrape.js');
+  assert.match(routes, /if \(!mergeMode && sourceAccount\)[\s\S]*?sourceAccounts: \{ \$not: \{ \$elemMatch: \{ \$ne: sourceAccount \} \} \}/);
+  assert.match(routes, /const replacementAccounts = \[\.\.\.new Set\(allLinks\.flatMap/);
+  assert.match(routes, /sourceAccounts: \{ \$not: \{ \$elemMatch: \{ \$nin: replacementAccounts \} \} \}/);
+  assert.doesNotMatch(routes, /deleteMany\(\{ uploadBatch: \{ \$ne: batchId \} \}\)/);
+});
+
+test('deduplicated provider URLs keep all authorized channel and account origins', () => {
+  const ingestion = read('utils/telegram-ingestion.js');
+  assert.match(ingestion, /sourceChannelIds:/);
+  assert.match(ingestion, /sourceAccounts:/);
+  assert.match(ingestion, /sourceGroupedIds:/);
+  assert.match(ingestion, /linkIndexByUrl/);
+  const pipeline = read('pipeline_full.js');
+  assert.match(pipeline, /sourceChannelIds: Array\.isArray\(item\.sourceChannelIds\)/);
+  assert.match(pipeline, /sourceAccounts: Array\.isArray\(item\.sourceAccounts\)/);
+});

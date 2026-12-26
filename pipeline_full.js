@@ -1232,11 +1232,16 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
         const newDl = {
           quality, size, filename, language, codec, hdr, audio, source, container, bitDepth, audioChannels, audioTracks,
           sourceChannelId: item.sourceChannelId || null,
+          sourceChannelIds: Array.isArray(item.sourceChannelIds) && item.sourceChannelIds.length
+            ? item.sourceChannelIds.slice(0, 20) : (item.sourceChannelId ? [Number(item.sourceChannelId)] : []),
           sourceChannelTitle: item.sourceChannelTitle || '',
           sourceMessageIds: Array.isArray(item.sourceMessageIds) && item.sourceMessageIds.length
-            ? item.sourceMessageIds.slice(0, 20)
-            : (item.messageId ? [Number(item.messageId)] : []),
+            ? item.sourceMessageIds.slice(0, 20) : (item.messageId ? [Number(item.messageId)] : []),
+          sourceAccounts: Array.isArray(item.sourceAccounts) && item.sourceAccounts.length
+            ? item.sourceAccounts.slice(0, 2) : (item.sourceAccount ? [String(item.sourceAccount)] : []),
           sourceGroupedId: item.sourceGroupedId || '',
+          sourceGroupedIds: Array.isArray(item.sourceGroupedIds) && item.sourceGroupedIds.length
+            ? item.sourceGroupedIds.slice(0, 20) : (item.sourceGroupedId ? [String(item.sourceGroupedId)] : []),
           mediaFileName: item.mediaFileName || '',
           mediaMimeType: item.mediaMimeType || '',
           mediaType: item.mediaType || '',
@@ -1293,13 +1298,15 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
                 workingDirty = true;
               }
             }
-            const mergedMessageIds = [...new Set([
-              ...(Array.isArray(duplicateDownload.sourceMessageIds) ? duplicateDownload.sourceMessageIds : []),
-              ...(Array.isArray(newDl.sourceMessageIds) ? newDl.sourceMessageIds : []),
-            ].map(Number).filter(Number.isSafeInteger))].slice(0, 20);
-            if (JSON.stringify(mergedMessageIds) !== JSON.stringify(duplicateDownload.sourceMessageIds || [])) {
-              duplicateDownload.sourceMessageIds = mergedMessageIds;
-              workingDirty = true;
+            for (const field of ['sourceMessageIds', 'sourceChannelIds', 'sourceAccounts', 'sourceGroupedIds']) {
+              const mergedValues = [...new Set([
+                ...(Array.isArray(duplicateDownload[field]) ? duplicateDownload[field] : []),
+                ...(Array.isArray(newDl[field]) ? newDl[field] : []),
+              ])].slice(0, 20);
+              if (JSON.stringify(mergedValues) !== JSON.stringify(duplicateDownload[field] || [])) {
+                duplicateDownload[field] = mergedValues;
+                workingDirty = true;
+              }
             }
             const savedPackDownload = dbRec.downloads[duplicateDownloadIndex] || {};
             for (const field of ['isSeasonPack', 'seasonStart', 'seasonEnd']) {
@@ -1419,9 +1426,13 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
                 metaSet[`downloads.${matchedIdx}.${field}`] = newDl[field];
               }
             }
-            const existingMessageIds = Array.isArray(matchedDownload.sourceMessageIds) ? matchedDownload.sourceMessageIds : [];
-            const mergedMessageIds = [...new Set([...existingMessageIds, ...(newDl.sourceMessageIds || [])].map(Number).filter(Number.isSafeInteger))].slice(0, 20);
-            if (mergedMessageIds.length !== existingMessageIds.length) metaSet[`downloads.${matchedIdx}.sourceMessageIds`] = mergedMessageIds;
+            for (const field of ['sourceMessageIds', 'sourceChannelIds', 'sourceAccounts', 'sourceGroupedIds']) {
+              const existingValues = Array.isArray(matchedDownload[field]) ? matchedDownload[field] : [];
+              const mergedValues = [...new Set([...existingValues, ...(newDl[field] || [])])].slice(0, 20);
+              if (JSON.stringify(mergedValues) !== JSON.stringify(existingValues)) {
+                metaSet[`downloads.${matchedIdx}.${field}`] = mergedValues;
+              }
+            }
             if (newDl.audioTracks.length >= 2 && (!Array.isArray(matchedDownload.audioTracks) || matchedDownload.audioTracks.length < 2)) {
               metaSet[`downloads.${matchedIdx}.audioTracks`] = newDl.audioTracks;
             }

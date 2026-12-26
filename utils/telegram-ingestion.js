@@ -221,6 +221,7 @@ function extractTelegramLinks(inputMessages, account = '1') {
   const messages     = dedupeTelegramMessages(rawMessages);
   const parseGroups  = groupTelegramAlbumMessages(messages);
   const seenUrls     = new Set();
+  const linkIndexByUrl = new Map();
   const links        = [];
   let skipped        = 0;
   let parsedMessages = 0;
@@ -282,8 +283,12 @@ function extractTelegramLinks(inputMessages, account = '1') {
             sourceMessageIds: Array.isArray(message.messageIds) && message.messageIds.length
               ? message.messageIds : [safePositiveNumber(message.id)].filter(Number.isSafeInteger),
             sourceGroupedId: String(message.grouped_id || ''),
+            sourceGroupedIds: [String(message.grouped_id || '')].filter(Boolean),
             sourceChannelId: safePositiveNumber(message.channel_id),
+            sourceChannelIds: [safePositiveNumber(message.channel_id)].filter(value => Number.isSafeInteger(value) && value > 0),
             sourceChannelTitle: String(message.channel_name || message.channel_title || '').trim().slice(0, 160),
+            sourceAccount: String(message.sourceAccount || account || '1'),
+            sourceAccounts: [String(message.sourceAccount || account || '1')].filter(value => ['1', '2'].includes(value)),
             mediaFileName: mediaFile && mediaFile.fileName || '',
             mediaMimeType: mediaFile && mediaFile.mimeType || '',
             mediaType: mediaFile && mediaFile.mediaType || '',
@@ -349,8 +354,23 @@ function extractTelegramLinks(inputMessages, account = '1') {
           return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
         });
         for (const entry of slot) {
-          if (seenUrls.has(entry.url)) continue;
+          const previousIndex = linkIndexByUrl.get(entry.url);
+          if (previousIndex !== undefined) {
+            const existing = links[previousIndex];
+            for (const field of ['sourceMessageIds', 'sourceChannelIds', 'sourceAccounts', 'sourceGroupedIds']) {
+              const merged = [...new Set([
+                ...(Array.isArray(existing[field]) ? existing[field] : []),
+                ...(Array.isArray(entry[field]) ? entry[field] : []),
+              ].filter(value => value !== null && value !== undefined && value !== ''))].slice(0, 20);
+              existing[field] = merged;
+            }
+            if (!existing.sourceChannelId && entry.sourceChannelId) existing.sourceChannelId = entry.sourceChannelId;
+            if (!existing.sourceChannelTitle && entry.sourceChannelTitle) existing.sourceChannelTitle = entry.sourceChannelTitle;
+            if (!existing.sourceGroupedId && entry.sourceGroupedId) existing.sourceGroupedId = entry.sourceGroupedId;
+            continue;
+          }
           seenUrls.add(entry.url);
+          linkIndexByUrl.set(entry.url, links.length);
           links.push(entry);
         }
       }
