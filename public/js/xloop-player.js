@@ -559,6 +559,15 @@
         throw new Error('This browser does not support DASH playback.');
       }
       const player = new shaka.Player(video);
+      // Keep a larger forward cushion for high-bitrate files while retaining
+      // only a small rolling window behind the playhead (not the whole file).
+      player.configure({
+        streaming: {
+          bufferingGoal: 45,
+          rebufferingGoal: 8,
+          bufferBehind: 30
+        }
+      });
       state.shaka = player;
       player.addEventListener('error', function () {
         if (!state.closed && token === state.loadToken) {
