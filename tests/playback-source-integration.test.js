@@ -93,6 +93,29 @@ test('Content Manager save route validates title and nested playback sources', (
   assert.match(route, /const status = e instanceof TypeError \|\| e instanceof RangeError \? 400 : 500/);
 });
 
+test('Content Manager and Movie schema support explicit MKV playback sources', () => {
+  const html = fs.readFileSync(path.join(root, 'public/admin/manager.html'), 'utf8');
+  const model = fs.readFileSync(path.join(root, 'models/Movie.js'), 'utf8');
+  const normalizer = fs.readFileSync(path.join(root, 'utils/playbackSources.js'), 'utf8');
+  assert.match(html, /option value="mkv"/);
+  assert.match(html, /MKV direct play needs a Cues index/);
+  assert.match(html, /'mkv'\.includes|\['mp4', 'webm', 'mkv', 'hls', 'dash'\]/);
+  assert.match(model, /enum: \['mp4', 'webm', 'mkv', 'hls', 'dash'\]/);
+  assert.match(normalizer, /new Set\(\['mp4', 'webm', 'mkv', 'hls', 'dash'\]\)/);
+});
+
+test('MKV player exposes all embedded chapters alongside audio, video and subtitles', () => {
+  const player = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
+  assert.match(player, /data-chapters/);
+  assert.match(player, /getChaptersTracks\(\)/);
+  assert.match(player, /getChaptersAsync\(language\)/);
+  assert.match(player, /chapterSelect\.addEventListener\('change'/);
+  assert.match(player, /video\.currentTime = chapter\.startTime/);
+  assert.match(player, /audiotrackschanged/);
+  assert.match(player, /textchanged/);
+  assert.doesNotThrow(() => new vm.Script(player), 'chapter-enabled player must parse');
+});
+
 test('watch page exposes one title-level Stream button and keeps file selection inside the picker', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
   const html = fs.readFileSync(path.join(root, 'public/watch.html'), 'utf8');
@@ -108,7 +131,6 @@ test('watch page exposes one title-level Stream button and keeps file selection 
   assert.match(html, /id="wpStreamStart"/);
   assert.doesNotMatch(watch, /data-resolve-play|dl-watch-btn|ep-watch-btn|data-xlp-play-episode/);
   assert.doesNotMatch(watch, /wpPlayConfiguredSource/);
-  assert.doesNotMatch(watch, /data-resolve-play/);
   assert.doesNotThrow(() => new vm.Script(watch), 'watch.js must parse');
 });
 
@@ -120,6 +142,18 @@ test('watch picker includes configured movie and per-file playback sources for s
   assert.match(watch, /seasonNumber|episodeLabel/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
   assert.doesNotMatch(watch, /data-xlp-play-episode/);
+});
+
+test('player controls use Cinejoy-style title overlay and 10-second seek buttons', () => {
+  const player = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public/css/xloop-player.css'), 'utf8');
+  assert.match(player, /data-player-title/);
+  assert.match(player, /data-rewind/);
+  assert.match(player, /data-forward/);
+  assert.match(player, /video\.currentTime = Math\.max\(0, \(video\.currentTime \|\| 0\) - 10\)/);
+  assert.match(player, /data-chapters/);
+  assert.match(css, /\.xlp-title-overlay/);
+  assert.match(css, /Cinejoy\/Plyr-inspired/);
 });
 
 test('player recovers stalled streams with position restore, backup switching and manual retry', () => {

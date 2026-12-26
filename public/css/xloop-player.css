@@ -530,3 +530,60 @@ body.wp-stream-picker-open { overflow: hidden; }
   box-shadow: 0 8px 28px rgba(0,0,0,.32);
 }
 .xlp-retry[hidden] { display: none !important; }
+
+
+/* Chapter labels can be longer than language/quality selectors. */
+.xlp-control-right .xlp-select[data-chapters] {
+  max-width: 190px;
+}
+@media (max-width: 680px) {
+  .xlp-control-right .xlp-select[data-chapters] {
+    max-width: 112px;
+  }
+}
+
+
+/* Cinejoy/Plyr-inspired minimal player skin. */
+#watchPlayerModal { position: relative; }
+#watchPlayerModal .wp-player-header { position:absolute; z-index:12; top:9px; right:10px; min-height:0; padding:0; background:transparent; border:0; pointer-events:none; }
+#watchPlayerModal .wp-player-title { display:none; }
+#watchPlayerModal .wp-close-btn { min-height:32px; padding:6px 11px; color:rgba(255,255,255,.9); background:rgba(0,0,0,.38); border:1px solid rgba(255,255,255,.12); border-radius:99px; backdrop-filter:blur(6px); pointer-events:auto; }
+.xlp-player { --xlp-accent:#fff; }
+.xlp-stage { background:#000; }
+.xlp-title-overlay { position:absolute; z-index:5; top:17px; left:50%; width:min(78%,720px); overflow:hidden; transform:translateX(-50%); color:rgba(255,255,255,.94); font-size:clamp(.72rem,1.35vw,.9rem); font-weight:650; text-align:center; text-overflow:ellipsis; white-space:nowrap; text-shadow:0 1px 5px rgba(0,0,0,.95); pointer-events:none; }
+.xlp-controls { padding:34px clamp(12px,2vw,22px) 12px; background:linear-gradient(transparent,rgba(0,0,0,.86) 42%); }
+.xlp-seek { height:3px; background:rgba(255,255,255,.42); }
+.xlp-seek::-webkit-slider-thumb { width:10px; height:10px; border:1px solid rgba(255,255,255,.95); background:#fff; }
+.xlp-seek::-moz-range-thumb { width:8px; height:8px; border:1px solid rgba(255,255,255,.95); background:#fff; }
+.xlp-buffered { height:2px; margin-top:-2px; }
+.xlp-buffered span { background:rgba(255,255,255,.62); }
+.xlp-control-row { padding-top:8px; gap:12px; }
+.xlp-control-group { gap:9px; }
+.xlp-control { min-width:28px; height:30px; padding:0 5px; color:rgba(255,255,255,.9); border-radius:4px; font-size:.9rem; }
+.xlp-control:hover { color:#fff; background:rgba(255,255,255,.1); }
+.xlp-skip { min-width:36px; font-size:.69rem; font-weight:700; }
+.xlp-volume { width:62px; accent-color:#fff; }
+.xlp-time { color:rgba(255,255,255,.86); font-size:.71rem; }
+.xlp-select { max-width:126px; height:29px; padding:0 20px 0 7px; color:rgba(255,255,255,.92); background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); border-radius:5px; font-size:.69rem; }
+.xlp-select:focus-visible,.xlp-control:focus-visible { outline:1px solid rgba(255,255,255,.9); outline-offset:2px; }
+.xlp-center-play { width:55px; height:55px; color:#fff; background:rgba(0,0,0,.42); border:1px solid rgba(255,255,255,.48); box-shadow:0 4px 22px rgba(0,0,0,.35); }
+.xlp-center-play:hover { background:rgba(0,0,0,.7); }
+@media (max-width:680px) {
+ #watchPlayerModal .wp-player-header { top:7px; right:7px; padding:0; }
+ #watchPlayerModal .wp-close-btn { min-height:28px; padding:5px 9px; }
+ .xlp-title-overlay { top:11px; width:calc(100% - 74px); font-size:.69rem; }
+ .xlp-controls { padding:28px 9px 8px; }
+ .xlp-control-row { align-items:center; gap:5px; }
+ .xlp-control-group { gap:3px; }
+ .xlp-skip { min-width:30px; padding:0 2px; font-size:.62rem; }
+ .xlp-volume { width:45px; }
+ .xlp-time { font-size:.62rem; }
+ .xlp-select { max-width:80px; height:27px; padding:0 15px 0 5px; font-size:.62rem; }
+ .xlp-control-right { gap:2px; }
+ .xlp-center-play { width:48px; height:48px; }
+}
+@media (max-width:390px) {
+ .xlp-control-row { flex-wrap:wrap; }
+ .xlp-control-right { width:100%; justify-content:flex-end; }
+ .xlp-volume { display:none; }
+}
