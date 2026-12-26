@@ -77,6 +77,17 @@ function mergeDownloads(documents) {
           target.links.push({ ...link });
         }
       }
+      const targetPlaybackSources = Array.isArray(target.playbackSources) ? target.playbackSources : [];
+      const incomingPlaybackSources = Array.isArray(download.playbackSources) ? download.playbackSources : [];
+      const knownPlaybackUrls = new Set(targetPlaybackSources.map(source => String(source?.url || '')).filter(Boolean));
+      for (const source of incomingPlaybackSources) {
+        const url = String(source?.url || '').trim();
+        if (url && !knownPlaybackUrls.has(url)) {
+          targetPlaybackSources.push({ ...source });
+          knownPlaybackUrls.add(url);
+        }
+      }
+      target.playbackSources = targetPlaybackSources;
       if ((!target.audioTracks || !target.audioTracks.length) && download.audioTracks?.length) {
         target.audioTracks = download.audioTracks;
       }
