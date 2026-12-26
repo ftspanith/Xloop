@@ -508,9 +508,9 @@ async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
 
   for (const nd of normalizedIncoming) {
     const freshLinks = nd.links.filter(l => !existingUrls.has(l.url));
-    if (!freshLinks.length) continue;
 
-    // Group into same release slot ONLY when exact filename matches, or full signature matches
+    // Match the same release slot even when this update only adds playback
+    // sources (for example, a TV episode with no download-host link).
     const slot = existing.find(d => {
       const oldName = String(d.filename || '').trim().toLowerCase();
       const newName = String(nd.filename || '').trim().toLowerCase();
@@ -528,13 +528,31 @@ async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
       );
     });
 
-    if (slot) {
-      slot.links = [...(slot.links || []), ...freshLinks];
-    } else {
-      existing.push({ ...nd, links: freshLinks });
+    const incomingSources = Array.isArray(nd.playbackSources) ? nd.playbackSources : [];
+    const target = slot || ((freshLinks.length || incomingSources.length)
+      ? { ...nd, links: [] }
+      : null);
+    if (!target) continue;
+
+    if (freshLinks.length) {
+      target.links = [...(target.links || []), ...freshLinks];
+      freshLinks.forEach(link => existingUrls.add(link.url));
+      addedLinks += freshLinks.length;
     }
-    freshLinks.forEach(l => existingUrls.add(l.url));
-    addedLinks += freshLinks.length;
+
+    if (incomingSources.length) {
+      const existingSources = Array.isArray(target.playbackSources) ? target.playbackSources : [];
+      const sourceUrls = new Set(existingSources.map(source => String(source?.url || '')).filter(Boolean));
+      for (const source of incomingSources) {
+        if (source.url && !sourceUrls.has(source.url)) {
+          existingSources.push(source);
+          sourceUrls.add(source.url);
+        }
+      }
+      target.playbackSources = existingSources;
+    }
+
+    if (!slot) existing.push(target);
   }
 
   doc.downloads = existing;
