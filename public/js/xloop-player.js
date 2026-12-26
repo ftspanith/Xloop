@@ -72,6 +72,8 @@
         continuityId: String(raw.continuityId || '').slice(0, 96),
         durationSeconds: Number.isFinite(Number(raw.durationSeconds)) && Number(raw.durationSeconds) > 0
           ? Number(raw.durationSeconds) : null,
+        audioInfo: String(raw.audioInfo || '').slice(0, 160),
+        videoInfo: String(raw.videoInfo || '').slice(0, 120),
         subtitles: subtitles
       };
     }).filter(Boolean);
@@ -219,6 +221,12 @@
     state.loading.hidden = !loading;
   }
 
+  function setTrackStatus(state, message) {
+    if (!state || !state.trackStatus) return;
+    state.trackStatus.textContent = message || '';
+    state.trackStatus.hidden = !message;
+  }
+
   function destroyEngines(state) {
     if (!state) return;
     if (state.hls) {
@@ -342,6 +350,21 @@
     state.shakaVideoTracks = (player.getVideoTracks ? player.getVideoTracks() : []) || [];
     state.shakaTextTracks = ((player.getTextTracks ? player.getTextTracks() : []) || [])
       .filter(track => track && track.kind !== 'chapters' && track.kind !== 'metadata');
+
+    const trackWarnings = [];
+    if (state.source && state.source.type === 'mkv') {
+      if (/DTS|TRUEHD/i.test(state.source.audioInfo || '')) {
+        trackWarnings.push(state.shakaAudioTracks.length
+          ? 'Release metadata indicates DTS/TrueHD; playback depends on the browser decoder. If there is no sound, this audio needs AAC/Opus conversion.'
+          : 'DTS/DTS-HD/TrueHD audio is not browser-compatible here. A server-side AAC/Opus conversion is required.');
+      } else if (!state.shakaAudioTracks.length) {
+        trackWarnings.push('No browser-compatible audio track was detected. DTS/DTS-HD/TrueHD tracks need AAC/Opus conversion.');
+      }
+      if (!state.shakaTextTracks.length) {
+        trackWarnings.push('No browser-readable text subtitles were detected. PGS/VobSub image subtitles need conversion to SRT/WebVTT or burn-in.');
+      }
+    }
+    setTrackStatus(state, trackWarnings.join(' '));
 
     resetSelect(state.audioSelect, 'Audio', false);
     state.shakaAudioTracks.forEach((track, index) => {
@@ -606,6 +629,7 @@
           '<video class="xlp-video" playsinline preload="metadata" disablepictureinpicture></video>',
           '<div class="xlp-loading" aria-live="polite"><span class="xlp-spinner"></span><span>Preparing stream…</span></div>',
           '<div class="xlp-notice" role="status" aria-live="polite" hidden></div>',
+          '<div class="xlp-track-status" data-track-status role="status" aria-live="polite" hidden></div>',
           '<button class="xlp-center-play" type="button" aria-label="Play">▶</button>',
           '<div class="xlp-controls">',
             '<input class="xlp-seek" data-seek type="range" min="0" max="0" value="0" step="0.1" aria-label="Seek video">',
@@ -807,6 +831,7 @@
       video: wrap.querySelector('.xlp-video'),
       loading: wrap.querySelector('.xlp-loading'),
       notice: wrap.querySelector('.xlp-notice'),
+      trackStatus: wrap.querySelector('[data-track-status]'),
       centerPlay: wrap.querySelector('.xlp-center-play'),
       playButton: wrap.querySelector('[data-play]'),
       seek: wrap.querySelector('[data-seek]'),
