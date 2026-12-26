@@ -35,11 +35,12 @@ test('normalizes only valid HTTPS media sources and safe subtitle URLs', () => {
 });
 
 test('automatic failover requires an explicit continuity ID and matching duration', () => {
-  const first = { continuityId: 'content-v1', durationSeconds: 7200 };
-  assert.equal(isCompatibleFailover(first, { continuityId: 'content-v1', durationSeconds: 7200.8 }), true);
-  assert.equal(isCompatibleFailover(first, { continuityId: 'content-v1', durationSeconds: 7204 }), false);
-  assert.equal(isCompatibleFailover(first, { continuityId: 'other-content', durationSeconds: 7200 }), false);
-  assert.equal(isCompatibleFailover(first, { durationSeconds: 7200 }), false);
+  const first = { type: 'hls', continuityId: 'content-v1', durationSeconds: 7200 };
+  assert.equal(isCompatibleFailover(first, { type: 'hls', continuityId: 'content-v1', durationSeconds: 7200.8 }), true);
+  assert.equal(isCompatibleFailover(first, { type: 'hls', continuityId: 'content-v1', durationSeconds: 7204 }), false);
+  assert.equal(isCompatibleFailover(first, { type: 'hls', continuityId: 'other-content', durationSeconds: 7200 }), false);
+  assert.equal(isCompatibleFailover(first, { type: 'hls', durationSeconds: 7200 }), false);
+  assert.equal(isCompatibleFailover(first, { type: 'mp4', continuityId: 'content-v1', durationSeconds: 7200 }), false);
 });
 
 test('formats time consistently for short and long media', () => {
