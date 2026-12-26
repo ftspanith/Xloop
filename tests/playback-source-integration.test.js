@@ -93,6 +93,18 @@ test('Content Manager save route validates title and nested playback sources', (
   assert.match(route, /const status = e instanceof TypeError \|\| e instanceof RangeError \? 400 : 500/);
 });
 
+test('watch download rows expose resolver-backed Play only for eligible file links and use the resolver endpoint', () => {
+  const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
+  assert.match(watch, /data-resolve-play/);
+  assert.match(watch, /fetch\('\\/api\\/downloads\\/resolve'/);
+  assert.match(watch, /normalizeResolvedSources\(payload, originalUrl\)/);
+  assert.match(watch, /!row\.isSeasonPack/);
+  assert.match(watch, /isSeriesDownloadList \|\| Number\(row\.episode\) > 0/);
+  assert.match(watch, /video\/x-matroska|MKV, AVI and archive files stay download-only/);
+  assert.match(watch, /window\.XloopPlayer\.open\(/);
+  assert.doesNotThrow(() => new vm.Script(watch), 'watch.js must parse');
+});
+
 test('watch page opens configured movie and episode sources, never download-host links', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
   assert.match(watch, /window\.XloopPlayer\.normalizeSources\(data\.playbackSources\)/);
