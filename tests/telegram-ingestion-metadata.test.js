@@ -11,7 +11,7 @@ test('preserves complete filename metadata for the MongoDB importer', () => {
     date: '2024-02-01',
     text: [
       'Sample Movie (2023)',
-      'Sample.Movie.2023.1080p.WEB-DL.HEVC.10bit.DDP5.1.mkv',
+      'Sample.Movie.2023.1080p.WEB-DL.HEVC.10bit.DDP5.1.English.mkv',
       'https://gdflix.dev/file/metadata-test',
     ].join('\n'),
   };
