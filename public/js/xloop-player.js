@@ -581,6 +581,17 @@
     state.video.load();
     state.sourceSelect.value = String(index);
     rebuildSubtitleMenu(state, nextSource);
+    state.shakaAudioTracks = [];
+    state.shakaVideoTracks = [];
+    state.shakaTextTracks = [];
+    state.shakaChapters = [];
+    resetSelect(state.audioSelect, 'Audio', false);
+    resetSelect(state.videoSelect, 'Video', false);
+    resetSelect(state.chapterSelect, 'Chapters', true);
+    state.audioSelect.hidden = true;
+    state.videoSelect.hidden = true;
+    state.chapterSelect.hidden = true;
+    setTrackStatus(state, '');
     setNotice(state, opts.automatic ? 'Backup selected. Restoring playback position…' : '', opts.automatic ? 'success' : '');
     setLoading(state, true);
     state.stage.dataset.sourceType = nextSource.type;
