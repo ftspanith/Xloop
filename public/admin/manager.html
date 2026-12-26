@@ -120,6 +120,24 @@
     .modal-close:hover { color: var(--text); border-color: var(--accent); }
     .modal-title { font-size: 1.2rem; font-weight: 800; margin-bottom: 24px; }
 
+    /* Playback source editor — separate from download-host URLs. */
+    .playback-editor { margin:16px 0; padding:14px; border:1px solid rgba(96,165,250,.24); border-radius:10px; background:rgba(59,130,246,.045); }
+    .playback-editor-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+    .playback-editor-title { font-size:.9rem; font-weight:800; color:var(--text); }
+    .playback-editor-hint { color:var(--muted); font-size:.76rem; line-height:1.5; margin:0 0 12px; }
+    .playback-source-list { display:grid; gap:10px; }
+    .playback-source-card { padding:12px; border:1px solid var(--border); border-radius:9px; background:rgba(0,0,0,.16); }
+    .playback-source-card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:9px; font-size:.77rem; font-weight:800; color:#93c5fd; }
+    .playback-source-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+    .playback-source-field { min-width:0; }
+    .playback-source-field.full { grid-column:1/-1; }
+    .playback-source-field label { display:block; margin:0 0 5px; color:var(--muted); font-size:.68rem; font-weight:700; }
+    .playback-source-field input,.playback-source-field select { box-sizing:border-box; width:100%; min-width:0; margin:0; padding:8px 9px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:.76rem; }
+    .playback-add-btn { margin-top:9px; min-height:32px; padding:0 11px; border:1px solid rgba(96,165,250,.32); border-radius:7px; background:rgba(59,130,246,.1); color:#bfdbfe; font-size:.75rem; font-weight:800; cursor:pointer; }
+    .playback-download-sources { margin-top:12px; padding:10px; border:1px dashed rgba(96,165,250,.25); border-radius:8px; }
+    .playback-download-title { margin-bottom:7px; color:#bfdbfe; font-size:.74rem; font-weight:800; }
+    @media(max-width:600px) { .playback-source-grid { grid-template-columns:1fr; } .playback-source-field.full { grid-column:auto; } }
+
     /*  Download list in edit modal  */
     .dl-item { background: var(--surface2); border: 1px solid var(--border); border-radius: 9px; padding: 14px; margin-bottom: 10px; }
     .dl-item-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -502,6 +520,16 @@
     <div class="form-group" style="margin-top:14px;">
       <label>Stream Embed URL (iframe src)</label>
       <input type="text" id="edit-stream" placeholder="https://...">
+    </div>
+
+    <div class="playback-editor">
+      <div class="playback-editor-head">
+        <div class="playback-editor-title">Movie / Title Playback Sources</div>
+        <button class="playback-add-btn" type="button" onclick="addPlaybackSource('movie')">+ Add stream source</button>
+      </div>
+      <p class="playback-editor-hint">Direct HTTPS media only: MP4, WebM, HLS (.m3u8) or DASH (.mpd). Do not paste a watch-page URL or download-host page here. The first source starts first; viewers can switch sources in the player.</p>
+      <div id="edit-playback-sources" class="playback-source-list"></div>
+      <p class="playback-editor-hint" style="margin:10px 0 0;">Backup sources should be the same cut, same format and same timeline. Give matching backups the same Continuity ID and duration (seconds) for safe automatic failover.</p>
     </div>
 
     <div class="form-row" style="margin-top:14px;">
@@ -1002,6 +1030,8 @@ function openEdit(movie) {
   document.getElementById('edit-duration').value = movie.duration || '';
   document.getElementById('edit-genre').value = (movie.genre || []).join(', ');
   document.getElementById('edit-stream').value = movie.streamEmbed || '';
+  movie.playbackSources = Array.isArray(movie.playbackSources) ? movie.playbackSources : [];
+  document.getElementById('edit-playback-sources').innerHTML = renderPlaybackSourceRows(movie.playbackSources, 'movie');
   document.getElementById('edit-featured').checked = !!movie.isFeatured;
   document.getElementById('edit-trending').checked = !!movie.isTrending;
 
@@ -1024,12 +1054,26 @@ function openEdit(movie) {
           </div>
         `).join('')}
       </div>
+
+      ${((movie.type === 'series' || movie.type === 'anime' || (d.playbackSources || []).length) ? `
+      <div class="playback-download-sources">
+        <div class="playback-editor-head">
+          <div class="playback-download-title">Episode / File Playback Sources</div>
+          <button class="playback-add-btn" type="button" onclick="addPlaybackSource('download', ${di})">+ Add stream</button>
+        </div>
+        <div id="dl-playback-${di}" class="playback-source-list"></div>
+      </div>` : '')}
       <div class="add-link-row" style="margin-top:8px;">
         <input type="text" placeholder="Add URL to this file..." id="extra-url-${di}">
         <button class="btn btn-green btn-sm" onclick="addExtraLink(${di})">+ URL</button>
       </div>
     </div>
   `).join('') || '<p style="color:var(--muted);font-size:0.85rem;">No downloads yet.</p>';
+  (movie.downloads || []).forEach((download, di) => {
+    download.playbackSources = Array.isArray(download.playbackSources) ? download.playbackSources : [];
+    const sourceRoot = document.getElementById('dl-playback-' + di);
+    if (sourceRoot) sourceRoot.innerHTML = renderPlaybackSourceRows(download.playbackSources, 'download', di);
+  });
 
   hideStatus('edit-status');
   document.getElementById('edit-modal').classList.add('open');
