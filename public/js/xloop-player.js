@@ -723,7 +723,7 @@
           '<button class="xlp-center-play" type="button" aria-label="Play">▶</button>',
           '<div class="xlp-gesture-hud" data-gesture-hud aria-live="polite" hidden><span class="xlp-gesture-icon" data-gesture-icon>☼</span><span class="xlp-gesture-label" data-gesture-label>Brightness</span><span class="xlp-gesture-meter"><i data-gesture-meter></i></span><b data-gesture-value>100%</b></div>',
           '<div class="xlp-skip-flash" data-skip-flash aria-live="polite" hidden></div>',
-          '<div class="xlp-controls">
+          '<div class="xlp-controls">',
             '<input class="xlp-seek" data-seek type="range" min="0" max="0" value="0" step="0.1" aria-label="Seek video">',
             '<div class="xlp-buffered"><span></span></div>',
             '<div class="xlp-control-row">',
