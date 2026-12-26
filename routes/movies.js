@@ -459,6 +459,7 @@ router.get('/:id', async (req, res) => {
 function normalizeIncomingDownloads(downloads = []) {
   return (Array.isArray(downloads) ? downloads : [])
     .map(dl => {
+      const playbackSources = normalizePlaybackSources(dl.playbackSources || []);
       const links = (Array.isArray(dl.links) ? dl.links : [])
         .map(l => {
           const url = normalizeGdflixUrl(String(l?.url || '').trim()) || String(l?.url || '').trim();
@@ -473,16 +474,14 @@ function normalizeIncomingDownloads(downloads = []) {
           };
         })
         .filter(Boolean);
-      if (!links.length) return null;
+      if (!links.length && !playbackSources.length) return null;
       return {
         ...dl,
         quality: dl.quality || '1080p',
         size: String(dl.size || '').trim(),
         filename: String(dl.filename || '').trim(),
         language: String(dl.language || '').trim(),
-        playbackSources: Array.isArray(dl.playbackSources)
-          ? normalizePlaybackSources(dl.playbackSources)
-          : [],
+        playbackSources,
         codec: dl.codec || undefined,
         hdr: dl.hdr || undefined,
         audio: dl.audio || undefined,
