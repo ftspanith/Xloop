@@ -15,12 +15,15 @@ test('infers supported media types from file extensions', () => {
   assert.equal(inferType('https://cdn.example/list.m3u8'), 'hls');
   assert.equal(inferType('https://cdn.example/manifest.mpd'), 'dash');
   assert.equal(inferType('https://cdn.example/video.webm'), 'webm');
+  assert.equal(inferType('https://cdn.example/video.mkv?token=x'), 'mkv');
+  assert.equal(inferType('https://cdn.example/movie.mkv', 'matroska'), 'mkv');
   assert.equal(inferType('https://cdn.example/unknown.bin'), '');
 });
 
 test('normalizes only valid HTTPS media sources and safe subtitle URLs', () => {
   const result = normalizeSources([
     { url: 'https://cdn.example/movie.mp4', label: '1080p', continuityId: 'movie-a' },
+    { url: 'https://cdn.example/movie.mkv', label: 'MKV original', type: 'mkv' },
     { url: 'http://untrusted.example/movie.mp4' },
     { url: 'javascript:alert(1)', type: 'mp4' },
     { url: 'https://user:pass@cdn.example/movie.mp4', type: 'mp4' },
@@ -30,9 +33,10 @@ test('normalizes only valid HTTPS media sources and safe subtitle URLs', () => {
     ] }
   ], 'https://xloop.example/watch.html');
 
-  assert.equal(result.length, 2);
+  assert.equal(result.length, 3);
   assert.equal(result[0].type, 'mp4');
-  assert.equal(result[1].subtitles.length, 1);
+  assert.equal(result[1].type, 'mkv');
+  assert.equal(result[2].subtitles.length, 1);
 });
 
 test('automatic failover requires an explicit continuity ID and matching duration', () => {
@@ -79,7 +83,7 @@ test('resolver output opens only verified range-enabled MP4 and WebM mirrors', (
   assert.equal(isCompatibleFailover(sources[0], sources[1]), true);
 });
 
-test('resolver output does not expose MKV or non-range responses as browser-playable streams', () => {
+test('resolver output exposes a verified range-enabled MKV to the Matroska engine', () => {
   const mkv = normalizeResolvedSources({
     verified: true,
     resolvedUrl: 'https://edge.example/movie.mkv',
@@ -107,12 +111,13 @@ test('resolver output does not expose MKV or non-range responses as browser-play
     contentLength: 9000000,
     contentType: 'video/mp4'
   }, 'https://gdflix.example/file/unverified');
-  assert.deepEqual(mkv, []);
+  assert.equal(mkv.length, 1);
+  assert.equal(mkv[0].type, 'mkv');
   assert.deepEqual(nonRange, []);
   assert.deepEqual(unverified, []);
 });
 
-test('resolver media output rejects insecure URLs and only allows HTML5-native formats', () => {
+test('resolver media output rejects insecure URLs and allows supported player formats', () => {
   const insecure = normalizeResolvedSources({
     verified: true,
     resolvedUrl: 'http://edge.example/movie.mp4',
@@ -134,6 +139,22 @@ test('resolver media output rejects insecure URLs and only allows HTML5-native f
   assert.deepEqual(insecure, []);
   assert.equal(webm.length, 1);
   assert.equal(webm[0].type, 'webm');
+});
+
+test('MKV playback is wired to Shaka experimental Matroska with separate track selectors', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/xloop-player.js'), 'utf8');
+  assert.match(source, /shaka-player@5\.4\.0\/dist\/shaka-player\.experimental\.js/);
+  assert.match(source, /player\.load\(source\.url, null, source\.type === 'mkv' \? 'video\/x-matroska'/);
+  assert.match(source, /data-audio/);
+  assert.match(source, /data-video/);
+  assert.match(source, /data-subtitles/);
+  assert.match(source, /data-chapters/);
+  assert.match(source, /selectAudioTrack\(track\)/);
+  assert.match(source, /selectVideoTrack\(track, true\)/);
+  assert.match(source, /selectTextTrack\(track \|\| null\)/);
+  assert.match(source, /getChaptersAsync\(language\)/);
 });
 
 test('formats time consistently for short and long media', () => {
