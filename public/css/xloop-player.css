@@ -1,0 +1,241 @@
+/* XLOOP player — isolated styles; loaded only on the watch page. */
+#watchPlayerModal .wp-player-wrap {
+  min-height: 0;
+  overflow: hidden;
+  background: #050505;
+}
+#watchPlayerModal .wp-player-header {
+  min-height: 54px;
+  padding: 10px clamp(12px, 2.5vw, 28px);
+  gap: 12px;
+  background: rgba(8, 8, 10, .96);
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+#watchPlayerModal .wp-player-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#watchPlayerModal .wp-close-btn {
+  flex: 0 0 auto;
+}
+.xlp-player {
+  --xlp-accent: #e50914;
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  color: #fff;
+  background: #050505;
+  outline: none;
+}
+.xlp-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(32, 24, 26, .28), transparent 55%),
+    #050505;
+}
+.xlp-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.xlp-loading {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  color: rgba(255,255,255,.78);
+  font-size: .86rem;
+  pointer-events: none;
+  background: rgba(0,0,0,.18);
+}
+.xlp-loading[hidden], .xlp-notice[hidden], .xlp-center-play[hidden] {
+  display: none !important;
+}
+.xlp-spinner {
+  width: 38px;
+  height: 38px;
+  border: 3px solid rgba(255,255,255,.2);
+  border-top-color: var(--xlp-accent);
+  border-radius: 50%;
+  animation: xlp-spin .8s linear infinite;
+}
+@keyframes xlp-spin { to { transform: rotate(360deg); } }
+.xlp-notice {
+  position: absolute;
+  z-index: 5;
+  top: 18px;
+  left: 50%;
+  max-width: min(560px, calc(100% - 28px));
+  padding: 10px 15px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 12px;
+  color: rgba(255,255,255,.94);
+  background: rgba(18,18,20,.9);
+  box-shadow: 0 10px 36px rgba(0,0,0,.35);
+  font-size: .83rem;
+  line-height: 1.4;
+  text-align: center;
+}
+.xlp-notice.is-success { border-color: rgba(58,190,120,.28); }
+.xlp-notice.is-error { border-color: rgba(229,9,20,.45); color: #ffe1e3; }
+.xlp-center-play {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 66px;
+  height: 66px;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255,255,255,.3);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(229,9,20,.88);
+  box-shadow: 0 8px 34px rgba(0,0,0,.45);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+.xlp-center-play:hover { background: #f01823; transform: translate(-50%, -50%) scale(1.04); }
+.xlp-controls {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 34px clamp(12px, 2vw, 24px) 14px;
+  background: linear-gradient(transparent, rgba(0,0,0,.92) 35%);
+}
+.xlp-seek {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin: 0;
+  appearance: none;
+  border-radius: 99px;
+  outline: none;
+  background: rgba(255,255,255,.3);
+  cursor: pointer;
+}
+.xlp-seek::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  appearance: none;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--xlp-accent);
+  box-shadow: 0 1px 5px rgba(0,0,0,.5);
+}
+.xlp-seek::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--xlp-accent);
+}
+.xlp-buffered {
+  height: 3px;
+  margin-top: -3px;
+  pointer-events: none;
+  background: transparent;
+}
+.xlp-buffered span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 99px;
+  background: rgba(255,255,255,.38);
+  transition: width .15s linear;
+}
+.xlp-control-row, .xlp-control-group {
+  display: flex;
+  align-items: center;
+}
+.xlp-control-row {
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 11px;
+}
+.xlp-control-group { gap: 10px; min-width: 0; }
+.xlp-control-right { margin-left: auto; }
+.xlp-control {
+  display: inline-grid;
+  min-width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 8px;
+  color: rgba(255,255,255,.92);
+  background: transparent;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.xlp-control:hover { color: #fff; background: rgba(255,255,255,.13); }
+.xlp-volume { width: 76px; accent-color: var(--xlp-accent); }
+.xlp-time {
+  color: rgba(255,255,255,.78);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.xlp-select {
+  max-width: 132px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: 8px;
+  color: rgba(255,255,255,.92);
+  background: rgba(25,25,28,.9);
+  font: inherit;
+  font-size: .75rem;
+  outline: none;
+}
+.xlp-select:focus-visible, .xlp-control:focus-visible, .xlp-center-play:focus-visible, .xlp-seek:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+@media (max-width: 680px) {
+  #watchPlayerModal .wp-player-header { min-height: 48px; padding: 8px 10px; }
+  #watchPlayerModal .wp-close-btn { padding: 7px 11px; }
+  .xlp-player { min-height: 190px; }
+  .xlp-controls { padding: 28px 10px 9px; }
+  .xlp-control-row { align-items: flex-start; gap: 7px; }
+  .xlp-control-group { gap: 5px; }
+  .xlp-control-right { flex-wrap: wrap; justify-content: flex-end; }
+  .xlp-volume { width: 52px; }
+  .xlp-time { font-size: .67rem; }
+  .xlp-select { max-width: 102px; height: 30px; padding: 0 6px; font-size: .68rem; }
+  .xlp-control { min-width: 29px; height: 30px; padding: 0 5px; }
+  .xlp-center-play { width: 56px; height: 56px; }
+  .xlp-notice { top: 10px; font-size: .75rem; }
+}
+@media (max-width: 390px) {
+  .xlp-volume { display: none; }
+  .xlp-control-right { gap: 3px; }
+  .xlp-select { max-width: 86px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xlp-spinner { animation: none; }
+  .xlp-buffered span { transition: none; }
+}
