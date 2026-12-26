@@ -576,7 +576,8 @@
     const previousSource = state.sources[state.index];
     const nextSource = state.sources[index];
     const canResume = opts.resumeAt != null &&
-      (previousSource && isCompatibleFailover(previousSource, nextSource));
+      (previousSource && (previousSource === nextSource ||
+        isCompatibleFailover(previousSource, nextSource)));
     const resumeAt = canResume ? Math.max(0, Number(opts.resumeAt) || 0) : 0;
     const token = ++state.loadToken;
     state.lastProgressAt = Date.now();
