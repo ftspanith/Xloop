@@ -499,7 +499,28 @@ test('download verification accepts chunked binary file bodies without Content-L
   assert.equal(responseLooksLikeDownload(200, {
     'content-type': 'video/mp4',
     'transfer-encoding': 'chunked',
-  }, Buffer.alloc(1024, 1)), false, 'inline media should not be treated as a direct download');
+  }, Buffer.alloc(1024, 1)), false, 'inline media without a range response is not eligible');
+
+  const mp4Sample = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  assert.equal(responseLooksLikeDownload(206, {
+    'content-type': 'video/mp4',
+    'content-range': 'bytes 0-11/1200000',
+    'content-length': '12',
+  }, mp4Sample), true, 'inline MP4 with a valid Content-Range should pass');
+
+  const webmSample = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x86, 0x81]);
+  assert.equal(responseLooksLikeDownload(206, {
+    'content-type': 'video/webm',
+    'content-range': 'bytes 0-7/1200000',
+    'content-length': '8',
+    'content-disposition': 'inline; filename="movie.webm"',
+  }, webmSample), true, 'inline WebM with a valid Content-Range should pass');
+
+  assert.equal(responseLooksLikeDownload(206, {
+    'content-type': 'video/mp4',
+    'content-range': 'bytes 0-11/1200000',
+    'content-length': '12',
+  }, Buffer.from('<html>error')), false, 'HTML bodies must not pass as ranged media');
   assert.equal(responseLooksLikeDownload(200, {
     'content-type': 'video/mp4',
     'content-disposition': 'attachment; filename="movie.mkv"',
