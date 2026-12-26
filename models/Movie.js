@@ -24,6 +24,7 @@ const DownloadSchema = new mongoose.Schema({
   mediaMimeType: { type: String, default: '' },
   mediaType: { type: String, default: '' },
   mediaSizeBytes: { type: Number, default: null },
+  mediaSizeLabel: { type: String, default: '' },
   mediaDurationSeconds: { type: Number, default: null },
   mediaWidth: { type: Number, default: null },
   mediaHeight: { type: Number, default: null },
@@ -39,6 +40,7 @@ const DownloadSchema = new mongoose.Schema({
   bitDepth: { type: String },
   audioChannels: { type: String },
   language: { type: String },
+  languages: { type: [String], default: [] },
   codec:    { type: String },  // AV1, HEVC, H.264, Other
   hdr:      { type: String },  // Dolby Vision, HDR10+, HDR10, HDR, SDR
   audio:    { type: String },  // Atmos, TrueHD, DTS:X, DTS-HD MA, DTS, EAC3, DD, AAC, FLAC

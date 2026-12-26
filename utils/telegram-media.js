@@ -7,6 +7,15 @@ function safePositiveNumber(value) {
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
+function formatMediaSize(bytes) {
+  const value = safePositiveNumber(bytes);
+  if (value === null || value <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
+  const amount = value / Math.pow(1024, exponent);
+  return (exponent === 0 ? String(Math.round(amount)) : amount.toFixed(amount >= 100 ? 0 : 2)) + ' ' + units[exponent];
+}
+
 function safeIdentifier(value) {
   if (value === null || value === undefined || value === '') return '';
   try { return String(value.toString ? value.toString() : value).trim(); } catch (_) { return ''; }
@@ -58,7 +67,7 @@ function extractTelegramMediaMetadata(message) {
           : '';
 
   if (!fileName && !mimeType && sizeBytes === null && durationSeconds === null && width === null && height === null && !groupedId && !mediaType) return null;
-  return { fileName, mimeType, mediaType, sizeBytes, durationSeconds, width, height, groupedId };
+  return { fileName, mimeType, mediaType, sizeBytes, sizeLabel: formatMediaSize(sizeBytes), durationSeconds, width, height, groupedId };
 }
 
 function extractTelegramAlbumId(message) {
@@ -68,6 +77,7 @@ function extractTelegramAlbumId(message) {
 
 module.exports = {
   safePositiveNumber,
+  formatMediaSize,
   safeIdentifier,
   getTelegramDocument,
   extractTelegramMediaMetadata,

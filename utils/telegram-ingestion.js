@@ -15,6 +15,7 @@
 const {
   parseMessageBlock, splitMultiTitleMessage, classifyUrl, isJunkTitle, isGenericTitleCandidate,
   cleanTitleForApi, normalizeGdflixUrl, isKnownProviderHost, pickBestTitleFromSources,
+  detectAllLanguages, classifyLanguages,
 } = require('./parser');
 const { extractTelegramMediaMetadata, extractTelegramAlbumId, safePositiveNumber } = require('./telegram-media');
 
@@ -266,8 +267,15 @@ function extractTelegramLinks(inputMessages, account = '1') {
       const slots = new Map();
       for (let downloadIndex = 0; downloadIndex < parsed.downloads.length; downloadIndex++) {
         const download = parsed.downloads[downloadIndex];
-        const language = download.language || parsed.language || '';
         const mediaFile = matchTelegramMediaFile(download, message.mediaFiles, downloadIndex, parsed.downloads.length);
+        const languageContext = [download.filename, mediaFile && mediaFile.fileName, resolvedRawTitle, blockText].filter(Boolean).join(' ');
+        const detectedLanguages = detectAllLanguages(languageContext);
+        const languageInfo = classifyLanguages(
+          detectedLanguages.length ? detectedLanguages : (download.language || parsed.language || ''),
+          languageContext
+        );
+        const languages = languageInfo.languages;
+        const language = languages.length ? languages.join(', ') : (download.language || parsed.language || languageInfo.languageType || '');
         for (const link of (download.links || [])) {
           const url  = normalizeTelegramUrl(link && link.url);
           if (!url || isJunkTelegramUrl(url) || seenUrls.has(url)) continue;
@@ -293,6 +301,7 @@ function extractTelegramLinks(inputMessages, account = '1') {
             mediaMimeType: mediaFile && mediaFile.mimeType || '',
             mediaType: mediaFile && mediaFile.mediaType || '',
             mediaSizeBytes: mediaFile && mediaFile.sizeBytes != null ? mediaFile.sizeBytes : null,
+            mediaSizeLabel: mediaFile && mediaFile.sizeLabel || '',
             mediaDurationSeconds: mediaFile && mediaFile.durationSeconds != null ? mediaFile.durationSeconds : null,
             mediaWidth: mediaFile && mediaFile.width != null ? mediaFile.width : null,
             mediaHeight: mediaFile && mediaFile.height != null ? mediaFile.height : null,
@@ -308,6 +317,7 @@ function extractTelegramLinks(inputMessages, account = '1') {
             episode:        download.episode == null ? parsed.episode : download.episode,
             fileYear:       download.fileYear || null,
             language,
+            languages,
             quality:        download.quality || parsed.quality || 'HD',
             size:           download.size || '',
             filename:       download.filename || (mediaFile && mediaFile.fileName) || '',

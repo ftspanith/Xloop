@@ -25,6 +25,7 @@ test('extracts MTProto document filename, MIME type, bytes, duration and video d
     mimeType: 'video/x-matroska',
     mediaType: 'video',
     sizeBytes: 734003200,
+    sizeLabel: '700 MB',
     durationSeconds: 7200,
     width: 1920,
     height: 1080,
@@ -38,7 +39,7 @@ test('extracts audio document details and treats unsupported empty media safely'
     media: { file_name: 'audio.m4a', mime_type: 'audio/mp4', size: 1024 }
   }), {
     fileName: 'audio.m4a', mimeType: 'audio/mp4', mediaType: 'audio',
-    sizeBytes: 1024, durationSeconds: null, width: null, height: null, groupedId: ''
+    sizeBytes: 1024, sizeLabel: '1 KB', durationSeconds: null, width: null, height: null, groupedId: ''
   });
   assert.equal(extractTelegramMediaMetadata({ media: { className: 'MessageMediaEmpty' } }), null);
 });
@@ -48,6 +49,6 @@ test('does not invent media size, duration or dimensions for incomplete metadata
     media: { document: { mimeType: 'application/octet-stream', attributes: [] } }
   }), {
     fileName: '', mimeType: 'application/octet-stream', mediaType: 'document',
-    sizeBytes: null, durationSeconds: null, width: null, height: null, groupedId: ''
+    sizeBytes: null, sizeLabel: '', durationSeconds: null, width: null, height: null, groupedId: ''
   });
 });

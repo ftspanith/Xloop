@@ -16,6 +16,7 @@ const {
   isUploadGenerationCurrent,
 } = require('../utils/upload-control');
 const { analyzeVariantSet, rankVariantsForDisplay } = require('../utils/variant-intelligence');
+const { formatMediaSize } = require('../utils/telegram-media');
 const {
   isAllowedTelegramDownloadUrl,
   normalizeTelegramUrl,
@@ -139,6 +140,7 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     mediaMimeType: String(rawEntry.mediaMimeType || '').trim().slice(0, 120),
     mediaType: String(rawEntry.mediaType || '').trim().slice(0, 30),
     mediaSizeBytes: safeNum(rawEntry.mediaSizeBytes),
+    mediaSizeLabel: String(rawEntry.mediaSizeLabel || formatMediaSize(rawEntry.mediaSizeBytes)).trim().slice(0, 40),
     mediaDurationSeconds: safeNum(rawEntry.mediaDurationSeconds),
     mediaWidth: safeNum(rawEntry.mediaWidth),
     mediaHeight: safeNum(rawEntry.mediaHeight),
@@ -150,6 +152,10 @@ function enrichSubmittedLink(rawEntry, sourceAccountOverride = '', batchId = '')
     quality,
     size: String(sanitizeExtractedSize(rawEntry.size, filename, rawTitle) || (filename ? extractSize(filename) : '') || '').trim(),
     language,
+    languages: [...new Set([
+      ...(Array.isArray(rawEntry.languages) ? rawEntry.languages : []),
+      ...langInfo.languages,
+    ].map(value => String(value || '').trim()).filter(value => value && !/^(?:single|dual|multi)(?:\\s+audio)?$/i.test(value)))].slice(0, 12),
     languageType: rawEntry.languageType || langInfo.languageType || '',
     languageCount: safeNum(rawEntry.languageCount) ?? langInfo.languageCount ?? 0,
     season,
