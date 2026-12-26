@@ -812,6 +812,18 @@ test('HubCloud resolves the real /drive page script link and extracts the publis
   assert.equal(classifyResolverSource('itsfriday.apexes.workers.dev', ['gdflix.vip'], ['hubcloud.ist']), 'itsfriday');
 });
 
+test('HubCloud identifies FastZip as a verified mirror option without treating it as a new source host', () => {
+  const page = 'https://hubcloud.ist/vcloud/fastzip';
+  const html = [
+    '<div class="card"><div class="card-body"><h2>FastZip</h2><a class="btn btn-success" href="https://fastzip.example/file/movie.mp4">Download File</a></div></div>',
+    '<div class="card"><div class="card-body"><h2>Instant 10Gbps</h2><a href="https://instant10.example/file/movie.mp4">Download File</a></div></div>',
+  ].join('');
+  const items = extractHubCloudServerLinks(html, page);
+  assert.ok(items.some(item => item.optionType === 'fastzip' && item.label === 'FastZip'));
+  assert.ok(items.some(item => item.optionType === 'instant-10gbps'));
+  assert.equal(getHubCloudServerPriority('FastZip'), 4);
+});
+
 test('HubCloud download page exposes S3, Cloudflare Storage, CF Worker, FSLv2, FastDL and HubCDN mirrors', () => {
   const html = [
     '<div class="card"><div class="card-body"><h2>Instant 10Gbps</h2><a class="btn btn-success btn-lg h6" href="https://instant10.example/file/movie">Download File</a></div></div>',
