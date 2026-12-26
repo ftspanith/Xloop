@@ -13,7 +13,8 @@ function formatMediaSize(bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
   const amount = value / Math.pow(1024, exponent);
-  return (exponent === 0 ? String(Math.round(amount)) : amount.toFixed(amount >= 100 ? 0 : 2)) + ' ' + units[exponent];
+  const formatted = exponent === 0 ? String(Math.round(amount)) : String(Number(amount.toFixed(2)));
+  return formatted + ' ' + units[exponent];
 }
 
 function safeIdentifier(value) {
