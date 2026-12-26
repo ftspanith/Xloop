@@ -269,3 +269,24 @@
 .dl-row .dl-watch-btn .dl-watch-icon {
   flex: 0 0 18px;
 }
+
+
+/* MKV track selectors share the compact player control row. */
+.xlp-control-right .xlp-select[data-audio],
+.xlp-control-right .xlp-select[data-video],
+.xlp-control-right .xlp-select[data-subtitles],
+.xlp-control-right .xlp-select[data-chapters] {
+  min-width: 92px;
+}
+.xlp-control-right .xlp-select[data-chapters] {
+  max-width: 180px;
+}
+@media (max-width: 680px) {
+  .xlp-control-right .xlp-select[data-audio],
+  .xlp-control-right .xlp-select[data-video],
+  .xlp-control-right .xlp-select[data-subtitles],
+  .xlp-control-right .xlp-select[data-chapters] {
+    min-width: 74px;
+    max-width: 116px;
+  }
+}
