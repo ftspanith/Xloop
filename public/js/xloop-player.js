@@ -367,6 +367,70 @@
     setLoading(state, false);
     setNotice(state, message || 'This stream could not be played.', 'error');
     state.centerPlay.hidden = true;
+    if (state.retryButton) state.retryButton.hidden = false;
+  }
+
+  function noteStreamProgress(state) {
+    if (!state || state.closed || !state.video) return;
+    const current = Number(state.video.currentTime) || 0;
+    const moved = Math.abs(current - (Number(state.lastMediaTime) || 0)) >= 0.15;
+    const hasData = state.video.readyState >= 3;
+    if (moved || hasData) {
+      state.lastMediaTime = current;
+      state.lastProgressAt = Date.now();
+      state.recoveryAttempts = 0;
+    }
+  }
+
+  function stopRecoveryWatchdog(state) {
+    if (!state || !state.watchdogTimer) return;
+    window.clearInterval(state.watchdogTimer);
+    state.watchdogTimer = null;
+  }
+
+  function recoverStalledStream(state, reason) {
+    if (!state || state.closed || state.changingSource || state.recoveryPending || !state.source) return false;
+    state.recoveryPending = true;
+    const resumeAt = Number.isFinite(state.video.currentTime) ? state.video.currentTime : 0;
+    if ((state.recoveryAttempts || 0) < 1) {
+      state.recoveryAttempts = (state.recoveryAttempts || 0) + 1;
+      state.lastProgressAt = Date.now();
+      setLoading(state, true);
+      setNotice(state, "Connection interrupted. Reconnecting from " + formatTime(resumeAt) + "…", "success");
+      startSource(state, state.index, { resumeAt: resumeAt, automatic: true })
+        .finally(function () {
+          state.recoveryPending = false;
+          if (!state.closed) state.lastProgressAt = Date.now();
+        });
+      return true;
+    }
+    state.recoveryPending = false;
+    return failover(state, reason || "The stream stopped responding. Trying a verified backup source…");
+  }
+
+  function startRecoveryWatchdog(state) {
+    stopRecoveryWatchdog(state);
+    state.lastProgressAt = Date.now();
+    state.lastMediaTime = Number(state.video.currentTime) || 0;
+    state.recoveryAttempts = 0;
+    state.watchdogTimer = window.setInterval(function () {
+      if (!state || state.closed || !state.source || state.changingSource ||
+          state.video.paused || state.video.ended || state.video.seeking || state.seeking) return;
+      const current = Number(state.video.currentTime) || 0;
+      if (Math.abs(current - (Number(state.lastMediaTime) || 0)) >= 0.15) {
+        state.lastMediaTime = current;
+        state.lastProgressAt = Date.now();
+        state.recoveryAttempts = 0;
+        return;
+      }
+      if (state.video.readyState >= 3) {
+        state.lastProgressAt = Date.now();
+        return;
+      }
+      if (Date.now() - (state.lastProgressAt || Date.now()) >= 13000) {
+        recoverStalledStream(state, "The stream remained stalled. Trying a compatible backup source…");
+      }
+    }, 3000);
   }
 
   function findBackup(state, failedIndex) {
@@ -433,7 +497,7 @@
             hls.recoverMediaError();
             return;
           }
-          failover(state, 'The HLS stream failed. Trying a compatible backup…');
+          recoverStalledStream(state, 'The HLS stream failed. Trying a compatible backup…');
         });
         hls.loadSource(source.url);
         hls.attachMedia(video);
@@ -461,7 +525,7 @@
           const message = source.type === 'mkv'
             ? 'The MKV stream could not be decoded. Check its codecs, Cues index, byte-range access and CORS permissions.'
             : 'The DASH stream failed. Trying a compatible backup…';
-          failover(state, message);
+          recoverStalledStream(state, message);
         }
       });
       player.addEventListener('trackschanged', function () {
@@ -515,6 +579,9 @@
       (previousSource && isCompatibleFailover(previousSource, nextSource));
     const resumeAt = canResume ? Math.max(0, Number(opts.resumeAt) || 0) : 0;
     const token = ++state.loadToken;
+    state.lastProgressAt = Date.now();
+    state.recoveryPending = false;
+    if (state.retryButton) state.retryButton.hidden = true;
 
     // Suppress the expected media error emitted while unloading the previous
     // source. Genuine failures are handled after the new source is attached.
@@ -596,6 +663,7 @@
           '<video class="xlp-video" playsinline preload="metadata" disablepictureinpicture></video>',
           '<div class="xlp-loading" aria-live="polite"><span class="xlp-spinner"></span><span>Preparing stream…</span></div>',
           '<div class="xlp-notice" role="status" aria-live="polite" hidden></div>',
+          '<button class="xlp-retry" data-retry type="button" hidden>Retry stream</button>',
           '<button class="xlp-center-play" type="button" aria-label="Play">▶</button>',
           '<div class="xlp-controls">',
             '<input class="xlp-seek" data-seek type="range" min="0" max="0" value="0" step="0.1" aria-label="Seek video">',
@@ -642,21 +710,23 @@
     video.addEventListener('click', togglePlay);
     video.addEventListener('play', function () { updatePlayButton(state); });
     video.addEventListener('pause', function () { updatePlayButton(state); });
-    video.addEventListener('timeupdate', function () { updateTime(state); });
+    video.addEventListener('timeupdate', function () { updateTime(state); noteStreamProgress(state); });
     video.addEventListener('durationchange', function () { updateTime(state); });
-    video.addEventListener('progress', function () { updateTime(state); });
-    video.addEventListener('loadedmetadata', function () { updateTime(state); });
+    video.addEventListener('progress', function () { updateTime(state); noteStreamProgress(state); });
+    video.addEventListener('loadedmetadata', function () { updateTime(state); noteStreamProgress(state); });
     video.addEventListener('playing', function () {
       setLoading(state, false);
       setNotice(state, state.trackWarning || '', state.trackWarning ? 'error' : '');
       updatePlayButton(state);
+      noteStreamProgress(state);
+      if (state.retryButton) state.retryButton.hidden = true;
     });
-    video.addEventListener('waiting', function () { setLoading(state, true); });
-    video.addEventListener('stalled', function () { setLoading(state, true); });
-    video.addEventListener('canplay', function () { setLoading(state, false); });
+    video.addEventListener('waiting', function () { setLoading(state, true); if (!state.lastProgressAt) state.lastProgressAt = Date.now(); });
+    video.addEventListener('stalled', function () { setLoading(state, true); if (!state.lastProgressAt) state.lastProgressAt = Date.now(); });
+    video.addEventListener('canplay', function () { setLoading(state, false); noteStreamProgress(state); });
     video.addEventListener('error', function () {
       if (!state.closed && !state.changingSource && state.source && !state.failoverPending) {
-        failover(state, 'This stream is unavailable. No compatible backup source could be selected.');
+        recoverStalledStream(state, 'This stream failed. Reconnecting or switching to a verified backup…');
       }
     });
 
@@ -733,6 +803,16 @@
       else if (target.requestFullscreen) target.requestFullscreen().catch(function () {});
     });
 
+    state.retryButton.addEventListener('click', function () {
+      if (state.closed || !state.source) return;
+      state.failedSources.delete(state.index);
+      state.recoveryAttempts = 0;
+      state.recoveryPending = false;
+      state.retryButton.hidden = true;
+      const resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      startSource(state, state.index, { resumeAt: resumeAt, automatic: true });
+    });
+
     state.container.addEventListener('keydown', function (event) {
       if (event.target && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(event.target.tagName)) return;
       if (event.key === ' ' || event.key === 'k') {
@@ -758,6 +838,7 @@
     activePlayer = null;
     state.closed = true;
     state.loadToken += 1;
+    stopRecoveryWatchdog(state);
     destroyEngines(state);
     try {
       state.video.pause();
@@ -825,6 +906,12 @@
       failoverPending: false,
       networkRetried: false,
       mediaRetried: false,
+      recoveryAttempts: 0,
+      recoveryPending: false,
+      watchdogTimer: null,
+      lastProgressAt: Date.now(),
+      lastMediaTime: 0,
+      retryButton: wrap.querySelector('[data-retry]'),
       seeking: false,
       closed: false,
       changingSource: false,
@@ -848,6 +935,7 @@
     document.body.style.overflow = 'hidden';
 
     attachControls(state);
+    startRecoveryWatchdog(state);
     updatePlayButton(state);
     const closeButton = document.getElementById('closePlayerBtn');
     if (closeButton) closeButton.focus({ preventScroll: true });
