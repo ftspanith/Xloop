@@ -527,7 +527,7 @@
         <div class="playback-editor-title">Movie / Title Playback Sources</div>
         <button class="playback-add-btn" type="button" onclick="addPlaybackSource('movie')">+ Add stream source</button>
       </div>
-      <p class="playback-editor-hint">Direct HTTPS media only: MP4, WebM, HLS (.m3u8) or DASH (.mpd). Do not paste a watch-page URL or download-host page here. The first source starts first; viewers can switch sources in the player.</p>
+      <p class="playback-editor-hint">Direct HTTPS media only: MP4, WebM, MKV, HLS (.m3u8) or DASH (.mpd). Do not paste a watch-page URL or download-host page here. MKV direct play needs a Cues index, HTTP byte ranges, CORS and browser-supported codecs; DTS/TrueHD or PGS/VobSub may need server conversion. The first source starts first; viewers can switch sources in the player.</p>
       <div id="edit-playback-sources" class="playback-source-list"></div>
       <p class="playback-editor-hint" style="margin:10px 0 0;">Backup sources should be the same cut, same format and same timeline. Give matching backups the same Continuity ID and duration (seconds) for safe automatic failover.</p>
     </div>
