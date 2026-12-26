@@ -1210,7 +1210,7 @@ function openEdit(movie) {
         `).join('')}
       </div>
 
-      ${((movie.type === 'series' || movie.type === 'anime' || (d.playbackSources || []).length) ? `
+      ${((((movie.type === 'series' || movie.type === 'anime') && d.episode != null) || (d.playbackSources || []).length) ? `
       <div class="playback-download-sources">
         <div class="playback-editor-head">
           <div class="playback-download-title">Episode / File Playback Sources</div>
