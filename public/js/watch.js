@@ -36,7 +36,7 @@ function buildStreamFileItems(downloads, titlePlaybackSources) {
       seenLinks.add(url);
       let host = String(link.host || link.label || "").trim();
       if (!host) {
-        try { host = new URL(url).hostname.replace(/^www\\./i, ""); } catch (_) {}
+        try { host = new URL(url).hostname.replace(/^www\./i, ""); } catch (_) {}
       }
       return { url, host: host.slice(0, 64) || "Provider" };
     }).filter(Boolean);
@@ -52,7 +52,7 @@ function buildStreamFileItems(downloads, titlePlaybackSources) {
     const episodeLabel = season && episode
       ? "S" + String(season).padStart(2, "0") + "E" + String(episode).padStart(2, "0")
       : (season && (download.isSeasonPack || !episode) ? "Season " + season + " pack" : "");
-    const qualityMatch = filename.match(/\\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|8k|4k)\\b/i);
+    const qualityMatch = filename.match(/\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|8k|4k)\b/i);
     const quality = String(download.quality || (qualityMatch && qualityMatch[1]) || "").trim();
     const languageInfo = detectDownloadLanguageInfo(download);
     const languageText = languageInfo.languages.length
@@ -210,7 +210,7 @@ async function startSelectedStream() {
     return;
   }
 
-  const match = choice.match(/^link:(\\d+)$/);
+  const match = choice.match(/^link:(\d+)$/);
   const link = match ? item.links[Number(match[1])] : item.links[0];
   if (!link || !link.url) return;
 
