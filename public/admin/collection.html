@@ -96,6 +96,18 @@
 
     @keyframes cmSpin { to { transform:rotate(360deg); } }
     .cm-spin { width:12px; height:12px; border:2px solid rgba(255,255,255,.18); border-top-color:currentColor; border-radius:50%; animation:cmSpin .7s linear infinite; display:inline-block; }
+    @keyframes cmPanelEnter { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+    .cm-panel { animation:cmPanelEnter .42s cubic-bezier(.2,.75,.2,1) both; }
+    .cm-layout > div:first-child .cm-panel:nth-child(2) { animation-delay:45ms; }
+    .cm-layout > div:first-child .cm-panel:nth-child(3) { animation-delay:85ms; }
+    .cm-layout > div:last-child .cm-panel { animation-delay:65ms; }
+    .cm-result-item,.cm-item { transition:background .18s ease,border-color .18s ease,transform .18s ease,box-shadow .18s ease; }
+    .cm-result-item:not(.cm-added):hover,.cm-item:hover { transform:translateY(-1px); box-shadow:0 8px 20px rgba(0,0,0,.15); }
+    .cm-result-item:focus-visible,.cm-item:focus-visible,.cm-fmt-pill:focus-visible,.cm-btn-gen:focus-visible,.cm-btn-sec:focus-visible,.cm-btn-copy:focus-visible,.cm-btn-copy-acc:focus-visible { outline:2px solid rgba(255,112,112,.9); outline-offset:3px; }
+    .cm-output-area.show { animation:cmPanelEnter .36s cubic-bezier(.2,.75,.2,1) both; }
+    .cm-panel-title { letter-spacing:.12em; }
+    @media(max-width:680px) { .cm-panel { padding:16px; border-radius:12px; } .cm-search-row { flex-wrap:wrap; } .cm-search-row .cm-input { min-width:0; } .cm-btn-search { justify-content:center; } .cm-output-box { min-height:260px; padding:13px; font-size:.74rem; } }
+    @media(prefers-reduced-motion:reduce) { .cm-panel,.cm-output-area.show { animation:none!important; } .cm-result-item,.cm-item,.cm-fmt-pill,.cm-btn-gen,.cm-btn-sec,.cm-btn-copy,.cm-btn-copy-acc { transition:none!important; } .cm-result-item:not(.cm-added):hover,.cm-item:hover { transform:none!important; } }
   </style>
   <link rel="stylesheet" href="/css/admin-portal.css?v=xloop-admin-portal-2">
   <link rel="stylesheet" href="/css/admin-portal-refresh.css?v=xloop-admin-polish-20261226-3">

@@ -34,3 +34,20 @@ test('artist cards use the clean portrait, title, count and action layout withou
   assert.doesNotMatch(ui, /person\.tier/);
   assert.doesNotMatch(ui, /hero-card-kicker/);
 });
+
+test('artist collections compute matched XLOOP film counts from TMDB credits',()=>{
+  assert.match(route,/movie_credits/);
+  assert.match(route,/movieCount:matched\.size/);
+  assert.match(route,/peopleWithMovies:people\.filter\(person=>person\.movieCount>0\)\.length/);
+});
+test('Bollywood heroine groups include alternate TMDB display names',()=>{
+  assert.match(route,/Kareena Kapoor Khan/);assert.match(route,/Priyanka Chopra Jonas/);assert.match(route,/Yami Gautam Dhar/);
+});
+test('franchise groups report missing titles and match X-Men 2 local catalogue alias',()=>{
+  assert.match(route,/FILM_TITLE_ALIASES/);assert.match(route,/X-Men 2/);
+  assert.match(route,/expectedTotal:group\.movies\.length,availableCount:movies\.length,missingMovies/);
+  assert.match(route,/expectedTotal:data\.expectedTotal,availableCount:data\.availableCount,missingMovies:data\.missingMovies/);
+});
+test('public collection UI renders local catalogue coverage and unavailable titles',()=>{
+  assert.match(ui,/AVAILABLE IN XLOOP/);assert.match(ui,/profiles have matching films in XLOOP/);assert.match(ui,/Not in the XLOOP library yet/);
+});

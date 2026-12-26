@@ -212,9 +212,9 @@ const PERSON_GROUPS = {
   'bollywood-heroines': {region:'bollywood',title:'Bollywood Heroines',label:'Heroines',kind:'people',people:[
     ['Deepika Padukone',['Deepika Padukone']],
     ['Alia Bhatt',['Alia Bhatt']],
-    ['Kareena Kapoor',['Kareena Kapoor']],
+    ['Kareena Kapoor',['Kareena Kapoor','Kareena Kapoor Khan']],
     ['Katrina Kaif',['Katrina Kaif']],
-    ['Priyanka Chopra',['Priyanka Chopra']],
+    ['Priyanka Chopra',['Priyanka Chopra','Priyanka Chopra Jonas']],
     ['Kiara Advani',['Kiara Advani']],
     ['Kriti Sanon',['Kriti Sanon']],
     ['Shraddha Kapoor',['Shraddha Kapoor']],
@@ -224,7 +224,7 @@ const PERSON_GROUPS = {
     ['Janhvi Kapoor',['Janhvi Kapoor']],
     ['Sara Ali Khan',['Sara Ali Khan']],
     ['Triptii Dimri',['Triptii Dimri']],
-    ['Yami Gautam',['Yami Gautam']],
+    ['Yami Gautam',['Yami Gautam','Yami Gautam Dhar']],
     ['Mrunal Thakur',['Mrunal Thakur']]
   ]},
   'kollywood-heroes-tier-1': {region:'kollywood',title:'Kollywood Heroes — Tier 1',label:'Heroes · Tier 1',kind:'people',tier:'TIER 1',people:[
@@ -369,43 +369,23 @@ const groupById = id => MERGED_PERSON_GROUPS[id] || PERSON_GROUPS[id] || FILM_GR
 const personSlug = value => normalize(value).replace(/\s+/g,'-');
 
 async function getGroupPeople(groupId) {
-  const saved=groupPeopleCache.get(groupId);
-  if(saved&&Date.now()<saved.expires)return saved.people;
-  const group=groupById(groupId);
-  if(!group)throw new Error('Collection group not found');
-  const people=await concurrentMap(group.people,3,async ([name,search])=>{
-    const config={slug:personSlug(name),name,search};
-    const person=await findPerson(config);
-    return {slug:config.slug,name:config.name,tmdbPersonId:person?.id||null,portrait:imageUrl(person?.profile_path),movieCount:0};
-  });
-  groupPeopleCache.set(groupId,{people,expires:Date.now()+CACHE_TTL});
-  return people;
+ const saved=groupPeopleCache.get(groupId); if(saved&&Date.now()<saved.expires)return saved.data;
+ const group=groupById(groupId); if(!group)throw new Error('Collection group not found'); if(!TMDB_KEY)throw new Error('TMDB_API_KEY is not configured');
+ const resolved=await concurrentMap(group.people,3,async ([name,search])=>{const config={slug:personSlug(name),name,search};const person=await findPerson(config);if(!person)return {...config,person:null,credits:[]};try{const data=await tmdb('person/'+person.id+'/movie_credits');return {...config,person,credits:Array.isArray(data.cast)?data.cast:[]};}catch(error){if(process.env.NODE_ENV!=='production')console.warn('[collections] credits',config.slug,error.message);return {...config,person,credits:[]};}});
+ const credits=resolved.flatMap(item=>item.credits),tmdbIds=[...new Set(credits.map(item=>String(item.id||'')).filter(Boolean))];
+ const [withTmdbId,legacy]=await Promise.all([tmdbIds.length?Movie.find({type:'movie',tmdbId:{$in:tmdbIds}}).select('_id title tmdbId year updatedAt').lean():[],Movie.find({type:'movie',$or:[{tmdbId:''},{tmdbId:null},{tmdbId:{$exists:false}}]}).select('_id title tmdbId year updatedAt').lean()]);
+ const idMap=new Map();for(const movie of withTmdbId){const key=String(movie.tmdbId||''),old=idMap.get(key);if(key&&(!old||new Date(movie.updatedAt||0)>new Date(old.updatedAt||0)))idMap.set(key,movie);}
+ const legacyMap=new Map();for(const movie of legacy){const title=normalize(movie.title);if(!title)continue;const key=title+'|'+(Number(movie.year)||''),old=legacyMap.get(key);if(!old||new Date(movie.updatedAt||0)>new Date(old.updatedAt||0))legacyMap.set(key,movie);}
+ const people=resolved.map(({slug,name,person,credits:personCredits})=>{const matched=new Set();for(const credit of personCredits){let movie=idMap.get(String(credit.id||''));if(!movie){const title=normalize(credit.title||credit.original_title),year=releaseYear(credit.release_date);if(title&&year)movie=legacyMap.get(title+'|'+year);}if(movie)matched.add(String(movie._id));}return {slug,name,tmdbPersonId:person?.id||null,portrait:imageUrl(person?.profile_path),movieCount:matched.size,_matchedIds:[...matched]};});
+ const data={people:people.map(({_matchedIds,...person})=>person),peopleWithMovies:people.filter(person=>person.movieCount>0).length,totalMatchedMovieCards:new Set(people.flatMap(person=>person._matchedIds)).size};groupPeopleCache.set(groupId,{data,expires:Date.now()+CACHE_TTL});return data;
 }
-
+const FILM_TITLE_ALIASES={'x2 x men united|2003':['X-Men 2','X2']};
 async function getFranchiseMovies(groupId) {
-  const saved=franchiseCache.get(groupId);
-  if(saved&&Date.now()<saved.expires)return saved.movies;
-  const group=FILM_GROUPS[groupId];
-  if(!group)throw new Error('Film collection not found');
-  const docs=await Movie.find({type:'movie'}).select(FIELDS).lean();
-  const normalized=new Map();
-  for(const movie of docs){
-    const key=normalize(movie.title)+'|'+(Number(movie.year)||'');
-    if(!normalized.has(key))normalized.set(key,movie);
-    const anyYear=normalize(movie.title);
-    if(!normalized.has(anyYear))normalized.set(anyYear,movie);
-  }
-  const used=new Set(),movies=[];
-  for(const [title,year] of group.movies){
-    const movie=normalized.get(normalize(title)+'|'+year)||normalized.get(normalize(title));
-    if(!movie||used.has(String(movie._id)))continue;
-    used.add(String(movie._id));
-    movies.push(movie);
-  }
-  franchiseCache.set(groupId,{movies,expires:Date.now()+CACHE_TTL});
-  return movies;
+ const saved=franchiseCache.get(groupId);if(saved&&Date.now()<saved.expires)return saved.data;const group=FILM_GROUPS[groupId];if(!group)throw new Error('Film collection not found');
+ const docs=await Movie.find({type:'movie'}).select(FIELDS).lean(),normalized=new Map();for(const movie of docs){const key=normalize(movie.title)+'|'+(Number(movie.year)||'');if(!normalized.has(key))normalized.set(key,movie);const anyYear=normalize(movie.title);if(!normalized.has(anyYear))normalized.set(anyYear,movie);}
+ const used=new Set(),movies=[],missingMovies=[];for(const [title,year] of group.movies){const key=normalize(title)+'|'+year,aliases=FILM_TITLE_ALIASES[key]||[];let movie=normalized.get(key);if(!movie)for(const alias of aliases){movie=normalized.get(normalize(alias)+'|'+year)||normalized.get(normalize(alias));if(movie)break;}if(!movie)movie=normalized.get(normalize(title));if(!movie){missingMovies.push({title,year});continue;}if(used.has(String(movie._id)))continue;used.add(String(movie._id));movies.push(movie);}
+ const data={movies,expectedTotal:group.movies.length,availableCount:movies.length,missingMovies};franchiseCache.set(groupId,{data,expires:Date.now()+CACHE_TTL});return data;
 }
-
 async function buildPeopleProfile(groupId,slug) {
   const group=groupById(groupId);
   if(!group)throw new Error('People collection not found');
@@ -462,16 +442,16 @@ router.get('/groups/:groupId',async(req,res)=>{
     if(groupId==='tfi-heroes'){
       const data=await buildCatalog();
       return res.json({group:{id:groupId,title:'TFI Heroes',label:'Heroes',kind:'people'},
-        people:data.heroes,total:data.totalHeroes});
+        people:data.heroes,total:data.totalHeroes,peopleWithMovies:data.heroesWithMovies,totalMatchedMovieCards:data.totalMatchedMovieCards});
     }
     const group=groupById(groupId);
     if(!group)return res.status(404).json({message:'Collection group not found'});
     if(group.kind==='films'){
-      const movies=await getFranchiseMovies(groupId);
-      return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'films'},movies,total:movies.length});
+      const data=await getFranchiseMovies(groupId);
+      return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'films'},movies:data.movies,total:data.availableCount,expectedTotal:data.expectedTotal,availableCount:data.availableCount,missingMovies:data.missingMovies});
     }
-    const people=await getGroupPeople(groupId);
-    return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'people'},people,total:people.length});
+    const data=await getGroupPeople(groupId);
+    return res.json({group:{id:groupId,title:group.title,label:group.label,kind:'people'},...data,total:data.people.length});
   }catch(error){
     if(process.env.NODE_ENV!=='production')console.error('[collections/groups]',req.params.groupId,error.message);
     res.status(500).json({message:'Unable to load this collection right now.'});

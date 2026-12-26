@@ -2,7 +2,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const FILMOGRAPHY_PAGE_SIZE=24;
-const state={regions:[],groupInfo:null,groupId:'tfi-heroes',regionId:'tfi',heroes:[],movies:[],kind:'people',sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE};
+const state={regions:[],groupInfo:null,groupId:'tfi-heroes',regionId:'tfi',heroes:[],movies:[],missingMovies:[],expectedMovieCount:0,kind:'people',sort:'featured',visibleMovies:FILMOGRAPHY_PAGE_SIZE};
 let cardRevealObserver=null;
 function observeScrollCards(container,selector){
   if(!container)return;
@@ -42,7 +42,8 @@ const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 async function api(url){
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),18000);
+  // Collections may need up to 90s for cold TMDB lookups.
+  const timeout=setTimeout(()=>controller.abort(),85000);
   try{
     const response=await fetch(url,{headers:{Accept:'application/json'},signal:controller.signal});
     const data=await response.json().catch(()=>({}));
@@ -116,7 +117,7 @@ function renderPeople(){
     const placeholder='<div class="hero-card-placeholder" aria-hidden="true">'+escapeHtml(initials(person.name))+'</div>';
     const image=photo?'<img class="hero-card-image" src="'+escapeHtml(photo)+'" alt="'+name+'" loading="'+(index<4?'eager':'lazy')+'" decoding="async" fetchpriority="'+(index<2?'high':'low')+'" onerror="this.remove()">':'';
     const href='/collections.html?hero='+encodeURIComponent(slug)+'&region='+encodeURIComponent(state.regionId)+'&group='+encodeURIComponent(state.groupId);
-    const countLabel=count?count+' '+(count===1?'film':'films')+' in XLOOP':'Filmography';
+    const countLabel=count?count+' '+(count===1?'film':'films')+' in XLOOP':'No matched films yet';
     return '<a class="hero-collection-card" data-hero-slug="'+escapeHtml(slug)+'" data-group-id="'+escapeHtml(state.groupId)+'" href="'+href+'" aria-label="Explore '+name+' filmography" style="--card-index:'+Math.min(index,12)+'">'+
       '<div class="hero-card-media">'+placeholder+image+'</div>'+
       '<div class="hero-card-info"><h3>'+name+'</h3><div class="hero-card-meta"><span>'+escapeHtml(countLabel)+'</span><span class="hero-card-link">View films <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"></path></svg></span></div></div></a>';
@@ -134,7 +135,8 @@ function renderMovieCollection(){
   $('heroSearchClear').hidden=!query;
   grid.classList.add('franchise-grid');
   if(!items.length){
-    grid.innerHTML='<div class="collections-empty"><span class="empty-index">XLOOP LIBRARY</span><strong>No matching films yet.</strong><p>These collections show only movies already available in XLOOP. No placeholder movie records are created.</p></div>';
+    const missing=state.missingMovies.length?'<p class="collection-missing-note">Not in the XLOOP library yet: '+state.missingMovies.map(item=>escapeHtml(item.title)+(item.year?' ('+item.year+')':'')).join(' · ')+'</p>':'';
+    grid.innerHTML='<div class="collections-empty"><span class="empty-index">XLOOP LIBRARY</span><strong>No matching films yet.</strong><p>These collections show only movies already available in XLOOP. No placeholder movie records are created.</p>'+missing+'</div>';
     grid.setAttribute('aria-busy','false');return;
   }
   grid.innerHTML=items.map((movie,index)=>typeof window.createCard==='function'
@@ -163,8 +165,19 @@ async function loadGroup(groupId,{updateUrl=true}={}){
   loadingGrid.setAttribute('aria-busy','true');if(updateUrl)syncCollectionUrl();
   try{
     const data=await api('/api/collections/groups/'+encodeURIComponent(groupId));state.groupInfo=data.group||group;
-    if(state.kind==='films'){state.movies=Array.isArray(data.movies)?data.movies:[];renderStats(data.total??state.movies.length,state.movies.length,'IN XLOOP');renderMovieCollection();}
-    else{state.heroes=Array.isArray(data.people)?data.people:Array.isArray(data.heroes)?data.heroes:[];const legacyMatches=state.groupId==='tfi-heroes'?state.heroes.reduce((sum,item)=>sum+(Number(item.movieCount)||0),0):null;renderStats(data.total??state.heroes.length,legacyMatches,legacyMatches===null?'FILMOGRAPHY':'MATCHED FILMS');renderPeople();}
+    if(state.kind==='films'){
+      state.movies=Array.isArray(data.movies)?data.movies:[];state.missingMovies=Array.isArray(data.missingMovies)?data.missingMovies:[];
+      state.expectedMovieCount=Number(data.expectedTotal??data.total??state.movies.length);
+      renderStats(state.expectedMovieCount,Number(data.availableCount??state.movies.length),'AVAILABLE IN XLOOP');
+      $('collectionsNote').textContent=state.missingMovies.length?state.movies.length+' of '+state.expectedMovieCount+' planned titles are in XLOOP. Missing: '+state.missingMovies.map(item=>item.title+(item.year?' ('+item.year+')':'')).join(' · ')+'.':'All '+state.movies.length+' planned titles are available in XLOOP.';
+      renderMovieCollection();
+    }else{
+      state.heroes=Array.isArray(data.people)?data.people:Array.isArray(data.heroes)?data.heroes:[];
+      const peopleWithMovies=Number(data.peopleWithMovies??state.heroes.filter(item=>Number(item.movieCount)>0).length);
+      renderStats(data.total??state.heroes.length,peopleWithMovies,'WITH XLOOP FILMS');
+      $('collectionsNote').textContent=peopleWithMovies+' of '+state.heroes.length+' profiles have matching films in XLOOP. Other profiles stay visible and can show more titles as the library grows.';
+      renderPeople();
+    }
   }catch(error){notice($('heroCollectionGrid'),error.message+'. Please refresh and try again.');}
 }
 async function loadCatalog(){
