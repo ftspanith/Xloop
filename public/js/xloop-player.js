@@ -6,17 +6,20 @@
   'use strict';
 
   const HLS_SCRIPT = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js';
-  const SHAKA_SCRIPT = 'https://cdn.jsdelivr.net/npm/shaka-player@5.4.0/dist/shaka-player.compiled.js';
+  // Matroska support lives only in Shaka's experimental complete build. Use it
+  // for DASH too, so switching to MKV never reuses a non-experimental Shaka global.
+  const SHAKA_SCRIPT = 'https://cdn.jsdelivr.net/npm/shaka-player@5.4.0/dist/shaka-player.experimental.js';
   const scriptLoads = new Map();
   let activePlayer = null;
 
   function inferType(url, suppliedType) {
     const explicit = String(suppliedType || '').toLowerCase().trim();
-    if (['mp4', 'webm', 'hls', 'dash'].includes(explicit)) return explicit;
+    if (['mp4', 'webm', 'hls', 'dash', 'mkv'].includes(explicit)) return explicit;
     const pathname = String(url || '').split(/[?#]/, 1)[0].toLowerCase();
     if (pathname.endsWith('.m3u8')) return 'hls';
     if (pathname.endsWith('.mpd')) return 'dash';
     if (pathname.endsWith('.webm')) return 'webm';
+    if (pathname.endsWith('.mkv')) return 'mkv';
     if (/\.(mp4|m4v|mov)$/.test(pathname)) return 'mp4';
     return '';
   }
@@ -90,7 +93,8 @@
     const mime = String(item && item.contentType || '').split(';')[0].trim().toLowerCase();
     if (mime === 'video/mp4' || mime === 'application/mp4') return 'mp4';
     if (mime === 'video/webm') return 'webm';
-    if (/^(?:video\/x-matroska|video\/x-msvideo|video\/mpeg|video\/mp2t|application\/ogg)$/i.test(mime)) return '';
+    if (mime === 'video/x-matroska' || mime === 'application/x-matroska') return 'mkv';
+    if (/^(?:video\/x-msvideo|video\/mpeg|video\/mp2t|application\/ogg)$/i.test(mime)) return '';
 
     const fileValue = String(item && (item.filename || item.resolvedUrl || item.url) || '');
     let pathname = fileValue;
@@ -98,6 +102,7 @@
     pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
     if (/\.(?:mp4|m4v|mov)$/.test(pathname)) return 'mp4';
     if (pathname.endsWith('.webm')) return 'webm';
+    if (pathname.endsWith('.mkv')) return 'mkv';
     return '';
   }
 
@@ -285,6 +290,79 @@
     state.subtitleSelect.value = '-1';
   }
 
+
+  function trackLabel(track, index, kind) {
+    const label = String(track && (track.label || track.language || track.originalLanguage) || '').trim();
+    const language = String(track && (track.language || track.originalLanguage) || '').trim();
+    const codec = String(track && (track.codecs || track.codec || track.mimeType) || '').trim();
+    const channels = Number(track && track.channelsCount) || 0;
+    const width = Number(track && track.width) || 0;
+    const height = Number(track && track.height) || 0;
+    const frameRate = Number(track && track.frameRate) || 0;
+    if (kind === 'audio') {
+      return [label || language || ('Audio ' + (index + 1)), channels ? channels + ' ch' : '', codec]
+        .filter(Boolean).join(' · ');
+    }
+    if (kind === 'video') {
+      const resolution = width && height ? width + '×' + height : '';
+      const fps = frameRate ? Math.round(frameRate * 100) / 100 + ' fps' : '';
+      return [label || resolution || ('Video ' + (index + 1)), resolution && label ? resolution : '', fps, codec]
+        .filter(Boolean).join(' · ');
+    }
+    return [label || language || ('Subtitle ' + (index + 1)), track && track.kind ? track.kind : '', codec]
+      .filter(Boolean).join(' · ');
+  }
+
+  function appendOption(select, value, label, selected) {
+    const option = document.createElement('option');
+    option.value = String(value);
+    option.textContent = label;
+    option.selected = selected === true;
+    select.appendChild(option);
+  }
+
+  function refreshShakaTrackMenus(state, player) {
+    if (!state || !player || state.closed) return;
+    const audioTracks = typeof player.getAudioTracks === 'function' ? player.getAudioTracks() : [];
+    const videoTracks = typeof player.getVideoTracks === 'function' ? player.getVideoTracks() : [];
+    const textTracks = typeof player.getTextTracks === 'function' ? player.getTextTracks() : [];
+    state.shakaAudioTracks = Array.isArray(audioTracks) ? audioTracks : [];
+    state.shakaVideoTracks = Array.isArray(videoTracks) ? videoTracks : [];
+    state.shakaTextTracks = Array.isArray(textTracks) ? textTracks : [];
+
+    state.audioSelect.innerHTML = '';
+    state.shakaAudioTracks.forEach(function (track, index) {
+      appendOption(state.audioSelect, index, trackLabel(track, index, 'audio'), track.active === true);
+    });
+    state.audioSelect.hidden = state.shakaAudioTracks.length < 2;
+
+    state.videoSelect.innerHTML = '';
+    appendOption(state.videoSelect, 'auto', 'Auto quality', true);
+    state.shakaVideoTracks.forEach(function (track, index) {
+      appendOption(state.videoSelect, index, trackLabel(track, index, 'video'), track.active === true);
+    });
+    state.videoSelect.hidden = state.shakaVideoTracks.length < 2;
+    const activeVideoIndex = state.shakaVideoTracks.findIndex(function (track) { return track.active === true; });
+    state.videoSelect.value = activeVideoIndex >= 0 ? String(activeVideoIndex) : 'auto';
+
+    state.subtitleSelect.innerHTML = '';
+    appendOption(state.subtitleSelect, '-1', 'Subtitles off', !state.shakaTextTracks.some(function (track) { return track.active; }));
+    state.shakaTextTracks.forEach(function (track, index) {
+      appendOption(state.subtitleSelect, index, trackLabel(track, index, 'text'), track.active === true);
+    });
+    state.subtitleSelect.hidden = state.shakaTextTracks.length === 0;
+    const activeTextIndex = state.shakaTextTracks.findIndex(function (track) { return track.active === true; });
+    state.subtitleSelect.value = activeTextIndex >= 0 ? String(activeTextIndex) : '-1';
+  }
+
+  function subtitleMimeType(url) {
+    let pathname = String(url || '').split(/[?#]/, 1)[0].toLowerCase();
+    try { pathname = new URL(url).pathname.toLowerCase(); } catch (_) {}
+    if (pathname.endsWith('.srt')) return 'application/x-subrip';
+    if (/\.(?:ass|ssa)$/.test(pathname)) return 'text/x-ssa';
+    return 'text/vtt';
+  }
+
   function showFatalError(state, message) {
     setLoading(state, false);
     setNotice(state, message || 'This stream could not be played.', 'error');
@@ -369,7 +447,7 @@
       throw new Error('This browser does not support HLS playback.');
     }
 
-    if (source.type === 'dash') {
+    if (source.type === 'dash' || source.type === 'mkv') {
       const shaka = await loadScript(SHAKA_SCRIPT, 'shaka');
       if (state.closed || token !== state.loadToken) return;
       if (shaka.polyfill && shaka.polyfill.installAll) shaka.polyfill.installAll();
@@ -380,10 +458,40 @@
       state.shaka = player;
       player.addEventListener('error', function () {
         if (!state.closed && token === state.loadToken) {
-          failover(state, 'The DASH stream failed. Trying a compatible backup…');
+          const message = source.type === 'mkv'
+            ? 'The MKV stream could not be decoded. Check its codecs, Cues index, byte-range access and CORS permissions.'
+            : 'The DASH stream failed. Trying a compatible backup…';
+          failover(state, message);
         }
       });
-      await player.load(source.url);
+      player.addEventListener('trackschanged', function () {
+        if (!state.closed && token === state.loadToken) refreshShakaTrackMenus(state, player);
+      });
+      player.addEventListener('variantchanged', function () {
+        if (!state.closed && token === state.loadToken) refreshShakaTrackMenus(state, player);
+      });
+      const mimeType = source.type === 'mkv' ? 'video/x-matroska' : 'application/dash+xml';
+      await player.load(source.url, null, mimeType);
+      if (state.closed || token !== state.loadToken) return;
+      for (const subtitle of (source.subtitles || [])) {
+        try {
+          await player.addTextTrackAsync(
+            subtitle.url,
+            subtitle.language || 'und',
+            'subtitles',
+            subtitleMimeType(subtitle.url),
+            null,
+            subtitle.label || 'External subtitle',
+            false
+          );
+        } catch (_) {
+          // An unavailable sidecar must not make the main video unplayable.
+        }
+      }
+      refreshShakaTrackMenus(state, player);
+      if (source.type === 'mkv' && state.shakaTextTracks.length === 0) {
+        setNotice(state, 'No browser-playable text subtitles were detected. Image subtitles such as PGS may need conversion.', '');
+      }
       return;
     }
 
@@ -412,7 +520,22 @@
     state.video.removeAttribute('src');
     state.video.load();
     state.sourceSelect.value = String(index);
-    rebuildSubtitleMenu(state, nextSource);
+    state.shakaAudioTracks = [];
+    state.shakaVideoTracks = [];
+    state.shakaTextTracks = [];
+    if (nextSource.type === 'mkv' || nextSource.type === 'dash') {
+      state.video.querySelectorAll('track').forEach(function (track) { track.remove(); });
+      state.audioSelect.innerHTML = '';
+      state.videoSelect.innerHTML = '';
+      state.audioSelect.hidden = true;
+      state.videoSelect.hidden = true;
+      state.subtitleSelect.innerHTML = '';
+      state.subtitleSelect.hidden = true;
+    } else {
+      rebuildSubtitleMenu(state, nextSource);
+      state.audioSelect.hidden = true;
+      state.videoSelect.hidden = true;
+    }
     setNotice(state, opts.automatic ? 'Backup selected. Restoring playback position…' : '', opts.automatic ? 'success' : '');
     setLoading(state, true);
     state.stage.dataset.sourceType = nextSource.type;
@@ -450,7 +573,10 @@
           return;
         }
       }
-      showFatalError(state, error.message || 'The stream could not be loaded.');
+      const detail = nextSource.type === 'mkv'
+        ? 'This MKV could not be played in this browser. Its codecs may be unsupported (DTS is not supported by the direct MKV path), or the file may lack Cues, byte-range access or CORS. A compatible HLS rendition may be required.'
+        : (error.message || 'The stream could not be loaded.');
+      showFatalError(state, detail);
     }
   }
 
@@ -474,6 +600,8 @@
               '</div>',
               '<div class="xlp-control-group xlp-control-right">',
                 '<select class="xlp-select" data-source aria-label="Stream source"></select>',
+                '<select class="xlp-select" data-audio aria-label="Audio track" hidden></select>',
+                '<select class="xlp-select" data-video aria-label="Video track" hidden></select>',
                 '<select class="xlp-select" data-subtitles aria-label="Subtitles" hidden></select>',
                 '<select class="xlp-select" data-speed aria-label="Playback speed">',
                   '<option value="0.75">0.75×</option><option value="1" selected>1×</option>',
@@ -558,9 +686,30 @@
     });
     state.subtitleSelect.addEventListener('change', function () {
       const selected = Number(state.subtitleSelect.value);
+      if (state.shaka) {
+        const track = selected >= 0 ? state.shakaTextTracks[selected] : null;
+        state.shaka.selectTextTrack(track || null);
+        return;
+      }
       Array.from(video.textTracks || []).forEach(function (track, index) {
         track.mode = selected >= 0 && index === selected ? 'showing' : 'disabled';
       });
+    });
+    state.audioSelect.addEventListener('change', function () {
+      if (!state.shaka) return;
+      const track = state.shakaAudioTracks[Number(state.audioSelect.value)];
+      if (track) state.shaka.selectAudioTrack(track, 2);
+    });
+    state.videoSelect.addEventListener('change', function () {
+      if (!state.shaka) return;
+      if (state.videoSelect.value === 'auto') {
+        state.shaka.configure({ abr: { enabled: true } });
+        return;
+      }
+      const track = state.shakaVideoTracks[Number(state.videoSelect.value)];
+      if (!track) return;
+      state.shaka.configure({ abr: { enabled: false } });
+      state.shaka.selectVideoTrack(track, true, 2);
     });
     state.pipButton.addEventListener('click', function () {
       if (document.pictureInPictureElement) {
@@ -649,6 +798,11 @@
       speedSelect: wrap.querySelector('[data-speed]'),
       sourceSelect: wrap.querySelector('[data-source]'),
       subtitleSelect: wrap.querySelector('[data-subtitles]'),
+      audioSelect: wrap.querySelector('[data-audio]'),
+      videoSelect: wrap.querySelector('[data-video]'),
+      shakaAudioTracks: [],
+      shakaVideoTracks: [],
+      shakaTextTracks: [],
       pipButton: wrap.querySelector('[data-pip]'),
       fullscreenButton: wrap.querySelector('[data-fullscreen]'),
       sources: sources,
