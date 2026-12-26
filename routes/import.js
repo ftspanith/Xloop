@@ -1388,18 +1388,19 @@ router.patch('/update-movie/:id', auth, async (req, res) => {
           if (!url || isBareDomainUrl(url) || isJunkDownloadUrl(url)) return null;
           return { ...link, url };
         }).filter(Boolean);
-        if (Object.prototype.hasOwnProperty.call(download, 'playbackSources')) {
-          cleanDownload.playbackSources = normalizePlaybackSources(download.playbackSources);
-        }
+        cleanDownload.playbackSources = normalizePlaybackSources(download.playbackSources || []);
         return cleanDownload;
-      }).filter(download => download.links.length);
+      }).filter(download => download.links.length || download.playbackSources.length);
     }
     Object.assign(movie, update);
     const { recomputeAggregates } = require('../pipeline_full');
     recomputeAggregates(movie);
     await movie.save();
     res.json({ message: 'Updated', movie });
-  } catch (e) { res.status(500).json({ message: e.message }); }
+  } catch (e) {
+    const status = e instanceof TypeError || e instanceof RangeError ? 400 : 500;
+    res.status(status).json({ message: e.message });
+  }
 });
 
 // ── DELETE /api/import/delete-movie/:id ─────────────────────
