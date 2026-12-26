@@ -93,23 +93,31 @@ test('Content Manager save route validates title and nested playback sources', (
   assert.match(route, /const status = e instanceof TypeError \|\| e instanceof RangeError \? 400 : 500/);
 });
 
-test('watch download rows expose resolver-backed Play only for eligible file links and use the resolver endpoint', () => {
+test('watch page exposes one title-level Stream button and keeps file selection inside the picker', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
-  assert.match(watch, /data-resolve-play/);
-  assert.ok(watch.includes("fetch('/api/downloads/resolve'"), 'Play should reuse the existing resolver API');
-  assert.match(watch, /normalizeResolvedSources\(payload, originalUrl\)/);
-  assert.match(watch, /!row\.isSeasonPack/);
-  assert.match(watch, /isSeriesDownloadList \|\| Number\(row\.episode\) > 0/);
-  assert.match(watch, /browser-playable range-enabled MP4\/WebM\/MKV/);
-  assert.match(watch, /DTS\/DTS-HD audio or PGS image subtitles may need conversion/);
+  const html = fs.readFileSync(path.join(root, 'public/watch.html'), 'utf8');
+  assert.match(watch, /id="wpStreamOpen"/);
+  assert.match(watch, /openStreamFilePicker\(streamFileItems\)/);
+  assert.match(watch, /function buildStreamFileItems\(/);
+  assert.match(watch, /function startSelectedStream\(/);
+  assert.match(watch, /wpStreamProvider/);
+  assert.ok(watch.includes('fetch("/api/downloads/resolve"'), 'Stream picker should reuse the verified resolver API');
+  assert.match(watch, /normalizeResolvedSources\(payload, link\.url\)/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
+  assert.match(html, /id="wpStreamPicker"/);
+  assert.match(html, /id="wpStreamStart"/);
+  assert.doesNotMatch(watch, /data-resolve-play|dl-watch-btn|ep-watch-btn|data-xlp-play-episode/);
+  assert.doesNotMatch(watch, /wpPlayConfiguredSource/);
+  assert.doesNotMatch(watch, /data-resolve-play/);
   assert.doesNotThrow(() => new vm.Script(watch), 'watch.js must parse');
 });
 
-test('watch page opens configured movie and episode sources, never download-host links', () => {
+test('watch picker includes configured movie and per-file playback sources for series', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
   assert.match(watch, /window\.XloopPlayer\.normalizeSources\(data\.playbackSources\)/);
-  assert.match(watch, /record\.playbackSources/);
+  assert.match(watch, /download\.playbackSources/);
+  assert.match(watch, /buildStreamFileItems\(downloads, playbackSources\)/);
+  assert.match(watch, /seasonNumber|episodeLabel/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
-  assert.match(watch, /data-xlp-play-episode/);
+  assert.doesNotMatch(watch, /data-xlp-play-episode/);
 });
