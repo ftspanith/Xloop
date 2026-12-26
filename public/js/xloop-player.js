@@ -19,7 +19,7 @@
     if (pathname.endsWith('.m3u8')) return 'hls';
     if (pathname.endsWith('.mpd')) return 'dash';
     if (pathname.endsWith('.webm')) return 'webm';
-    if (pathname.endsWith('.mkv')) return 'mkv';
+    if (/\.(?:mkv|mka)$/.test(pathname)) return 'mkv';
     if (/\.(mp4|m4v|mov)$/.test(pathname)) return 'mp4';
     return '';
   }
@@ -497,7 +497,8 @@
         if (!state.shakaTextTracks.length) {
           warnings.push('No browser-playable text subtitles were detected; image subtitles such as PGS may need conversion.');
         }
-        if (warnings.length) setNotice(state, warnings.join(' '), '');
+        state.trackWarning = warnings.join(' ');
+        if (state.trackWarning) setNotice(state, state.trackWarning, 'error');
       }
       return;
     }
@@ -523,6 +524,7 @@
     state.source = nextSource;
     state.networkRetried = false;
     state.mediaRetried = false;
+    state.trackWarning = '';
     state.video.pause();
     state.video.removeAttribute('src');
     state.video.load();
@@ -646,7 +648,7 @@
     video.addEventListener('loadedmetadata', function () { updateTime(state); });
     video.addEventListener('playing', function () {
       setLoading(state, false);
-      setNotice(state, '', '');
+      setNotice(state, state.trackWarning || '', state.trackWarning ? 'error' : '');
       updatePlayButton(state);
     });
     video.addEventListener('waiting', function () { setLoading(state, true); });
@@ -810,6 +812,7 @@
       shakaAudioTracks: [],
       shakaVideoTracks: [],
       shakaTextTracks: [],
+      trackWarning: '',
       pipButton: wrap.querySelector('[data-pip]'),
       fullscreenButton: wrap.querySelector('[data-fullscreen]'),
       sources: sources,
