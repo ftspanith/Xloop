@@ -5,6 +5,7 @@ const auth   = require('../middleware/auth');
 const axios  = require('axios');
 const { findBestDatabaseMatch } = require('../utils/nearTitleMatch');
 const { isSafeMetadataRefresh } = require('../utils/import-matching');
+const { normalizePlaybackSources } = require('../utils/playbackSources');
 const {
   cleanTitleForApi,
   normalizeGdflixUrl,
@@ -479,6 +480,9 @@ function normalizeIncomingDownloads(downloads = []) {
         size: String(dl.size || '').trim(),
         filename: String(dl.filename || '').trim(),
         language: String(dl.language || '').trim(),
+        playbackSources: Array.isArray(dl.playbackSources)
+          ? normalizePlaybackSources(dl.playbackSources)
+          : [],
         codec: dl.codec || undefined,
         hdr: dl.hdr || undefined,
         audio: dl.audio || undefined,
@@ -536,6 +540,9 @@ async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
 
   doc.downloads = existing;
   doc.markModified('downloads');
+  if (Object.prototype.hasOwnProperty.call(metaPatch, 'playbackSources')) {
+    doc.playbackSources = normalizePlaybackSources(metaPatch.playbackSources);
+  }
 
   // A metadata match reviewed in Add-from-Cloud is a deliberate identity refresh,
   // not an untrusted scrape backfill. Only apply it when title, year and media type
@@ -613,6 +620,9 @@ router.post('/', auth, async (req, res) => {
       ...rawPayload,
       downloads: normalizeIncomingDownloads(rawPayload.downloads || []),
     };
+    if (Object.prototype.hasOwnProperty.call(rawPayload, 'playbackSources')) {
+      payload.playbackSources = normalizePlaybackSources(rawPayload.playbackSources);
+    }
     if (seasonNumber && seasonPoster) {
       payload.seasonPosters = { ...(payload.seasonPosters || {}), ['s' + seasonNumber]: seasonPoster };
     }
