@@ -196,7 +196,28 @@ async function startSelectedStream() {
   const item = selectedStreamItem();
   const provider = document.getElementById("wpStreamProvider");
   const start = document.getElementById("wpStreamStart");
-  if (!item || !provider || !start || start.disabled || !window.XloopPlayer) return;
+  const status = document.getElementById("wpStreamStatus");
+  const setPickerStatus = message => {
+    if (status) status.textContent = message;
+  };
+
+  if (!item) {
+    setPickerStatus("Choose a file before starting the stream.");
+    return;
+  }
+  if (!provider || !start) {
+    setPickerStatus("The stream controls did not load correctly. Close the picker and reopen it.");
+    return;
+  }
+  if (!window.XloopPlayer) {
+    setPickerStatus("The XLOOP player script did not load. Refresh the page and try again.");
+    updateDownloadResolveOverlay("The player component failed to load. Refresh the watch page and retry.", true);
+    return;
+  }
+  if (start.disabled) {
+    setPickerStatus("This file has no available playback source. Choose another file.");
+    return;
+  }
 
   const choice = String(provider.value || "");
   if (choice === "direct" && item.directSources.length) {
@@ -205,8 +226,13 @@ async function startSelectedStream() {
       poster: currentPlaybackPoster,
       sources: item.directSources
     });
-    if (opened) closeStreamFilePicker();
-    else updateDownloadResolveOverlay("The configured stream could not be opened in this browser.", true);
+    if (opened) {
+      closeStreamFilePicker();
+      setPickerStatus("Player opened.");
+    } else {
+      setPickerStatus("The configured stream could not be opened. Check its URL and format.");
+      updateDownloadResolveOverlay("The configured stream could not be opened in this browser.", true);
+    }
     return;
   }
 
@@ -217,7 +243,6 @@ async function startSelectedStream() {
   start.disabled = true;
   start.classList.add("is-loading");
   start.textContent = "Resolving stream…";
-  const status = document.getElementById("wpStreamStatus");
   if (status) status.textContent = "Checking the selected provider and its verified mirrors…";
   try {
     const controller = new AbortController();
@@ -255,6 +280,7 @@ async function startSelectedStream() {
       sources
     });
     if (!opened) {
+      setPickerStatus("The file was verified, but the player rejected this source. Choose another file.");
       showVerifiedDownload(payload);
       updateDownloadResolveOverlay("The file was verified, but this browser could not open it. The verified download remains available.", true);
       return;
