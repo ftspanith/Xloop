@@ -1330,7 +1330,7 @@ window.copyAllDownloadLinks = async button => {
   showCopyAllFeedback(button, copied, entries.length);
 };
 
-// ── Resolve eligible download-host files into browser-playable MP4/WebM sources ─
+// ── Resolve eligible download-host files into browser-playable MP4/WebM/MKV sources ─
 document.addEventListener('click', async event => {
   const button = event.target && event.target.closest
     ? event.target.closest('button.dl-watch-btn[data-resolve-play]')
@@ -1393,7 +1393,7 @@ document.addEventListener('click', async event => {
     if (!sources.length) {
       showVerifiedDownload(payload);
       updateDownloadResolveOverlay(
-        'The provider link resolved, but the verified file is not a range-enabled MP4/WebM stream. MKV, AVI and archive files stay download-only in browser playback.',
+        'The provider link resolved, but the verified file is not a browser-playable range-enabled MP4/WebM/MKV stream. This player supports selected MKV codecs only; unsupported tracks such as DTS/DTS-HD audio or PGS image subtitles may need conversion.',
         true
       );
       return;
