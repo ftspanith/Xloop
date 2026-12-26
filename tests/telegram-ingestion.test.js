@@ -8,6 +8,7 @@ const {
   isJunkTelegramUrl,
   telegramMessageText,
   extractTelegramLinks,
+  groupTelegramAlbumMessages,
   isAllowedTelegramDownloadUrl,
 } = require('../utils/telegram-ingestion');
 const { classifyUrl: classifyUrlForTest } = require('../utils/parser');
@@ -324,4 +325,66 @@ test('real link finder strips trailing punctuation, rejects root homepages, reco
   assert.equal(shin?.contentType, 'series');
   assert.equal(shin?.isSeries, true);
   assert.equal(shin?.episode, 46);
+});
+
+
+test('groups only Telegram album members with the same channel and grouped id', () => {
+  const messages = [
+    { channel_id: '10', id: 1, grouped_id: '900', text: 'Film (2024)', media: {
+      className: 'MessageMediaDocument', document: { mimeType: 'video/mp4', size: 1200,
+        attributes: [{ className: 'DocumentAttributeFilename', fileName: 'Film.2024.1080p.mkv' }] }
+    } },
+    { channel_id: '10', id: 2, grouped_id: '900', text: 'https://gdflix.dev/file/album', media: {
+      className: 'MessageMediaDocument', document: { mimeType: 'video/x-matroska', size: 2400,
+        attributes: [{ className: 'DocumentAttributeFilename', fileName: 'Film.2024.720p.mkv' }] }
+    } },
+    { channel_id: '10', id: 3, text: 'Different post' },
+    { channel_id: '20', id: 4, grouped_id: '900', text: 'Other channel album' },
+  ];
+  const groups = groupTelegramAlbumMessages(messages);
+  assert.equal(groups.length, 3);
+  const album = groups.find(group => group.grouped_id === '900' && String(group.channel_id) === '10');
+  assert.deepEqual(album.messageIds, [1, 2]);
+  assert.equal(album.mediaFiles.length, 2);
+  assert.match(album.text, /Film \(2024\)/);
+  assert.match(album.text, /https:\/\/gdflix.dev\/file\/album/);
+  assert.match(album.text, /Film\.2024\.1080p\.mkv/);
+});
+
+test('extractor keeps channel provenance and Telegram attachment bytes separate from cloud download size', () => {
+  const message = {
+    channel_id: '123456789', channel_name: 'Authorized Source', id: 808, date: '2026-12-01',
+    text: ['Sample Media Film (2024)', 'Sample.Media.Film.2024.1080p.WEB-DL.mkv', 'https://gdflix.dev/file/media-evidence'].join('\n'),
+    media: { className: 'MessageMediaDocument', document: { mimeType: 'video/x-matroska', size: 734003200,
+      attributes: [
+        { className: 'DocumentAttributeFilename', fileName: 'Sample.Media.Film.2024.1080p.WEB-DL.mkv' },
+        { className: 'DocumentAttributeVideo', duration: 7200, w: 1920, h: 1080 }
+      ] } }
+  };
+  const result = extractTelegramLinks([message], '2');
+  assert.equal(result.links.length, 1);
+  const entry = result.links[0];
+  assert.equal(entry.sourceChannelId, 123456789);
+  assert.equal(entry.sourceChannelTitle, 'Authorized Source');
+  assert.deepEqual(entry.sourceMessageIds, [808]);
+  assert.equal(entry.filename, 'Sample.Media.Film.2024.1080p.WEB-DL.mkv');
+  assert.equal(entry.mediaMimeType, 'video/x-matroska');
+  assert.equal(entry.mediaSizeBytes, 734003200);
+  assert.equal(entry.mediaDurationSeconds, 7200);
+  assert.equal(entry.mediaWidth, 1920);
+  assert.equal(entry.mediaHeight, 1080);
+  assert.equal(entry.sourceAccount, '2');
+});
+
+test('text enrichment includes raw text entities, button arrays and attached filenames', () => {
+  const value = telegramMessageText({
+    raw_text: 'Sample Film',
+    entities: [{ url: 'https://gdflix.dev/file/entity' }],
+    mediaFiles: [{ fileName: 'Sample.Film.2026.1080p.mkv' }],
+    buttons: [{ url: 'https://hubcloud.foo/file/button' }]
+  });
+  assert.match(value, /Sample Film/);
+  assert.match(value, /https:\/\/gdflix.dev\/file\/entity/);
+  assert.match(value, /Sample\.Film\.2026\.1080p\.mkv/);
+  assert.match(value, /https:\/\/hubcloud.foo\/file\/button/);
 });

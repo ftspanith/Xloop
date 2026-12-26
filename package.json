@@ -67,7 +67,7 @@
     "test:video-formats": "node tests/video-format-detection.test.js",
     "test:importer-metadata": "node --test tests/importer-metadata.test.js tests/repack-media-metadata.test.js",
     "test:repack-metadata": "node --test tests/repack-media-metadata.test.js",
-    "test:telegram-ingestion": "node --test tests/telegram-ingestion.test.js tests/telegram-ingestion-metadata.test.js",
+    "test:telegram-ingestion": "node --test tests/telegram-ingestion.test.js tests/telegram-ingestion-metadata.test.js tests/telegram-media.test.js tests/telegram-provenance-sync.test.js",
     "test:metadata-search": "node --test tests/tmdb-search-shared.test.js tests/series-year-grouping.test.js tests/metadata-reconciliation.test.js",
     "test:media-ui": "node --test tests/audio-codec-detection.test.js tests/telegram-ingestion-metadata.test.js tests/watch-download-display.test.js tests/responsive-viewport.test.js",
     "test:search-ui": "node --test test/search-ui-regressions.test.js",
