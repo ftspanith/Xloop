@@ -9,6 +9,7 @@ const root = path.join(__dirname, '..');
 const routes = fs.readFileSync(path.join(root, 'routes/scrape.js'), 'utf8');
 const dashboard = fs.readFileSync(path.join(root, 'public/admin/dashboard.html'), 'utf8');
 const uploader = fs.readFileSync(path.join(root, 'scripts/telegram-sync-upload.js'), 'utf8');
+const scraper = fs.readFileSync(path.join(root, 'scrape-and-upload.js'), 'utf8');
 
 test('Termux Telegram sync exposes authenticated staged upload endpoints', () => {
   assert.match(routes, /router\.post\('\/telegram-sync\/start', auth,/);
@@ -50,4 +51,11 @@ test('Termux uploader validates export manifests and uses dynamic counts by defa
   assert.match(uploader, /telegram-sync\/finalize/);
   assert.match(uploader, /Rerun this script to resume safely/);
   assert.doesNotMatch(uploader, /MONGODB_URI|mongoose\.connect/);
+});
+
+
+test('scraper uploader requires an environment-provided admin password', () => {
+  assert.match(scraper, /const ADMIN_PASS\s*=\s*process\.env\.ADMIN_PASSWORD\s*\|\|\s*''/);
+  assert.match(scraper, /if \(!ADMIN_PASS\) throw new Error\(/);
+  assert.doesNotMatch(scraper, /ADMIN_PASSWORD\s*\|\|\s*['"][^'"]+['"]/);
 });

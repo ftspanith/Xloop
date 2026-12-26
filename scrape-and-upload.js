@@ -49,7 +49,7 @@ const http        = require('http');
 // ── Config ────────────────────────────────────────────────────────────────────
 const SITE_URL      = process.env.XLOOP_URL      || 'https://xloop-rose.vercel.app';
 const ADMIN_USER    = process.env.ADMIN_USERNAME  || 'admin';
-const ADMIN_PASS    = process.env.ADMIN_PASSWORD  || 'janigaduu@xloop';
+const ADMIN_PASS    = process.env.ADMIN_PASSWORD  || '';
 // Parse CLI args (need to parse account early to set EXPORT_FILE)
 const rawArgs    = process.argv.slice(2);
 const getArg     = (name) => { const a = rawArgs.find(a => a.startsWith(`--${name}=`)); return a ? a.split('=').slice(1).join('=') : null; };
@@ -207,6 +207,7 @@ async function runScraper() {
 
 // ── Step 2: Login to get token ────────────────────────────────────────────────
 async function login() {
+  if (!ADMIN_PASS) throw new Error('ADMIN_PASSWORD environment variable is required; no built-in password fallback is configured.');
   log(`Logging in to ${SITE_URL}...`);
   const res = await apiRequest('POST', '/api/auth/login', {
     username: ADMIN_USER,
