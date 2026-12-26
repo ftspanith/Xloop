@@ -27,6 +27,7 @@ const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, searchIMDB
 const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
 const { mergeDownloadVariants } = require('../utils/import-matching');
 const { resolveMissingSizes } = require('../utils/link-size-scraper');
+const { normalizePlaybackSources } = require('../utils/playbackSources');
 
 
 // ── Server-side API keys (fallback when client doesn't pass them) ──
@@ -1376,6 +1377,9 @@ router.patch('/update-movie/:id', auth, async (req, res) => {
         return res.status(400).json({ message: 'Content type must be movie, series or anime.' });
       }
     }
+    if (Object.prototype.hasOwnProperty.call(update, 'playbackSources')) {
+      update.playbackSources = normalizePlaybackSources(update.playbackSources);
+    }
     if (Array.isArray(update.downloads)) {
       update.downloads = update.downloads.map(download => {
         const cleanDownload = { ...download };
@@ -1384,6 +1388,9 @@ router.patch('/update-movie/:id', auth, async (req, res) => {
           if (!url || isBareDomainUrl(url) || isJunkDownloadUrl(url)) return null;
           return { ...link, url };
         }).filter(Boolean);
+        if (Object.prototype.hasOwnProperty.call(download, 'playbackSources')) {
+          cleanDownload.playbackSources = normalizePlaybackSources(download.playbackSources);
+        }
         return cleanDownload;
       }).filter(download => download.links.length);
     }
