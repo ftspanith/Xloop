@@ -121,3 +121,15 @@ test('watch picker includes configured movie and per-file playback sources for s
   assert.match(watch, /window\.XloopPlayer\.open\(/);
   assert.doesNotMatch(watch, /data-xlp-play-episode/);
 });
+
+test('player recovers stalled streams with position restore, backup switching and manual retry', () => {
+  const player = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public/css/xloop-player.css'), 'utf8');
+  assert.match(player, /startRecoveryWatchdog/);
+  assert.match(player, /recoverStalledStream/);
+  assert.match(player, /resumeAt: resumeAt, automatic: true/);
+  assert.match(player, /data-retry/);
+  assert.match(player, /stopRecoveryWatchdog\(state\)/);
+  assert.match(css, /\.xlp-retry/);
+  assert.doesNotThrow(() => new vm.Script(player), 'xloop-player.js must parse');
+});
