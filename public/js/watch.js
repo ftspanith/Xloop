@@ -771,6 +771,13 @@ const DOWNLOAD_RESOLVER_DOMAINS = [
   'lootlinks.com', 'lootlinks.co', 'lootlinks.org', 'lootlinks.net', 'lootlinks.info',
   'lootdest.com', 'lootdest.co', 'lootdest.org', 'lootdest.net', 'lootdest.info',
   'links-loot.com', 'links-loot.co', 'linksloot.com', 'linksloot.co',
+  // AdLinkFly hidden-form providers (normal forms only; challenge pages stop).
+  'gplinks.co', 'gplinks.in', 'gplinks.io', 'gplinks.pro', 'gplinks.com',
+  'shrinkme.io', 'shrinkme.us', 'shrinkme.site', 'shrinkme.cc',
+  'shrinkme.vip', 'shrinkme.dev', 'shrinkme.ink', 'shrinkme.click',
+  'droplink.co', 'rocklinks.in', 'lksfy.in', 'lksfy.com',
+  'linkshortify.in', 'linkshortify.com', 'vplink.in', 'arolinks.com',
+  'ouo.io', 'ouo.press', 'linkspy.cc', '1shortlink.com', '1short.io',
 ];
 const DOWNLOAD_RESOLVER_HOST_CACHE = new Map();
 
