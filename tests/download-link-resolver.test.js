@@ -520,7 +520,7 @@ test('download verification accepts chunked binary file bodies without Content-L
     'content-type': 'video/mp4',
     'content-range': 'bytes 0-11/1200000',
     'content-length': '12',
-  }, Buffer.from('<html>error'))), false, 'HTML bodies must not pass as ranged media');
+  }, Buffer.from('<html>error')), false, 'HTML bodies must not pass as ranged media');
   assert.equal(responseLooksLikeDownload(200, {
     'content-type': 'video/mp4',
     'content-disposition': 'attachment; filename="movie.mkv"',
