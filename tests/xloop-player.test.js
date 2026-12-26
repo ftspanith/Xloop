@@ -16,6 +16,7 @@ test('infers supported media types from file extensions', () => {
   assert.equal(inferType('https://cdn.example/manifest.mpd'), 'dash');
   assert.equal(inferType('https://cdn.example/video.webm'), 'webm');
   assert.equal(inferType('https://cdn.example/video.mkv?token=x'), 'mkv');
+  assert.equal(inferType('https://cdn.example/audio.mka'), 'mkv');
   assert.equal(inferType('https://cdn.example/video.bin', 'mkv'), 'mkv');
   assert.equal(inferType('https://cdn.example/unknown.bin'), '');
 });
@@ -124,6 +125,13 @@ test('resolver output accepts range-verified MKV while rejecting non-range or un
   assert.equal(octetStreamMkv[0].type, 'mkv');
   assert.deepEqual(nonRange, []);
   assert.deepEqual(unverified, []);
+});
+
+test('MKV backup sources resume only when the verified file identity matches', () => {
+  const primary = { type: 'mkv', continuityId: 'same-file', durationSeconds: 7200 };
+  assert.equal(isCompatibleFailover(primary, { type: 'mkv', continuityId: 'same-file', durationSeconds: 7200.6 }), true);
+  assert.equal(isCompatibleFailover(primary, { type: 'mkv', continuityId: 'different-file', durationSeconds: 7200 }), false);
+  assert.equal(isCompatibleFailover(primary, { type: 'mp4', continuityId: 'same-file', durationSeconds: 7200 }), false);
 });
 
 test('resolver media output rejects insecure URLs and recognizes WebM plus Matroska MIME aliases', () => {
