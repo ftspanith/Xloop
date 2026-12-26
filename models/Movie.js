@@ -6,6 +6,29 @@ const AudioTrackSchema = new mongoose.Schema({
   language: { type: String, default: '' },
 }, { _id: false });
 
+const PlaybackSubtitleSchema = new mongoose.Schema({
+  label: { type: String, default: '', maxlength: 48 },
+  language: { type: String, default: 'und', maxlength: 12 },
+  url: { type: String, default: '', maxlength: 2048 },
+  default: { type: Boolean, default: false }
+}, { _id: false });
+
+/*
+ * Explicit playback sources are intentionally separate from download-host links.
+ * Populate these only with media URLs that XLOOP is authorized to stream.
+ */
+const PlaybackSourceSchema = new mongoose.Schema({
+  id: { type: String, default: '', maxlength: 64 },
+  label: { type: String, default: '', maxlength: 64 },
+  url: { type: String, required: true, maxlength: 2048 },
+  type: { type: String, enum: ['mp4', 'webm', 'hls', 'dash'], required: true },
+  quality: { type: String, default: '', maxlength: 24 },
+  language: { type: String, default: '', maxlength: 32 },
+  continuityId: { type: String, default: '', maxlength: 96 },
+  durationSeconds: { type: Number, default: null },
+  subtitles: { type: [PlaybackSubtitleSchema], default: [] }
+}, { _id: false });
+
 const LinkSchema = new mongoose.Schema({
   host: { type: String }, // GDFlix, HubCloud, FlipRes, TeraBox
   url:  { type: String },
@@ -57,6 +80,7 @@ const DownloadSchema = new mongoose.Schema({
   languageCount: { type: Number, default: 0 },
   sourceDate: { type: String, default: '' },
   fileYear:  { type: Number, default: null },
+  playbackSources: { type: [PlaybackSourceSchema], default: [] },
   links:    [LinkSchema]
 }, { _id: false });
 
@@ -89,6 +113,7 @@ const MovieSchema = new mongoose.Schema({
   isFeatured:  { type: Boolean, default: false },
   isTrending:  { type: Boolean, default: false },
   streamEmbed: { type: String, default: '' },
+  playbackSources: { type: [PlaybackSourceSchema], default: [] },
   formats:     [{ type: String }],
   codecs:      [{ type: String }],
   languages:   [{ type: String }],
