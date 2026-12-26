@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   inferType,
   normalizeSources,
+  normalizeResolvedSources,
   isCompatibleFailover,
   formatTime
 } = require('../public/js/xloop-player');
@@ -41,6 +42,98 @@ test('automatic failover requires an explicit continuity ID and matching duratio
   assert.equal(isCompatibleFailover(first, { type: 'hls', continuityId: 'other-content', durationSeconds: 7200 }), false);
   assert.equal(isCompatibleFailover(first, { type: 'hls', durationSeconds: 7200 }), false);
   assert.equal(isCompatibleFailover(first, { type: 'mp4', continuityId: 'content-v1', durationSeconds: 7200 }), false);
+});
+
+test('resolver output opens only verified range-enabled MP4 and WebM mirrors', () => {
+  const primary = {
+    verified: true,
+    resolvedUrl: 'https://edge-a.example/movie.mp4',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.2026.1080p.mp4',
+    contentLength: 1200000,
+    contentType: 'video/mp4',
+    optionLabel: 'Instant DL'
+  };
+  const payload = {
+    ...primary,
+    mirrors: [{
+      verified: true,
+      resolvedUrl: 'https://edge-b.example/movie.mp4',
+      statusCode: 206,
+      rangeSupported: true,
+      filename: 'Movie.2026.1080p.mp4',
+      contentLength: 1200000,
+      contentType: 'video/mp4',
+      optionLabel: 'Fast DL'
+    }]
+  };
+
+  const sources = normalizeResolvedSources(payload, 'https://gdflix.example/file/abc');
+  assert.equal(sources.length, 2);
+  assert.equal(sources[0].type, 'mp4');
+  assert.equal(sources[0].label, 'Instant DL');
+  assert.equal(sources[1].label, 'Fast DL');
+  assert.ok(sources[0].continuityId);
+  assert.equal(sources[0].continuityId, sources[1].continuityId);
+  assert.equal(isCompatibleFailover(sources[0], sources[1]), true);
+});
+
+test('resolver output does not expose MKV or non-range responses as browser-playable streams', () => {
+  const mkv = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/movie.mkv',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.2026.mkv',
+    contentLength: 9000000,
+    contentType: 'video/x-matroska'
+  }, 'https://gdflix.example/file/mkv');
+  const nonRange = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/movie.mp4',
+    statusCode: 200,
+    rangeSupported: false,
+    filename: 'Movie.2026.mp4',
+    contentLength: 9000000,
+    contentType: 'video/mp4'
+  }, 'https://gdflix.example/file/mp4');
+  const unverified = normalizeResolvedSources({
+    verified: false,
+    resolvedUrl: 'https://edge.example/movie.mp4',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.2026.mp4',
+    contentLength: 9000000,
+    contentType: 'video/mp4'
+  }, 'https://gdflix.example/file/unverified');
+  assert.deepEqual(mkv, []);
+  assert.deepEqual(nonRange, []);
+  assert.deepEqual(unverified, []);
+});
+
+test('resolver media output rejects insecure URLs and only allows HTML5-native formats', () => {
+  const insecure = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'http://edge.example/movie.mp4',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.mp4',
+    contentLength: 1000,
+    contentType: 'video/mp4'
+  }, 'https://gdflix.example/file/abc');
+  const webm = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/movie.webm',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.webm',
+    contentLength: 1000,
+    contentType: 'video/webm'
+  }, 'https://gdflix.example/file/webm');
+  assert.deepEqual(insecure, []);
+  assert.equal(webm.length, 1);
+  assert.equal(webm[0].type, 'webm');
 });
 
 test('formats time consistently for short and long media', () => {
