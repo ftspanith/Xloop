@@ -8,7 +8,7 @@ const html=fs.readFileSync(path.join(root,'public/collections.html'),'utf8');
 const css=fs.readFileSync(path.join(root,'public/css/collections-depth.css'),'utf8');
 
 test('Collections loads the refined poster framing layer with a fresh cache version',()=>{
-  assert.match(html,/collections-depth\.css\?v=collections-depth-20261216-3/);
+  assert.match(html,/collections-depth\.css\?v=collections-depth-20261226-4/);
 });
 
 test('actor and profile image frames use restrained radii',()=>{

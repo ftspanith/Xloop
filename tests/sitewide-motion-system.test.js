@@ -41,6 +41,7 @@ test('anime, watch and collections show content-shaped skeletons while loading',
   assert.match(anime,/showCardSkeletons\(container, 8\)/);
   assert.match(watch,/showCardSkeletons\\(target,\\s*6\\)/);
   assert.match(collections,/hero-card-skeleton/);
+  assert.match(collections,/showCardSkeletons\(loadingGrid,\s*6\)/);
 });
 
 

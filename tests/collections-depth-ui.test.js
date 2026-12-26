@@ -9,7 +9,7 @@ const css=fs.readFileSync(path.join(root,'public/css/collections-depth.css'),'ut
 
 test('depth stylesheet is loaded after the Apple Collections layer',()=>{
  assert.ok(html.indexOf('collections-apple.css')<html.indexOf('collections-depth.css'));
- assert.match(html,/collections-depth\.css\?v=collections-depth-20261216-3/);
+ assert.match(html,/collections-depth\.css\?v=collections-depth-20261226-4/);
 });
 test('search and selected filter states use soft layered materials',()=>{
  assert.match(css,/\.collection-search-form\{[\s\S]*?border-radius:17px/);

@@ -22,9 +22,10 @@ test('public collection navigation exposes TFI, Hollywood and Bollywood only',()
 test('Bollywood has combined Heroes and Heroines shelves with named artist records',()=>{
   assert.match(route, /'bollywood-heroes':\s*\{region:'bollywood'/);
   assert.match(route, /'bollywood-heroines':\s*\{region:'bollywood'/);
-  for(const name of ['Shah Rukh Khan','Salman Khan','Aamir Khan','Hrithik Roshan','Deepika Padukone','Alia Bhatt','Kareena Kapoor','Katrina Kaif']){
+  for(const name of ['Shah Rukh Khan','Salman Khan','Aamir Khan','Hrithik Roshan','Deepika Padukone','Alia Bhatt','Katrina Kaif']){
     assert.ok(route.includes("['"+name+"',['"+name+"']]"), 'Missing Bollywood artist: '+name);
   }
+  assert.ok(route.includes("['Kareena Kapoor',['Kareena Kapoor','Kareena Kapoor Khan']]"), 'Kareena Kapoor alternate TMDB name should be retained');
 });
 
 test('artist cards use the clean portrait, title, count and action layout without tier metadata',()=>{

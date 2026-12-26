@@ -13,9 +13,11 @@ const route = source.slice(start, end);
 
 test('empty or fully-filtered export cannot delete previously stored extracted links', () => {
   const guard = route.indexOf('if (allLinks.length === 0)');
-  const destructiveReplace = route.indexOf("deleteMany({ uploadBatch: { $ne: batchId } })");
+  const accountScopedReplace = route.indexOf('const replacementAccounts');
   assert.ok(guard >= 0, 'expected an explicit empty-import guard');
-  assert.ok(destructiveReplace > guard, 'empty-import guard must run before replacement cleanup');
+  assert.ok(accountScopedReplace > guard, 'empty-import guard must run before account-scoped cleanup');
+  assert.match(route, /if \(!mergeMode && replacementAccounts\.length\)/);
+  assert.match(route, /deleteMany\(\{\s*sourceAccount: \{ \$in: replacementAccounts \}/);
   assert.match(route, /No importable download links were found/);
   assert.match(route, /Existing stored links were left untouched/);
   assert.match(route, /countDocuments\(\{\}\)/);
