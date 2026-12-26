@@ -467,10 +467,6 @@
         state.recoveryAttempts = 0;
         return;
       }
-      if (state.video.readyState >= 3) {
-        state.lastProgressAt = Date.now();
-        return;
-      }
       if (Date.now() - (state.lastProgressAt || Date.now()) >= 13000) {
         recoverStalledStream(state, "The stream remained stalled. Trying a compatible backup source…");
       }
