@@ -860,6 +860,8 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
       <button type="button" class="dl-download-btn dl-watch-btn" data-resolve-play="true"
         data-resolve-url="${escapedUrl}" data-play-title="${playTitle}"
         data-play-poster="${escapeDownloadAttribute(currentPlaybackPoster)}"
+        data-play-audio-info="${escapeDownloadAttribute(row.audioTag || '')}"
+        data-play-video-info="${escapeDownloadAttribute(row.codec || '')}"
         aria-label="Resolve and play ${escapeDownloadAttribute(row.displayName || row.quality || 'file')}">
         <svg class="dl-download-icon dl-watch-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
         <span class="dl-watch-label">Play</span>
@@ -1390,6 +1392,10 @@ document.addEventListener('click', async event => {
     }
 
     const sources = window.XloopPlayer.normalizeResolvedSources(payload, originalUrl);
+    sources.forEach(source => {
+      source.audioInfo = button.dataset.playAudioInfo || '';
+      source.videoInfo = button.dataset.playVideoInfo || '';
+    });
     if (!sources.length) {
       showVerifiedDownload(payload);
       updateDownloadResolveOverlay(
