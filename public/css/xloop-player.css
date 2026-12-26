@@ -587,3 +587,66 @@ body.wp-stream-picker-open { overflow: hidden; }
  .xlp-control-right { width:100%; justify-content:flex-end; }
  .xlp-volume { display:none; }
 }
+
+
+/* Mobile picker/player layering and layout correction (2026-12-26).
+   The picker and player modals are body-level siblings of #wpBelow. */
+.wp-player-modal {
+  z-index: 12010;
+}
+.wp-stream-picker {
+  z-index: 12020;
+  isolation: isolate;
+}
+.wp-stream-dialog {
+  height: min(84dvh, 820px);
+  max-height: calc(100dvh - 28px);
+  min-height: 0;
+}
+.wp-stream-dialog-header,
+.wp-stream-search-wrap,
+.wp-stream-dialog-footer {
+  flex: 0 0 auto;
+}
+.wp-stream-file-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 640px) {
+  .wp-stream-picker {
+    padding: max(8px, env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom));
+    align-items: end;
+  }
+  .wp-stream-dialog {
+    width: 100%;
+    height: min(88dvh, 760px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    min-height: 0;
+    border-radius: 17px 17px 12px 12px;
+  }
+  .wp-stream-dialog-header,
+  .wp-stream-search-wrap,
+  .wp-stream-dialog-footer {
+    flex-shrink: 0;
+  }
+  .wp-stream-file-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 10px;
+  }
+  .wp-stream-dialog-footer {
+    padding: 13px 17px calc(13px + env(safe-area-inset-bottom));
+  }
+  .wp-stream-start-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+  #wpStreamStart {
+    width: 100%;
+    min-height: 48px;
+  }
+}

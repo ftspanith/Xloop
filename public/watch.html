@@ -22,7 +22,7 @@
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
   <link rel="stylesheet" href="/css/cinejoy-ui.css?v=cinejoy-nav-cards-1">
   <link rel="stylesheet" href="/css/watch-performance.css?v=xloop-personal-recommendations-20261226-6">
-  <link rel="stylesheet" href="/css/xloop-player.css?v=xloop-cinejoy-stream-20261226-3">
+  <link rel="stylesheet" href="/css/xloop-player.css?v=xloop-stream-picker-mobile-fix-20261226-1">
 </head>
 <body class="watch-body">
 
@@ -62,48 +62,6 @@
 
 <!-- BELOW-HERO CONTENT (episodes, similar, downloads) -->
 <div class="wp-below" id="wpBelow">
-
-  <!-- VIDEO PLAYER MODAL -->
-  <div class="wp-player-modal" id="watchPlayerModal" style="display:none;" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="wpPlayerTitle">
-    <div class="wp-player-header">
-      <span id="wpPlayerTitle" class="wp-player-title"></span>
-      <button class="wp-close-btn" id="closePlayerBtn">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        Close
-      </button>
-    </div>
-    <div class="wp-player-wrap" id="playerWrap"></div>
-  </div>
-
-  <!-- SINGLE STREAM FILE PICKER -->
-  <div class="wp-stream-picker" id="wpStreamPicker" hidden aria-hidden="true">
-    <div class="wp-stream-picker-backdrop" id="wpStreamPickerBackdrop"></div>
-    <section class="wp-stream-dialog" role="dialog" aria-modal="true" aria-labelledby="wpStreamPickerTitle">
-      <header class="wp-stream-dialog-header">
-        <div>
-          <span class="wp-stream-kicker">XLOOP PLAYER</span>
-          <h2 id="wpStreamPickerTitle">Choose a file to stream</h2>
-          <p id="wpStreamFileCount">Available files</p>
-        </div>
-        <button class="wp-stream-close" id="wpStreamPickerClose" type="button" aria-label="Close file picker">×</button>
-      </header>
-      <div class="wp-stream-search-wrap">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4.5 4.5"/></svg>
-        <input id="wpStreamSearch" type="search" autocomplete="off" placeholder="Search quality, episode, language or codec…">
-      </div>
-      <div class="wp-stream-file-list" id="wpStreamFileList" role="group" aria-label="Available stream files"></div>
-      <footer class="wp-stream-dialog-footer">
-        <div class="wp-stream-provider-choice">
-          <label for="wpStreamProvider">Source / provider</label>
-          <select id="wpStreamProvider" aria-label="Choose source provider"></select>
-        </div>
-        <div class="wp-stream-start-row">
-          <span id="wpStreamStatus" role="status" aria-live="polite">Select a file, then start streaming.</span>
-          <button id="wpStreamStart" type="button" disabled>Start streaming</button>
-        </div>
-      </footer>
-    </section>
-  </div>
 
   <!-- SEASONS & EPISODES (TV Series) -->
   <div class="section" id="episodeSection" style="display:none;">
@@ -155,6 +113,50 @@
     </div>
   </section>
 </div>
+
+<!-- Global overlays: keep outside #wpBelow stacking context. -->
+  <!-- VIDEO PLAYER MODAL -->
+  <div class="wp-player-modal" id="watchPlayerModal" style="display:none;" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="wpPlayerTitle">
+    <div class="wp-player-header">
+      <span id="wpPlayerTitle" class="wp-player-title"></span>
+      <button class="wp-close-btn" id="closePlayerBtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        Close
+      </button>
+    </div>
+    <div class="wp-player-wrap" id="playerWrap"></div>
+  </div>
+
+  <!-- SINGLE STREAM FILE PICKER -->
+  <div class="wp-stream-picker" id="wpStreamPicker" hidden aria-hidden="true">
+    <div class="wp-stream-picker-backdrop" id="wpStreamPickerBackdrop"></div>
+    <section class="wp-stream-dialog" role="dialog" aria-modal="true" aria-labelledby="wpStreamPickerTitle">
+      <header class="wp-stream-dialog-header">
+        <div>
+          <span class="wp-stream-kicker">XLOOP PLAYER</span>
+          <h2 id="wpStreamPickerTitle">Choose a file to stream</h2>
+          <p id="wpStreamFileCount">Available files</p>
+        </div>
+        <button class="wp-stream-close" id="wpStreamPickerClose" type="button" aria-label="Close file picker">×</button>
+      </header>
+      <div class="wp-stream-search-wrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4.5 4.5"/></svg>
+        <input id="wpStreamSearch" type="search" autocomplete="off" placeholder="Search quality, episode, language or codec…">
+      </div>
+      <div class="wp-stream-file-list" id="wpStreamFileList" role="group" aria-label="Available stream files"></div>
+      <footer class="wp-stream-dialog-footer">
+        <div class="wp-stream-provider-choice">
+          <label for="wpStreamProvider">Source / provider</label>
+          <select id="wpStreamProvider" aria-label="Choose source provider"></select>
+        </div>
+        <div class="wp-stream-start-row">
+          <span id="wpStreamStatus" role="status" aria-live="polite">Select a file, then start streaming.</span>
+          <button id="wpStreamStart" type="button" disabled>Start streaming</button>
+        </div>
+      </footer>
+    </section>
+  </div>
+
 
 <!-- FOOTER -->
 <footer class="footer">
