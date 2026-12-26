@@ -672,3 +672,103 @@ body.watch-body .ep-pack-subline {
     animation:none!important;
   }
 }
+
+
+/* Download-list skeletons: match the real toolbar and file cards while data builds. */
+#downloadSection .dl-skeleton-wrap {
+  overflow:hidden;
+  border:1px solid rgba(255,255,255,.075);
+  border-radius:20px;
+  background:#101113;
+}
+#downloadSection .dl-skeleton-toolbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  min-height:82px;
+  padding:14px 18px;
+  border-bottom:1px solid rgba(255,255,255,.065);
+}
+#downloadSection .dl-skeleton-count {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:9px;
+}
+#downloadSection .dl-skeleton-toolbar-actions {
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:8px;
+}
+#downloadSection .dl-skeleton-shape {
+  position:relative;
+  display:block;
+  flex:0 0 auto;
+  overflow:hidden;
+  border-radius:9px;
+  background:rgba(255,255,255,.085);
+}
+#downloadSection .dl-skeleton-shape::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  transform:translate3d(-100%,0,0);
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.105),transparent);
+  animation:dlSkeletonShimmer 1.45s cubic-bezier(.4,0,.2,1) infinite;
+  pointer-events:none;
+}
+@keyframes dlSkeletonShimmer {
+  to { transform:translate3d(100%,0,0); }
+}
+#downloadSection .dl-skeleton-kicker { width:142px;height:9px;border-radius:5px; }
+#downloadSection .dl-skeleton-count-number { width:48px;height:25px; }
+#downloadSection .dl-skeleton-copy-all { width:102px;height:39px;border-radius:12px; }
+#downloadSection .dl-skeleton-filter { width:58px;height:37px;border-radius:999px; }
+#downloadSection .dl-skeleton-group { padding:18px 18px 17px; }
+#downloadSection .dl-skeleton-quality-heading {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:13px;
+}
+#downloadSection .dl-skeleton-quality { width:60px;height:34px;border-radius:10px; }
+#downloadSection .dl-skeleton-quality-label { width:90px;height:13px; }
+#downloadSection .dl-skeleton-quality-count { width:45px;height:11px; }
+#downloadSection .dl-skeleton-rows { display:flex;flex-direction:column;gap:11px; }
+#downloadSection .dl-skeleton-row {
+  position:relative;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 83px;
+  align-items:center;
+  gap:10px;
+  min-height:91px;
+  padding:15px 13px;
+  overflow:hidden;
+  border:1px solid rgba(255,255,255,.065);
+  border-radius:17px;
+  background:#17181a;
+}
+#downloadSection .dl-skeleton-copy { display:flex;flex-direction:column;align-items:flex-start;gap:9px;min-width:0; }
+#downloadSection .dl-skeleton-source { width:min(64%,220px);height:16px; }
+#downloadSection .dl-skeleton-meta { width:min(88%,310px);height:12px; }
+#downloadSection .dl-skeleton-host { width:85px;height:10px; }
+#downloadSection .dl-skeleton-actions { display:flex;align-items:center;justify-content:flex-end;gap:7px; }
+#downloadSection .dl-skeleton-copy-icon { width:27px;height:31px;border-radius:8px; }
+#downloadSection .dl-skeleton-download-icon { width:47px;height:47px;border-radius:50%; }
+@media(max-width:640px) {
+  #downloadSection .dl-skeleton-toolbar { align-items:stretch;flex-direction:column;gap:12px;padding:13px; }
+  #downloadSection .dl-skeleton-toolbar-actions { width:100%;justify-content:flex-end; }
+  #downloadSection .dl-skeleton-group { padding:15px 11px 13px; }
+  #downloadSection .dl-skeleton-row { grid-template-columns:minmax(0,1fr) 76px;min-height:86px;padding:13px 10px; }
+  #downloadSection .dl-skeleton-download-icon { width:44px;height:44px; }
+}
+@media(max-width:380px) {
+  #downloadSection .dl-skeleton-row { grid-template-columns:minmax(0,1fr) 70px;padding-inline:9px; }
+  #downloadSection .dl-skeleton-copy-icon { width:23px;height:29px; }
+  #downloadSection .dl-skeleton-download-icon { width:41px;height:41px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  #downloadSection .dl-skeleton-shape::after { animation:none!important;display:none; }
+}

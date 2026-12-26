@@ -187,28 +187,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       const dlSection = document.createElement('div');
       dlSection.id = 'downloadSection';
       dlSection.className = 'wp-inline-downloads';
-      dlSection.innerHTML = `
-        <div class="wp-download-heading"><span class="wp-section-kicker">AVAILABLE FILES</span><div class="wp-dl-title">Download Links</div></div>
-        <div class="wp-download-render-status" aria-live="polite">Preparing download links…</div>
-      `;
       document.getElementById('wpBelow').prepend(dlSection);
-
-      const renderMovieDownloads = () => {
-        if (!dlSection.isConnected) return;
-        const html = buildDownloadSection(downloads, '', actualType);
-        dlSection.querySelector('.wp-download-render-status')?.remove();
-        if (html) {
-          dlSection.insertAdjacentHTML('beforeend', html);
-          animateDownloadRowsIn(dlSection);
-        } else {
-          dlSection.insertAdjacentHTML('beforeend', '<p class="dl-modal-empty">No download links available</p>');
-        }
-      };
-      if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(renderMovieDownloads, { timeout: 900 });
-      } else {
-        window.setTimeout(renderMovieDownloads, 0);
-      }
+      renderDownloadSectionWithSkeleton(
+        dlSection,
+        '<div class="wp-download-heading"><span class="wp-section-kicker">AVAILABLE FILES</span><div class="wp-dl-title">Download Links</div></div>',
+        downloads,
+        '',
+        actualType,
+        true
+      );
     }
 
     // Reuse the title record already fetched above; recommendations do not need
@@ -945,6 +932,81 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
 
 
 
+function buildDownloadSkeletonMarkup(rowCount = 3) {
+  const count = Math.max(2, Math.min(5, Number(rowCount) || 3));
+  const rows = Array.from({ length: count }, () => `
+    <div class="dl-skeleton-row" aria-hidden="true">
+      <div class="dl-skeleton-copy">
+        <span class="dl-skeleton-shape dl-skeleton-source"></span>
+        <span class="dl-skeleton-shape dl-skeleton-meta"></span>
+        <span class="dl-skeleton-shape dl-skeleton-host"></span>
+      </div>
+      <div class="dl-skeleton-actions">
+        <span class="dl-skeleton-shape dl-skeleton-copy-icon"></span>
+        <span class="dl-skeleton-shape dl-skeleton-download-icon"></span>
+      </div>
+    </div>
+  `).join('');
+
+  return `
+    <div class="dl-skeleton-wrap" role="status" aria-label="Loading download links">
+      <div class="dl-skeleton-toolbar" aria-hidden="true">
+        <div class="dl-skeleton-count">
+          <span class="dl-skeleton-shape dl-skeleton-kicker"></span>
+          <span class="dl-skeleton-shape dl-skeleton-count-number"></span>
+        </div>
+        <div class="dl-skeleton-toolbar-actions">
+          <span class="dl-skeleton-shape dl-skeleton-copy-all"></span>
+          <span class="dl-skeleton-shape dl-skeleton-filter"></span>
+          <span class="dl-skeleton-shape dl-skeleton-filter"></span>
+        </div>
+      </div>
+      <div class="dl-skeleton-group" aria-hidden="true">
+        <div class="dl-skeleton-quality-heading">
+          <span class="dl-skeleton-shape dl-skeleton-quality"></span>
+          <span class="dl-skeleton-shape dl-skeleton-quality-label"></span>
+          <span class="dl-skeleton-shape dl-skeleton-quality-count"></span>
+        </div>
+        <div class="dl-skeleton-rows">${rows}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderDownloadSectionWithSkeleton(container, headingHtml, downloads, fallbackLang, mediaType, useIdle = false) {
+  if (!container) return;
+  const token = (container._downloadRenderToken || 0) + 1;
+  container._downloadRenderToken = token;
+  container.style.display = 'block';
+  container.innerHTML = headingHtml + buildDownloadSkeletonMarkup(3);
+
+  const render = () => {
+    if (!container.isConnected || container._downloadRenderToken !== token) return;
+    const html = buildDownloadSection(downloads || [], fallbackLang || '', mediaType || '');
+    if (container._downloadRenderToken !== token) return;
+
+    container.querySelector('.dl-skeleton-wrap')?.remove();
+    if (html) {
+      const content = document.createElement('div');
+      content.className = 'dl-rendered-content';
+      content.innerHTML = html;
+      container.appendChild(content);
+      animateDownloadRowsIn(container);
+    } else {
+      container.insertAdjacentHTML('beforeend', '<p class="dl-modal-empty">No download links available</p>');
+    }
+  };
+
+  if (useIdle && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(render, { timeout: 900 });
+  } else if (typeof window.requestAnimationFrame === 'function') {
+    // Two frames ensure the skeleton is painted before the parsing/build task.
+    window.requestAnimationFrame(() => window.requestAnimationFrame(render));
+  } else {
+    window.setTimeout(render, 32);
+  }
+}
+
 function animateDownloadRowsIn(container) {
   if (!container || !container.isConnected) return;
   const reduceMotion = window.matchMedia &&
@@ -1537,13 +1599,13 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
       document.getElementById('episodeSection').after(dlSection);
     }
     
-    dlSection.style.display = 'block';
-    const html = buildDownloadSection(sd.packs, language, type);
-    dlSection.innerHTML = `
-      <div class="wp-dl-title">Downloads: Season ${s} — Full Season Pack</div>
-      <div id="qualityPanels">${html}</div>
-    `;
-    animateDownloadRowsIn(dlSection);
+    renderDownloadSectionWithSkeleton(
+      dlSection,
+      '<div class="wp-dl-title">Downloads: Season ' + s + ' — Full Season Pack</div>',
+      sd.packs,
+      language,
+      type
+    );
     dlSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   
@@ -1604,13 +1666,13 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
       document.getElementById('episodeSection').after(dlSection);
     }
     
-    dlSection.style.display = 'block';
-    const html = buildDownloadSection(epData.downloads, language, type);
-    dlSection.innerHTML = `
-      <div class="wp-dl-title">Downloads: Season ${s} Episode ${e}</div>
-      <div id="qualityPanels">${html}</div>
-    `;
-    animateDownloadRowsIn(dlSection);
+    renderDownloadSectionWithSkeleton(
+      dlSection,
+      '<div class="wp-dl-title">Downloads: Season ' + s + ' Episode ' + e + '</div>',
+      epData.downloads,
+      language,
+      type
+    );
     dlSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
