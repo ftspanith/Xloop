@@ -93,6 +93,29 @@ test('Content Manager save route validates title and nested playback sources', (
   assert.match(route, /const status = e instanceof TypeError \|\| e instanceof RangeError \? 400 : 500/);
 });
 
+test('Content Manager and Movie schema support explicit MKV playback sources', () => {
+  const html = fs.readFileSync(path.join(root, 'public/admin/manager.html'), 'utf8');
+  const model = fs.readFileSync(path.join(root, 'models/Movie.js'), 'utf8');
+  const normalizer = fs.readFileSync(path.join(root, 'utils/playbackSources.js'), 'utf8');
+  assert.match(html, /option value="mkv"/);
+  assert.match(html, /MKV direct play needs a Cues index/);
+  assert.match(html, /'mkv'\.includes|\['mp4', 'webm', 'mkv', 'hls', 'dash'\]/);
+  assert.match(model, /enum: \['mp4', 'webm', 'mkv', 'hls', 'dash'\]/);
+  assert.match(normalizer, /new Set\(\['mp4', 'webm', 'mkv', 'hls', 'dash'\]\)/);
+});
+
+test('MKV player exposes all embedded chapters alongside audio, video and subtitles', () => {
+  const player = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
+  assert.match(player, /data-chapters/);
+  assert.match(player, /getChaptersTracks\(\)/);
+  assert.match(player, /getChaptersAsync\(language\)/);
+  assert.match(player, /chapterSelect\.addEventListener\('change'/);
+  assert.match(player, /video\.currentTime = chapter\.startTime/);
+  assert.match(player, /audiotrackschanged/);
+  assert.match(player, /textchanged/);
+  assert.doesNotThrow(() => new vm.Script(player), 'chapter-enabled player must parse');
+});
+
 test('watch download rows expose resolver-backed Play only for eligible file links and use the resolver endpoint', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
   assert.match(watch, /data-resolve-play/);
