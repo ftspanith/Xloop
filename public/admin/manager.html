@@ -1030,8 +1030,8 @@ function renderPlaybackSourceRows(sources, scope, downloadIndex) {
     const item = source || {};
     const type = String(item.type || '').toLowerCase();
     const downloadArgument = scope === 'download' ? String(downloadIndex) : 'null';
-    const removeButton = '<button class="btn btn-danger btn-sm" type="button" onclick="removePlaybackSource(\\'' +
-      scope + '\\', ' + downloadArgument + ', ' + sourceIndex + ')">Remove</button>';
+    const removeButton = '<button class="btn btn-danger btn-sm" type="button" data-remove-source="' +
+      scope + '" data-remove-download="' + downloadArgument + '" data-remove-index="' + sourceIndex + '">Remove</button>'
     const input = (label, field, value, kind, extra) =>
       '<div class="playback-source-field"><label>' + label + '</label>' +
       '<input type="' + (kind || 'text') + '" data-source-field="' + field + '" value="' +
@@ -1117,7 +1117,17 @@ function readPlaybackSourceRows(root, existingSources, validate, keepEmpty) {
 
 function writePlaybackSourceRows(scope, downloadIndex, sources) {
   const root = playbackSourceRoot(scope, downloadIndex);
-  if (root) root.innerHTML = renderPlaybackSourceRows(sources, scope, downloadIndex);
+  if (!root) return;
+  root.innerHTML = renderPlaybackSourceRows(sources, scope, downloadIndex);
+  root.querySelectorAll('[data-remove-source]').forEach(button => {
+    button.addEventListener('click', () => {
+      const targetScope = button.getAttribute('data-remove-source');
+      const rawDownload = button.getAttribute('data-remove-download');
+      const targetDownload = rawDownload === 'null' ? null : Number(rawDownload);
+      const targetIndex = Number(button.getAttribute('data-remove-index'));
+      removePlaybackSource(targetScope, targetDownload, targetIndex);
+    });
+  });
 }
 
 function addPlaybackSource(scope, downloadIndex) {
@@ -1176,7 +1186,7 @@ function openEdit(movie) {
   document.getElementById('edit-genre').value = (movie.genre || []).join(', ');
   document.getElementById('edit-stream').value = movie.streamEmbed || '';
   movie.playbackSources = Array.isArray(movie.playbackSources) ? movie.playbackSources : [];
-  document.getElementById('edit-playback-sources').innerHTML = renderPlaybackSourceRows(movie.playbackSources, 'movie');
+  writePlaybackSourceRows('movie', null, movie.playbackSources);
   document.getElementById('edit-featured').checked = !!movie.isFeatured;
   document.getElementById('edit-trending').checked = !!movie.isTrending;
 
@@ -1217,7 +1227,7 @@ function openEdit(movie) {
   (movie.downloads || []).forEach((download, di) => {
     download.playbackSources = Array.isArray(download.playbackSources) ? download.playbackSources : [];
     const sourceRoot = document.getElementById('dl-playback-' + di);
-    if (sourceRoot) sourceRoot.innerHTML = renderPlaybackSourceRows(download.playbackSources, 'download', di);
+    if (sourceRoot) writePlaybackSourceRows('download', di, download.playbackSources);
   });
 
   hideStatus('edit-status');
