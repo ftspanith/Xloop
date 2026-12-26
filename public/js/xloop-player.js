@@ -712,7 +712,7 @@
     video.addEventListener('pause', function () { updatePlayButton(state); });
     video.addEventListener('timeupdate', function () { updateTime(state); noteStreamProgress(state); });
     video.addEventListener('durationchange', function () { updateTime(state); });
-    video.addEventListener('progress', function () { updateTime(state); noteStreamProgress(state); });
+    video.addEventListener('progress', function () { updateTime(state); state.lastProgressAt = Date.now(); });
     video.addEventListener('loadedmetadata', function () { updateTime(state); noteStreamProgress(state); });
     video.addEventListener('playing', function () {
       setLoading(state, false);
