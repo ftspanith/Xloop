@@ -116,23 +116,59 @@ test('MKV player exposes all embedded chapters alongside audio, video and subtit
   assert.doesNotThrow(() => new vm.Script(player), 'chapter-enabled player must parse');
 });
 
-test('watch download rows expose resolver-backed Play only for eligible file links and use the resolver endpoint', () => {
+test('watch page exposes one title-level Stream button and keeps file selection inside the picker', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
-  assert.match(watch, /data-resolve-play/);
-  assert.ok(watch.includes("fetch('/api/downloads/resolve'"), 'Play should reuse the existing resolver API');
-  assert.match(watch, /normalizeResolvedSources\(payload, originalUrl\)/);
-  assert.match(watch, /!row\.isSeasonPack/);
-  assert.match(watch, /isSeriesDownloadList \|\| Number\(row\.episode\) > 0/);
-  assert.match(watch, /browser-playable range-enabled MP4\/WebM\/MKV/);
-  assert.match(watch, /DTS\/DTS-HD audio or PGS image subtitles may need conversion/);
+  const html = fs.readFileSync(path.join(root, 'public/watch.html'), 'utf8');
+  assert.match(watch, /id="wpStreamOpen"/);
+  assert.match(watch, /openStreamFilePicker\(streamFileItems\)/);
+  assert.match(watch, /function buildStreamFileItems\(/);
+  assert.match(watch, /function startSelectedStream\(/);
+  assert.match(watch, /wpStreamProvider/);
+  assert.ok(watch.includes('fetch("/api/downloads/resolve"'), 'Stream picker should reuse the verified resolver API');
+  assert.match(watch, /normalizeResolvedSources\(payload, link\.url\)/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
+  assert.match(html, /id="wpStreamPicker"/);
+  assert.match(html, /id="wpStreamStart"/);
+  assert.doesNotMatch(watch, /data-resolve-play|dl-watch-btn|ep-watch-btn|data-xlp-play-episode/);
+  assert.doesNotMatch(watch, /wpPlayConfiguredSource/);
   assert.doesNotThrow(() => new vm.Script(watch), 'watch.js must parse');
 });
 
-test('watch page opens configured movie and episode sources, never download-host links', () => {
+test('watch picker includes configured movie and per-file playback sources for series', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
   assert.match(watch, /window\.XloopPlayer\.normalizeSources\(data\.playbackSources\)/);
-  assert.match(watch, /record\.playbackSources/);
+  assert.match(watch, /download\.playbackSources/);
+  assert.match(watch, /buildStreamFileItems\(downloads, playbackSources\)/);
+  assert.match(watch, /seasonNumber|episodeLabel/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
-  assert.match(watch, /data-xlp-play-episode/);
+  assert.doesNotMatch(watch, /data-xlp-play-episode/);
+});
+
+test('player controls use Cinejoy-style title overlay and 10-second seek buttons', () => {
+  const player = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public/css/xloop-player.css'), 'utf8');
+  assert.match(player, /data-player-title/);
+  assert.match(player, /data-rewind/);
+  assert.match(player, /data-forward/);
+  assert.match(player, /video\.currentTime = Math\.max\(0, \(video\.currentTime \|\| 0\) - 10\)/);
+  assert.match(player, /data-chapters/);
+  assert.match(css, /\.xlp-title-overlay/);
+  assert.match(css, /Cinejoy\/Plyr-inspired/);
+});
+
+test('player recovers stalled streams with position restore, backup switching and manual retry', () => {
+  const player = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public/css/xloop-player.css'), 'utf8');
+  assert.match(player, /bufferingGoal: 45/);
+  assert.match(player, /rebufferingGoal: 8/);
+  assert.match(player, /bufferBehind: 30/);
+  assert.match(player, /startRecoveryWatchdog/);
+  assert.match(player, /recoverStalledStream/);
+  assert.match(player, /resumeAt: resumeAt, automatic: true/);
+  assert.match(player, /previousSource === nextSource/);
+  assert.doesNotMatch(player, /if \(state\.video\.readyState >= 3\) \{\s*state\.lastProgressAt = Date\.now\(\);/);
+  assert.match(player, /data-retry/);
+  assert.match(player, /stopRecoveryWatchdog\(state\)/);
+  assert.match(css, /\.xlp-retry/);
+  assert.doesNotThrow(() => new vm.Script(player), 'xloop-player.js must parse');
 });

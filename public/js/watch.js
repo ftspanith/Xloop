@@ -1,5 +1,299 @@
 let currentPlaybackTitle = '';
 let currentPlaybackPoster = '';
+let activeStreamPickerItems = [];
+let selectedStreamFileIndex = -1;
+
+function buildStreamFileItems(downloads, titlePlaybackSources) {
+  const items = [];
+  const topSources = window.XloopPlayer
+    ? window.XloopPlayer.normalizeSources(titlePlaybackSources || [])
+    : [];
+  if (topSources.length) {
+    items.push({
+      id: "title-stream",
+      title: "Configured stream",
+      filename: "Configured stream",
+      label: "Main stream",
+      quality: "",
+      size: "",
+      codec: "",
+      audio: "",
+      languages: "",
+      episode: "",
+      directSources: topSources,
+      links: []
+    });
+  }
+
+  const seenLinks = new Set();
+  (Array.isArray(downloads) ? downloads : []).forEach((download, index) => {
+    if (!download || typeof download !== "object") return;
+    const rawLinks = Array.isArray(download.links) ? download.links : [];
+    const links = rawLinks.map(link => {
+      if (!link || typeof link !== "object") return null;
+      const url = normalizeDownloadHttpUrl(link.url || link.href);
+      if (!url || seenLinks.has(url)) return null;
+      seenLinks.add(url);
+      let host = String(link.host || link.label || "").trim();
+      if (!host) {
+        try { host = new URL(url).hostname.replace(/^www\./i, ""); } catch (_) {}
+      }
+      return { url, host: host.slice(0, 64) || "Provider" };
+    }).filter(Boolean);
+
+    const directSources = window.XloopPlayer
+      ? window.XloopPlayer.normalizeSources(download.playbackSources || [])
+      : [];
+    if (!links.length && !directSources.length) return;
+
+    const filename = String(download.filename || download.title || download.name || "Video file").trim();
+    const season = Number(download.season) || 0;
+    const episode = Number(download.episode) || 0;
+    const episodeLabel = season && episode
+      ? "S" + String(season).padStart(2, "0") + "E" + String(episode).padStart(2, "0")
+      : (season && (download.isSeasonPack || !episode) ? "Season " + season + " pack" : "");
+    const qualityMatch = filename.match(/\b(4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|8k|4k)\b/i);
+    const quality = String(download.quality || (qualityMatch && qualityMatch[1]) || "").trim();
+    const languageInfo = detectDownloadLanguageInfo(download);
+    const languageText = languageInfo.languages.length
+      ? languageInfo.languages.join(" / ")
+      : (languageInfo.languageType || "");
+    const audio = buildAudioDisplayTag(download, download.audio);
+    const codec = String(download.codec || "").trim();
+    const metadata = [quality, download.size, codec, audio, languageText].filter(Boolean).join(" · ");
+    const providerText = links.map(link => link.host).filter(Boolean).join(", ");
+    items.push({
+      id: "download-" + index,
+      title: episodeLabel ? episodeLabel + " · " + filename : filename,
+      filename,
+      label: filename,
+      quality,
+      size: String(download.size || "").trim(),
+      codec,
+      audio,
+      languages: languageText,
+      episode: episodeLabel,
+      metadata,
+      providerText,
+      directSources,
+      links
+    });
+  });
+  return items;
+}
+
+function closeStreamFilePicker() {
+  const picker = document.getElementById("wpStreamPicker");
+  if (!picker) return;
+  picker.hidden = true;
+  picker.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("wp-stream-picker-open");
+}
+
+function selectedStreamItem() {
+  if (!Number.isInteger(selectedStreamFileIndex)) return null;
+  return activeStreamPickerItems[selectedStreamFileIndex] || null;
+}
+
+function renderStreamFileList() {
+  const list = document.getElementById("wpStreamFileList");
+  const search = document.getElementById("wpStreamSearch");
+  if (!list) return;
+  const query = String(search && search.value || "").trim().toLowerCase();
+  const matches = [];
+  activeStreamPickerItems.forEach((item, index) => {
+    const searchable = [
+      item.title, item.filename, item.quality, item.size, item.codec,
+      item.audio, item.languages, item.providerText, item.episode
+    ].join(" ").toLowerCase();
+    if (!query || searchable.includes(query)) matches.push(index);
+  });
+  const visible = matches.slice(0, 80);
+  if (selectedStreamFileIndex < 0 || !matches.includes(selectedStreamFileIndex)) {
+    selectedStreamFileIndex = visible.length ? visible[0] : -1;
+  }
+  if (!visible.length) {
+    list.innerHTML = '<div class="wp-stream-empty">No matching stream files found.</div>';
+  } else {
+    list.innerHTML = visible.map(index => {
+      const item = activeStreamPickerItems[index];
+      const checked = selectedStreamFileIndex === index ? " checked" : "";
+      const safeTitle = escapeDownloadAttribute(item.title);
+      const safeMeta = escapeDownloadAttribute(item.metadata || "Media file");
+      const safeProviders = escapeDownloadAttribute(
+        item.providerText || (item.directSources.length ? "Configured stream" : "Verified source")
+      );
+      return '<label class="wp-stream-file-option' + (checked ? ' is-selected' : '') + '">' +
+        '<input type="radio" name="wpStreamFileChoice" value="' + index + '"' + checked + '>' +
+        '<span class="wp-stream-file-copy">' +
+          '<strong>' + safeTitle + '</strong>' +
+          '<span>' + safeMeta + '</span>' +
+          '<small>' + safeProviders + '</small>' +
+        '</span>' +
+      '</label>';
+    }).join("");
+  }
+  const count = document.getElementById("wpStreamFileCount");
+  if (count) {
+    count.textContent = matches.length > 80
+      ? matches.length + " files · showing first 80; search to narrow"
+      : matches.length + (matches.length === 1 ? " file available" : " files available");
+  }
+  list.querySelectorAll('input[name="wpStreamFileChoice"]').forEach(radio => {
+    radio.addEventListener("change", () => {
+      selectedStreamFileIndex = Number(radio.value);
+      renderStreamFileList();
+      refreshStreamProviderChoices();
+    });
+  });
+  refreshStreamProviderChoices();
+}
+
+function refreshStreamProviderChoices() {
+  const provider = document.getElementById("wpStreamProvider");
+  const start = document.getElementById("wpStreamStart");
+  const item = selectedStreamItem();
+  if (!provider || !start) return;
+  provider.innerHTML = "";
+  if (!item) {
+    provider.hidden = true;
+    start.disabled = true;
+    return;
+  }
+  if (item.directSources.length) {
+    const option = document.createElement("option");
+    option.value = "direct";
+    option.textContent = "Configured stream";
+    provider.appendChild(option);
+  }
+  item.links.forEach((link, index) => {
+    const option = document.createElement("option");
+    option.value = "link:" + index;
+    option.textContent = link.host || ("Provider " + (index + 1));
+    provider.appendChild(option);
+  });
+  provider.hidden = item.directSources.length + item.links.length === 0;
+  if (!provider.hidden && item.directSources.length) provider.value = "direct";
+  start.disabled = item.directSources.length + item.links.length === 0;
+}
+
+function openStreamFilePicker(items) {
+  const picker = document.getElementById("wpStreamPicker");
+  if (!picker) return;
+  activeStreamPickerItems = Array.isArray(items) ? items.slice(0, 2000) : [];
+  selectedStreamFileIndex = activeStreamPickerItems.length ? 0 : -1;
+  const search = document.getElementById("wpStreamSearch");
+  if (search) search.value = "";
+  renderStreamFileList();
+  picker.hidden = false;
+  picker.setAttribute("aria-hidden", "false");
+  document.body.classList.add("wp-stream-picker-open");
+  const start = document.getElementById("wpStreamStart");
+  if (start) start.focus({ preventScroll: true });
+}
+
+async function startSelectedStream() {
+  const item = selectedStreamItem();
+  const provider = document.getElementById("wpStreamProvider");
+  const start = document.getElementById("wpStreamStart");
+  if (!item || !provider || !start || start.disabled || !window.XloopPlayer) return;
+
+  const choice = String(provider.value || "");
+  if (choice === "direct" && item.directSources.length) {
+    const opened = window.XloopPlayer.open({
+      title: [currentPlaybackTitle, item.episode, item.filename].filter(Boolean).join(" — "),
+      poster: currentPlaybackPoster,
+      sources: item.directSources
+    });
+    if (opened) closeStreamFilePicker();
+    else updateDownloadResolveOverlay("The configured stream could not be opened in this browser.", true);
+    return;
+  }
+
+  const match = choice.match(/^link:(\d+)$/);
+  const link = match ? item.links[Number(match[1])] : item.links[0];
+  if (!link || !link.url) return;
+
+  start.disabled = true;
+  start.classList.add("is-loading");
+  start.textContent = "Resolving stream…";
+  const status = document.getElementById("wpStreamStatus");
+  if (status) status.textContent = "Checking the selected provider and its verified mirrors…";
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 75000);
+    let response;
+    try {
+      response = await fetch("/api/downloads/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: link.url }),
+        signal: controller.signal,
+        cache: "no-store"
+      });
+    } finally {
+      window.clearTimeout(timeout);
+    }
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.resolvedUrl) {
+      const error = new Error(payload.message || ("Resolver returned HTTP " + response.status + "."));
+      error.code = payload.code || "RESOLUTION_FAILED";
+      throw error;
+    }
+    const sources = window.XloopPlayer.normalizeResolvedSources(payload, link.url);
+    if (!sources.length) {
+      showVerifiedDownload(payload);
+      updateDownloadResolveOverlay(
+        "The provider generated a link, but it is not a verified browser-playable range stream. Check that the file supports byte ranges and a supported MKV codec.",
+        true
+      );
+      return;
+    }
+    const opened = window.XloopPlayer.open({
+      title: [currentPlaybackTitle, item.episode, item.filename].filter(Boolean).join(" — "),
+      poster: currentPlaybackPoster,
+      sources
+    });
+    if (!opened) {
+      showVerifiedDownload(payload);
+      updateDownloadResolveOverlay("The file was verified, but this browser could not open it. The verified download remains available.", true);
+      return;
+    }
+    closeStreamFilePicker();
+    updateDownloadResolveOverlay("", false);
+  } catch (error) {
+    const message = error && error.name === "AbortError"
+      ? "Provider resolution timed out. Retry the selected file."
+      : (error && error.message) || "The stream could not be resolved.";
+    setDownloadResolveAction("dlResolveOriginalLink", link.url, "Open original provider page");
+    if (error && error.code === "PROVIDER_INTERACTION_REQUIRED") {
+      const manualStep = document.getElementById("dlResolveManualStep");
+      const manualInput = document.getElementById("dlResolveGeneratedUrl");
+      if (manualStep) manualStep.hidden = false;
+      if (manualInput) manualInput.value = "";
+      updateDownloadResolveOverlay(
+        "This provider requires its normal on-site Generate Link step. Complete it yourself on the provider page; XLOOP will only verify the URL and will not automate gate or ad interactions.",
+        true
+      );
+    } else {
+      updateDownloadResolveOverlay("Could not start this stream (" + message + "). Choose another verified provider or retry.", true);
+    }
+    if (status) status.textContent = "This source failed. Select another provider or file and retry.";
+  } finally {
+    start.disabled = false;
+    start.classList.remove("is-loading");
+    start.textContent = "Start streaming";
+  }
+}
+
+document.getElementById("wpStreamPickerClose")?.addEventListener("click", closeStreamFilePicker);
+document.getElementById("wpStreamPickerBackdrop")?.addEventListener("click", closeStreamFilePicker);
+document.getElementById("wpStreamSearch")?.addEventListener("input", renderStreamFileList);
+document.getElementById("wpStreamStart")?.addEventListener("click", startSelectedStream);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeStreamFilePicker();
+});
+
 
 function inferSeasonPackEpisodeCount(download) {
   const explicitStart = Number(download?.seasonStart) || 0;
@@ -121,6 +415,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const playbackSources = configuredPlaybackSources.length
       ? configuredPlaybackSources
       : directEmbedSources;
+    const streamFileItems = buildStreamFileItems(downloads, playbackSources);
     const actualType = String(data.type || type).toLowerCase();
     const isEpisodicContent = actualType === 'series' || actualType === 'anime';
     const availableLanguageLabels = getAvailableLanguageLabels(downloads);
@@ -155,16 +450,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             <h1 class="wp-title">${data.title}</h1>
 
             <div class="wp-actions">
-              ${playbackSources.length ? `
-              <button class="wp-btn-play" id="wpPlayConfiguredSource" type="button">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                Play
-              </button>` : (data.streamEmbed ? `
-              <button class="wp-btn-play" onclick="openPlayer('${data.streamEmbed}', '${data.title.replace(/'/g, "\\'")}')">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                Play
-              </button>` : '')}
-
+              ${streamFileItems.length ? `
+              <button class="wp-btn-play wp-btn-stream" id="wpStreamOpen" type="button" aria-haspopup="dialog">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                Stream
+              </button>` : ''}
             </div>
 
             <div class="wp-meta-inline">
@@ -200,15 +490,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
     document.getElementById('wpCard').innerHTML = cardHtml;
-    const configuredPlayButton = document.getElementById('wpPlayConfiguredSource');
-    if (configuredPlayButton && window.XloopPlayer) {
-      configuredPlayButton.addEventListener('click', () => {
-        window.XloopPlayer.open({
-          title: data.title,
-          poster: bgUrl,
-          sources: playbackSources
-        });
-      });
+    const streamOpenButton = document.getElementById('wpStreamOpen');
+    if (streamOpenButton) {
+      streamOpenButton.addEventListener('click', () => openStreamFilePicker(streamFileItems));
     }
     document.getElementById('wpSpinner') && document.getElementById('wpSpinner').remove();
 
@@ -846,25 +1130,8 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     const copyText = `${row.displayName}${row.size ? ` - [${row.size}]` : ''}\n${row.url}\n\n~janiXloop`;
     const escapedCopy = escapeDownloadAttribute(copyText);
     const escapedUrl = escapeDownloadAttribute(row.url);
-    const resolverEligible = isGdflixResolverUrl(row.url)
-      && !row.isSeasonPack
-      && (!isSeriesDownloadList || Number(row.episode) > 0);
     const resolverAttrs = isGdflixResolverUrl(row.url) ? ' data-resolve-download="true"' : '';
-    const playTitleParts = [currentPlaybackTitle];
-    if (row.season && row.episode) {
-      playTitleParts.push('S' + String(row.season).padStart(2, '0') + 'E' + String(row.episode).padStart(2, '0'));
-    }
-    playTitleParts.push(row.displayName || row.filename || row.quality || 'Video');
-    const playTitle = escapeDownloadAttribute(playTitleParts.filter(Boolean).join(' — ').slice(0, 180));
-    const playButtonHtml = resolverEligible ? `
-      <button type="button" class="dl-download-btn dl-watch-btn" data-resolve-play="true"
-        data-resolve-url="${escapedUrl}" data-play-title="${playTitle}"
-        data-play-poster="${escapeDownloadAttribute(currentPlaybackPoster)}"
-        aria-label="Resolve and play ${escapeDownloadAttribute(row.displayName || row.quality || 'file')}">
-        <svg class="dl-download-icon dl-watch-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-        <span class="dl-watch-label">Play</span>
-        <span class="dl-button-spinner" aria-hidden="true"></span>
-      </button>` : '';
+
     const safeQuality = escapeDownloadAttribute(row.quality);
     const safeHost = escapeDownloadAttribute(row.host);
     const safeSize = escapeDownloadAttribute(row.size);
@@ -942,7 +1209,6 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
           ${secondaryParts ? `<div class="dl-row-secondary">${secondaryParts}</div>` : ''}
         </div>
         <div class="dl-row-actions">
-          ${playButtonHtml}
           <button class="dl-copy-btn" title="Copy link" data-copy-text="${escapedCopy}" onclick="copyLink(this,this.dataset.copyText)">
             <svg class="icon-copy" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
             <svg class="icon-check" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
@@ -1330,117 +1596,7 @@ window.copyAllDownloadLinks = async button => {
   showCopyAllFeedback(button, copied, entries.length);
 };
 
-// ── Resolve eligible download-host files into browser-playable MP4/WebM/MKV sources ─
-document.addEventListener('click', async event => {
-  const button = event.target && event.target.closest
-    ? event.target.closest('button.dl-watch-btn[data-resolve-play]')
-    : null;
-  if (!button || event.defaultPrevented || (event.button != null && event.button !== 0)) return;
-  event.preventDefault();
-  if (button.dataset.resolving === 'true') return;
-
-  const originalUrl = normalizeDownloadHttpUrl(button.dataset.resolveUrl);
-  if (!originalUrl) {
-    updateDownloadResolveOverlay('This source URL is not valid.', true);
-    return;
-  }
-  if (!window.XloopPlayer || typeof window.XloopPlayer.normalizeResolvedSources !== 'function') {
-    updateDownloadResolveOverlay('The player is not available on this page. Refresh and try again.', true);
-    return;
-  }
-
-  button.dataset.resolving = 'true';
-  button.classList.add('dl-resolving');
-  button.setAttribute('aria-busy', 'true');
-  const label = button.querySelector('.dl-watch-label');
-  if (label) label.textContent = 'Resolving…';
-
-  const resolveCard = document.querySelector('.dl-resolve-card');
-  if (resolveCard) resolveCard.classList.remove('is-success');
-  const resolveTitle = document.querySelector('.dl-resolve-title');
-  if (resolveTitle) resolveTitle.textContent = 'Checking playable stream';
-  setDownloadResolveAction('dlResolveOpenLink', '', '');
-  setDownloadResolveAction('dlResolveOriginalLink', '', '');
-  const copyButton = document.getElementById('dlResolveCopyLink');
-  if (copyButton) copyButton.hidden = true;
-
-  activeDownloadResolutions += 1;
-  updateDownloadResolveOverlay('Resolving the provider link and checking direct-file playback support…', true);
-  try {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 75_000);
-    let response;
-    try {
-      response = await fetch('/api/downloads/resolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: originalUrl }),
-        signal: controller.signal,
-        cache: 'no-store',
-      });
-    } finally {
-      window.clearTimeout(timeout);
-    }
-
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload.resolvedUrl) {
-      const failure = new Error(payload.message || ('The resolver returned HTTP ' + response.status + '.'));
-      failure.code = payload.code || 'RESOLUTION_FAILED';
-      throw failure;
-    }
-
-    const sources = window.XloopPlayer.normalizeResolvedSources(payload, originalUrl);
-    if (!sources.length) {
-      showVerifiedDownload(payload);
-      updateDownloadResolveOverlay(
-        'The provider link resolved, but the verified file is not a browser-playable range-enabled MP4/WebM/MKV stream. This player supports selected MKV codecs only; unsupported tracks such as DTS/DTS-HD audio or PGS image subtitles may need conversion.',
-        true
-      );
-      return;
-    }
-
-    const opened = window.XloopPlayer.open({
-      title: button.dataset.playTitle || currentPlaybackTitle || 'Now playing',
-      poster: button.dataset.playPoster || currentPlaybackPoster || '',
-      sources
-    });
-    if (!opened) {
-      showVerifiedDownload(payload);
-      updateDownloadResolveOverlay('A direct file was verified, but the player could not open it. Use the verified download link instead.', true);
-      return;
-    }
-    updateDownloadResolveOverlay('', false);
-  } catch (error) {
-    const message = error && error.name === 'AbortError'
-      ? 'Resolution timed out. Retry this file.'
-      : (error && error.message) || 'The stream could not be resolved.';
-    setDownloadResolveAction(
-      'dlResolveOriginalLink',
-      originalUrl,
-      error && error.code === 'PROVIDER_INTERACTION_REQUIRED'
-        ? 'Open provider page to complete Generate Link'
-        : 'Open original provider page manually'
-    );
-    if (error && error.code === 'PROVIDER_INTERACTION_REQUIRED') {
-      const manualStep = document.getElementById('dlResolveManualStep');
-      const manualInput = document.getElementById('dlResolveGeneratedUrl');
-      if (manualStep) manualStep.hidden = false;
-      if (manualInput) manualInput.value = '';
-      updateDownloadResolveOverlay(
-        'This provider requires its normal on-site Generate Link step. Complete it yourself in the provider page, then use the verified generated URL. XLOOP will not automate ad clicks or bypass the gate.',
-        true
-      );
-    } else {
-      updateDownloadResolveOverlay('Could not start playback (' + message + '). The original provider link is still available.', true);
-    }
-  } finally {
-    activeDownloadResolutions = Math.max(0, activeDownloadResolutions - 1);
-    delete button.dataset.resolving;
-    button.classList.remove('dl-resolving');
-    button.removeAttribute('aria-busy');
-    if (label) label.textContent = 'Play';
-  }
-}, true);
+// Stream selection is handled by the single title-level picker above.
 
 // ── GDFlix resolution: animate in place and only navigate to a verified file ─
 let activeDownloadResolutions = 0;
@@ -1739,14 +1895,6 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id, seriesTi
       <button class="ep-btn ${isActive}" style="animation-delay:${delay}s" onclick="selectEpisode(${currentSeason}, ${i})">
         Episode ${i}
       </button>`;
-      const episodeSourceRecords = Array.isArray(sd.eps[i].downloads) ? sd.eps[i].downloads : [];
-      const episodeSources = window.XloopPlayer
-        ? window.XloopPlayer.normalizeSources(episodeSourceRecords.flatMap(record =>
-            Array.isArray(record.playbackSources) ? record.playbackSources : []))
-        : [];
-      if (episodeSources.length) {
-        html += `<button class="ep-btn ep-watch-btn" type="button" data-xlp-play-episode="${i}" aria-label="Play episode ${i}">▶ Watch</button>`;
-      }
     }
     
     if (!hasButtons && (!sd.packs || sd.packs.length === 0)) {
@@ -1754,23 +1902,6 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id, seriesTi
     }
     
     episodeGrid.innerHTML = html;
-    episodeGrid.querySelectorAll('[data-xlp-play-episode]').forEach(button => {
-      button.addEventListener('click', () => {
-        const episodeNumber = Number(button.getAttribute('data-xlp-play-episode'));
-        const episodeData = seasons[currentSeason]?.eps?.[episodeNumber];
-        if (!episodeData || !window.XloopPlayer) return;
-        const records = Array.isArray(episodeData.downloads) ? episodeData.downloads : [];
-        const sources = window.XloopPlayer.normalizeSources(records.flatMap(record =>
-          Array.isArray(record.playbackSources) ? record.playbackSources : []));
-        window.XloopPlayer.open({
-          title: (seriesTitle ? seriesTitle + ' — ' : '') +
-            'S' + String(currentSeason).padStart(2, '0') +
-            'E' + String(episodeNumber).padStart(2, '0'),
-          poster: fallbackImg,
-          sources: sources
-        });
-      });
-    });
     updateEpCountBadge();
   }
 
