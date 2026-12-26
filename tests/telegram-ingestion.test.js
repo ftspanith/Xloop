@@ -367,7 +367,8 @@ test('extractor keeps channel provenance and Telegram attachment bytes separate 
   assert.equal(entry.sourceChannelId, 123456789);
   assert.equal(entry.sourceChannelTitle, 'Authorized Source');
   assert.deepEqual(entry.sourceMessageIds, [808]);
-  assert.equal(entry.filename, 'Sample.Media.Film.2024.1080p.WEB-DL.mkv');
+  assert.equal(entry.mediaFileName, 'Sample.Media.Film.2024.1080p.WEB-DL.mkv');
+  assert.equal(entry.filename, 'Sample Media Film 2024 1080p WEB-DL.mkv');
   assert.equal(entry.mediaMimeType, 'video/x-matroska');
   assert.equal(entry.mediaSizeBytes, 734003200);
   assert.equal(entry.mediaDurationSeconds, 7200);

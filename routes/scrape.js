@@ -566,10 +566,18 @@ router.post('/upload-export', auth, upload.array('files', 10), async (req, res) 
       await ExtractedLink.insertMany(linksToSave.slice(i, i + CHUNK), { ordered: false });
     }
 
-    // In REPLACE mode (default): delete all previous batches — fresh start
-    // In MERGE mode: keep all existing batches — accumulate across accounts
-    if (!mergeMode) {
-      await ExtractedLink.deleteMany({ uploadBatch: { $ne: batchId } });
+    // In REPLACE mode, only refresh account(s) present in this export.
+    // Shared URLs with provenance from the other account are preserved.
+    const replacementAccounts = [...new Set(allLinks.flatMap(entry => [
+      ...(Array.isArray(entry.sourceAccounts) ? entry.sourceAccounts : []),
+      entry.sourceAccount || account,
+    ]).map(value => String(value || '')).filter(value => ['1', '2'].includes(value)))];
+    if (!mergeMode && replacementAccounts.length) {
+      await ExtractedLink.deleteMany({
+        sourceAccount: { $in: replacementAccounts },
+        uploadBatch: { $ne: batchId },
+        sourceAccounts: { $not: { $elemMatch: { $nin: replacementAccounts } } },
+      });
     }
 
     // Update PipelineCache with total link count (across ALL batches in merge mode)
@@ -1089,8 +1097,15 @@ router.post('/save-extracted', auth, express.json({ limit: '4mb' }), async (req,
             packStats,
           });
         }
-        // Replace mode: delete all other batches (fresh start)
-        await ExtractedLink.deleteMany({ uploadBatch: { $ne: batchId } });
+        // Replace only the selected account's exclusive records. Records whose
+        // sourceAccounts array also includes the other account are retained.
+        if (sourceAccount) {
+          await ExtractedLink.deleteMany({
+            sourceAccount,
+            uploadBatch: { $ne: batchId },
+            sourceAccounts: { $not: { $elemMatch: { $ne: sourceAccount } } },
+          });
+        }
       }
       // In merge mode: keep all existing batches — just count total across all
       const totalCount = mergeMode
