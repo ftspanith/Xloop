@@ -33,9 +33,11 @@ test('stylesheet styles the eye blink animation, UI polish, and reduced-motion f
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.pw-eye-btn\.is-blinking \.pw-eye-orbit/);
 });
 
-test('default admin password fallbacks use updated credential instead of old literal', () => {
-  assert.doesNotMatch(serverSrc, /xloop@admin123/);
-  assert.doesNotMatch(scraperUploadSrc, /xloop@admin123/);
-  assert.match(serverSrc, /process\.env\.ADMIN_PASSWORD \|\| 'janigaduu@xloop'/);
-  assert.match(scraperUploadSrc, /process\.env\.ADMIN_PASSWORD\s*\|\|\s*'janigaduu@xloop'/);
+test('admin password is supplied through environment and never has a built-in fallback', () => {
+  assert.doesNotMatch(serverSrc, /xloop@admin123|janigaduu@xloop/);
+  assert.doesNotMatch(scraperUploadSrc, /xloop@admin123|janigaduu@xloop/);
+  assert.match(serverSrc, /const defaultPass = process\.env\.ADMIN_PASSWORD \|\| ''/);
+  assert.match(serverSrc, /if \(!defaultPass\)[\s\S]*?skipping initial admin creation/);
+  assert.match(scraperUploadSrc, /const ADMIN_PASS\s*=\s*process\.env\.ADMIN_PASSWORD\s*\|\|\s*''/);
+  assert.match(scraperUploadSrc, /if \(!ADMIN_PASS\) throw new Error\(/);
 });
