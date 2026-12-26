@@ -405,35 +405,49 @@ function normalizeDownloadHttpUrl(value) {
   }
 }
 
+const DOWNLOAD_RESOLVER_DOMAINS = [
+  'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
+  'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
+  'gdflix.rest', 'gdflix.me', 'gdflix.xyz', 'gdflix.lol', 'gdflix.live',
+  'gdflix.art', 'gdflix.click', 'gdflix.space', 'gdflix.fit', 'gdflix.cam',
+  'gdlink.dev',
+  'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
+  'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
+  'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
+  'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov',
+  'hubcloud.dad', 'hubcloud.fit', 'hubcloud.vip', 'hubcloud.cam',
+  'hubcloud.day', 'hubcloud.lat', 'hubcloud.ink',
+  'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
+  'drivehub.cfd', 'drivehub.vip',
+  'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.cloud', 'tmbcloud.lol',
+  'drivenext.cfd', 'drivenext.store',
+  '4x4tools.cfd',
+];
+const DOWNLOAD_RESOLVER_HOST_CACHE = new Map();
+
 function isGdflixResolverUrl(value) {
   try {
     const parsed = new URL(value);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
     const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
-    const resolverDomains = [
-      'gdflix.vip', 'gdflix.io', 'gdflix.dev', 'gdflix.to', 'gdflix.one',
-      'gdflix.link', 'gdflix.net', 'gdflix.dad', 'gdflix.cfd', 'gdflix.life',
-      'gdflix.rest', 'gdflix.me', 'gdflix.xyz', 'gdflix.lol', 'gdflix.live',
-      'gdflix.art', 'gdflix.click', 'gdflix.space', 'gdflix.fit', 'gdflix.cam',
-      'gdlink.dev',
-      'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
-      'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
-      'hubcloud.to', 'hubcloud.work', 'hubcloud.zone', 'hubcloud.dev',
-      'hubcloud.me', 'hubcloud.best', 'hubcloud.ist', 'hubcloud.mov',
-      'hubcloud.dad', 'hubcloud.fit', 'hubcloud.vip', 'hubcloud.cam',
-      'hubcloud.day', 'hubcloud.lat', 'hubcloud.ink',
-      'drivehub.dev', 'drivehub.to', 'drivehub.in', 'drivehub.online',
-      'drivehub.cfd', 'drivehub.vip',
-      'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.cloud', 'tmbcloud.lol',
-      'drivenext.cfd', 'drivenext.store',
-      '4x4tools.cfd',
-    ];
-    return hostname === 'itsfriday.apexes.workers.dev'
-      || resolverDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain));
+    if (DOWNLOAD_RESOLVER_HOST_CACHE.has(hostname)) return DOWNLOAD_RESOLVER_HOST_CACHE.get(hostname);
+    let matched = hostname === 'itsfriday.apexes.workers.dev';
+    if (!matched) {
+      for (const domain of DOWNLOAD_RESOLVER_DOMAINS) {
+        if (hostname === domain || hostname.endsWith('.' + domain)) {
+          matched = true;
+          break;
+        }
+      }
+    }
+    if (DOWNLOAD_RESOLVER_HOST_CACHE.size > 256) DOWNLOAD_RESOLVER_HOST_CACHE.clear();
+    DOWNLOAD_RESOLVER_HOST_CACHE.set(hostname, matched);
+    return matched;
   } catch (_) {
     return false;
   }
 }
+
 // ── Flat-list download section ─────────────────────────────────────────────────
 function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
   if (!rawDownloads || rawDownloads.length === 0) return '';
@@ -736,30 +750,34 @@ function buildDownloadSection(rawDownloads, fallbackLang, mediaType) {
     return amount * (1024 ** power);
   }
 
+  // Prepare sort keys once instead of parsing dates, sizes and language labels
+  // repeatedly from inside the O(n log n) comparison callback.
+  rows.forEach(row => {
+    row._sortSeasonEpisode = (Number(row.season) || 0) * 1000 + (Number(row.episode) || 0);
+    row._sortQuality = Q_ORDER[row.quality] ?? 9;
+    row._sortSourceDate = telegramDateToMs(row.sourceDate);
+    row._sortSizeBytes = sizeToBytes(row.size);
+    row._sortLanguage = langPriority(row.lang, row.languageType);
+  });
+
   rows.sort((a, b) => {
     // 1. Preserve season/episode ordering for series.
-    if (a.season != null || b.season != null) {
-      const seA = (a.season||0)*1000 + (a.episode||0);
-      const seB = (b.season||0)*1000 + (b.episode||0);
-      if (seA !== seB) return seA - seB;
+    if ((a.season != null || b.season != null) && a._sortSeasonEpisode !== b._sortSeasonEpisode) {
+      return a._sortSeasonEpisode - b._sortSeasonEpisode;
     }
     // 2. Keep resolution tiers intact: 4K > 1080p > 720p ...
-    const qa = Q_ORDER[a.quality]??9, qb = Q_ORDER[b.quality]??9;
-    if (qa !== qb) return qa - qb;
+    if (a._sortQuality !== b._sortQuality) return a._sortQuality - b._sortQuality;
     // 3. Keep a same-resolution repack ahead of its older main/original release.
     if (a.isRepack !== b.isRepack) return a.isRepack ? -1 : 1;
     // Within repacks of this resolution, prefer the newest Telegram upload.
-    if (a.isRepack && b.isRepack) {
-      const dateDiff = telegramDateToMs(b.sourceDate) - telegramDateToMs(a.sourceDate);
-      if (dateDiff) return dateDiff;
+    if (a.isRepack && b.isRepack && a._sortSourceDate !== b._sortSourceDate) {
+      return b._sortSourceDate - a._sortSourceDate;
     }
     // 4. Compare actual byte counts first within a release class.
-    const sa = sizeToBytes(a.size), sb = sizeToBytes(b.size);
-    if (sb !== sa) return sb - sa;
-    // 4. Language is only used when file sizes tie.
-    const la = langPriority(a.lang, a.languageType), lb = langPriority(b.lang, b.languageType);
-    if (la !== lb) return la - lb;
-    // 5. Retain the existing provider preference as the final tie-breaker.
+    if (a._sortSizeBytes !== b._sortSizeBytes) return b._sortSizeBytes - a._sortSizeBytes;
+    // 5. Language is only used when file sizes tie.
+    if (a._sortLanguage !== b._sortLanguage) return a._sortLanguage - b._sortLanguage;
+    // 6. Retain the existing provider preference as the final tie-breaker.
     return a.rank - b.rank;
   });
 
