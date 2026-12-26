@@ -24,7 +24,7 @@ test('watch player overlays are outside the below-content stacking context', () 
 test('mobile picker keeps its action footer visible while the file list scrolls', () => {
   assert.match(css, /\.wp-stream-file-list\s*\{[^}]*flex:\s*1 1 auto/s);
   assert.match(css, /\.wp-stream-file-list\s*\{[^}]*min-height:\s*0/s);
-  assert.match(css, /\.wp-stream-dialog-footer\s*\{[^}]*flex:\s*0 0 auto/s);
+  assert.match(css, /\.wp-stream-dialog-header,\s*\.wp-stream-search-wrap,\s*\.wp-stream-dialog-footer\s*\{[^}]*flex:\s*0 0 auto/s);
   assert.match(css, /#wpStreamStart\s*\{[^}]*min-height:\s*48px/s);
 });
 
