@@ -120,7 +120,10 @@ test('Telegram posted date is not rendered as a download badge; source date rema
   assert.equal(watchSource.includes('postedDate'), false);
   assert.equal(watchSource.includes('Posted '), false);
   assert.match(watchSource, /sourceDate:\s+dl\.sourceDate \|\| dl\.date \|\| ''/, 'source date should remain for repack sorting');
-  assert.ok(watchSource.includes('telegramDateToMs(b.sourceDate) - telegramDateToMs(a.sourceDate)'), 'newer repacks should continue to sort first');
+  // Timestamp conversion is precomputed once per row before sorting; this
+  // preserves newest-first ordering without reparsing values in each comparator.
+  assert.ok(watchSource.includes('row._sortSourceDate = telegramDateToMs(row.sourceDate)'), 'source date sort key should be precomputed');
+  assert.ok(watchSource.includes('return b._sortSourceDate - a._sortSourceDate'), 'newer repacks should continue to sort first');
 });
 
 test('language and file size remain part of the common download headline', () => {
