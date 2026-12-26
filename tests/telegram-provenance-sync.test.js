@@ -31,7 +31,8 @@ test('save-extracted normalizes and refreshes provenance without replacing cloud
   const routes = read('routes/scrape.js');
   assert.ok(routes.includes('sourceChannelId: safeNum(rawEntry.sourceChannelId)'));
   assert.ok(routes.includes('mediaSizeBytes: safeNum(rawEntry.mediaSizeBytes)'));
-  assert.match(routes, /'sourceChannelId', 'sourceChannelTitle', 'sourceMessageIds', 'sourceGroupedId'/);
+  assert.match(routes, /'sourceChannelId', 'sourceChannelIds', 'sourceChannelTitle', 'sourceMessageIds'/);
+  assert.match(routes, /'sourceGroupedId', 'sourceGroupedIds', 'sourceAccounts'/);
   assert.match(routes, /'mediaFileName', 'mediaMimeType', 'mediaType', 'mediaSizeBytes'/);
   assert.ok(routes.includes('size: String(sanitizeExtractedSize'));
 });
@@ -54,7 +55,7 @@ test('poster repair scan can include the entire current catalogue and optionally
 
 test('replace-mode uploads are account-scoped and preserve shared cross-account URLs', () => {
   const routes = read('routes/scrape.js');
-  assert.match(routes, /if \(!mergeMode && sourceAccount\)[\s\S]*?sourceAccounts: \{ \$not: \{ \$elemMatch: \{ \$ne: sourceAccount \} \} \}/);
+  assert.match(routes, /sourceAccount,\s+uploadBatch: \{ \$ne: batchId \},\s+sourceAccounts: \{ \$not: \{ \$elemMatch: \{ \$ne: sourceAccount \} \} \}/);
   assert.match(routes, /const replacementAccounts = \[\.\.\.new Set\(allLinks\.flatMap/);
   assert.match(routes, /sourceAccounts: \{ \$not: \{ \$elemMatch: \{ \$nin: replacementAccounts \} \} \}/);
   assert.doesNotMatch(routes, /deleteMany\(\{ uploadBatch: \{ \$ne: batchId \} \}\)/);
