@@ -755,6 +755,22 @@ const DOWNLOAD_RESOLVER_DOMAINS = [
   'tmbcloud.dev', 'tmbcloud.online', 'tmbcloud.cloud', 'tmbcloud.lol',
   'drivenext.cfd', 'drivenext.store',
   '4x4tools.cfd',
+  // Public Bypass.City supported shortlink hosts. Keep aligned with
+  // utils/bypass-city.js so downloads from these pages use the backend adapter.
+  'adshnk.com', 'adshrink.it', 'shrink-service.it', 'adfoc.us',
+  'boost.ink', 'bst.gg', 'bst.wtf', 'booo.st', 'boost.fusedgt.com',
+  'empebau.eu', 'is.gd', 'leasurepartment.xyz', 'letsboost.net', 'mboost.me',
+  'linkvertise.com', 'linkvertise.download', 'linkvertise.net',
+  'link-center.net', 'link-target.net', 'link-hub.net', 'link-to.net',
+  'direct-link.net', 'file-link.net', 'rekonise.com', 'rkns.link',
+  'shorte.st', 'sh.st', 'gestyy.com', 'destyy.com',
+  'social-unlock.com', 'socialwolvez.com', 'sub1s.com', 'sub2get.com',
+  'subtolink.com', 'sub2unlock.com', 'unlocknow.net', 'v.gd', 'justpaste.it',
+  'loot-link.com', 'loot-link.co', 'loot-link.org', 'loot-link.net', 'loot-link.info',
+  'loot-links.com', 'loot-links.co', 'loot-links.org', 'loot-links.net', 'loot-links.info',
+  'lootlinks.com', 'lootlinks.co', 'lootlinks.org', 'lootlinks.net', 'lootlinks.info',
+  'lootdest.com', 'lootdest.co', 'lootdest.org', 'lootdest.net', 'lootdest.info',
+  'links-loot.com', 'links-loot.co', 'linksloot.com', 'linksloot.co',
 ];
 const DOWNLOAD_RESOLVER_HOST_CACHE = new Map();
 
