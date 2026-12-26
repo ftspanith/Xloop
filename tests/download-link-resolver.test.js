@@ -833,6 +833,15 @@ test('HubCloud resolves the real /drive page script link and extracts the publis
   assert.equal(classifyResolverSource('itsfriday.apexes.workers.dev', ['gdflix.vip'], ['hubcloud.ist']), 'itsfriday');
 });
 
+test('HubCloud recognizes 10Gbps Cloud labels and gives them first-priority tie-break preference', () => {
+  const page = 'https://hubcloud.ist/vcloud/10gbpscloud';
+  const html = '<div class="card"><div class="card-body"><h2>10Gbps Cloud</h2><a href="https://10gbpscloud.example/file/movie.mkv">Download File</a></div></div>';
+  const items = extractHubCloudServerLinks(html, page);
+  assert.ok(items.some(item => item.optionType === '10gbps-cloud' && item.label === '10Gbps Cloud'));
+  assert.equal(getHubCloudServerPriority('10Gbps Cloud'), 0);
+  assert.equal(getHubCloudServerPriority('Cloud 10 Gbps'), 0);
+});
+
 test('HubCloud identifies FastZip as a verified mirror option without treating it as a new source host', () => {
   const page = 'https://hubcloud.ist/vcloud/fastzip';
   const html = [

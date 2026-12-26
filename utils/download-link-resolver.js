@@ -636,7 +636,7 @@ function extractIndexCandidates(html, currentUrl) {
 function getHubCloudServerPriority(label, href = '') {
   const value = (String(label || '') + ' ' + String(href || '')).toLowerCase();
   // Preference is only a tie-breaker after all verified mirrors have been speed-tested.
-  if (/\b(?:insta(?:nt)?\s*(?:dl\s*)?10\s*gbps|10\s*gbps\s*insta(?:nt)?)\b/.test(value)) return 0;
+  if (/\b(?:insta(?:nt)?\s*(?:dl\s*)?10\s*gbps|10\s*gbps\s*insta(?:nt)?|10\s*gbps\s*cloud|cloud\s*10\s*gbps)\b/.test(value)) return 0;
   if (/\b(?:cloudflare|cf[\s_-]*storage|r2|s3|aws)\b/.test(value)) return 1;
   if (/\b(?:cf[\s_-]*worker|worker|googleusercontent)\b/.test(value)) return 2;
   if (/\bfsl[\s_-]*v?2\b/.test(value)) return 3;
@@ -794,6 +794,7 @@ function extractHubCloudServerLinks(html, currentUrl, domains = DEFAULT_INTERMED
     let optionType = 'other';
     let serverType = 'direct';
     if (/\b(?:insta(?:nt)?\s*(?:dl\s*)?10\s*gbps|10\s*gbps\s*insta(?:nt)?)\b/.test(text)) optionType = 'instant-10gbps';
+    else if (/\b(?:10\s*gbps\s*cloud|cloud\s*10\s*gbps)\b/.test(text)) optionType = '10gbps-cloud';
     else if (/\bbuzz[\s_-]*server\b/.test(text) || /(?:^|\.)(?:fuckingfast\.net|buzzheavier\.com)$/i.test(host)) { optionType = 'buzz'; serverType = 'buzz'; }
     else if (/\bfsl[\s_-]*v?2\b/.test(text)) optionType = 'fsl-v2';
     else if (/\bfsl(?:\s+server)?\b/.test(text)) optionType = 'fsl';
@@ -822,6 +823,7 @@ function extractHubCloudServerLinks(html, currentUrl, domains = DEFAULT_INTERMED
     if (isProviderPage && optionType === 'other') optionType = 'hubcloud-page';
     const optionNames = {
       'instant-10gbps': 'Instant 10Gbps',
+      '10gbps-cloud': '10Gbps Cloud',
       buzz: 'Buzz Server',
       'fsl-v2': 'FSL V2',
       fsl: 'FSL Server',
