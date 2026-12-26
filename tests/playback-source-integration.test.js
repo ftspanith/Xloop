@@ -50,6 +50,24 @@ test('series grouping preserves and de-duplicates per-episode playback sources',
   assert.equal(grouped.downloads[0].links.length, 2);
 });
 
+test('series grouping also preserves title-level playback sources from secondary records', () => {
+  const grouped = mergeSeriesDocuments([
+    { _id: 'series-a', title: 'Grouped Show', type: 'series', tmdbId: '555', downloads: [] },
+    {
+      _id: 'series-b', title: 'Grouped Show', type: 'series', tmdbId: '555',
+      playbackSources: [
+        { url: 'https://cdn.example/show.m3u8', type: 'hls' },
+        { url: 'https://backup.example/show.m3u8', type: 'hls' }
+      ],
+      downloads: []
+    }
+  ]);
+  assert.deepEqual(
+    grouped.playbackSources.map(source => source.url).sort(),
+    ['https://backup.example/show.m3u8', 'https://cdn.example/show.m3u8']
+  );
+});
+
 test('Content Manager has title-level and episode-level playback source controls', () => {
   const html = fs.readFileSync(path.join(root, 'public/admin/manager.html'), 'utf8');
   assert.match(html, /Movie \/ Title Playback Sources/);
