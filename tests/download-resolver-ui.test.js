@@ -23,6 +23,9 @@ test('GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their original UR
   assert.ok(watchJs.includes("'gplinks.co'"));
   assert.ok(watchJs.includes("'lootdest.info'"));
   assert.ok(watchJs.includes("'adfoc.us'"));
+  assert.ok(watchJs.includes("'gplinks.co'"));
+  assert.ok(watchJs.includes("'shrinkme.io'"));
+  assert.ok(watchJs.includes("'ouo.io'"));
   assert.ok(watchJs.includes('hostname.endsWith'));
   assert.doesNotMatch(watchJs, /labelMatches \|\| knownGdflixHost/);
   assert.match(watchJs, /target="_blank" rel="noopener noreferrer" class="dl-download-btn"/);
