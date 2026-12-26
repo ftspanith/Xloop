@@ -21,7 +21,7 @@ const PlaybackSourceSchema = new mongoose.Schema({
   id: { type: String, default: '', maxlength: 64 },
   label: { type: String, default: '', maxlength: 64 },
   url: { type: String, required: true, maxlength: 2048 },
-  type: { type: String, enum: ['mp4', 'webm', 'hls', 'dash'], required: true },
+  type: { type: String, enum: ['mp4', 'webm', 'mkv', 'hls', 'dash'], required: true },
   quality: { type: String, default: '', maxlength: 24 },
   language: { type: String, default: '', maxlength: 32 },
   continuityId: { type: String, default: '', maxlength: 96 },
