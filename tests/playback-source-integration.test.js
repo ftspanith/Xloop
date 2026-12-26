@@ -128,6 +128,7 @@ test('player recovers stalled streams with position restore, backup switching an
   assert.match(player, /startRecoveryWatchdog/);
   assert.match(player, /recoverStalledStream/);
   assert.match(player, /resumeAt: resumeAt, automatic: true/);
+  assert.match(player, /previousSource === nextSource/);
   assert.match(player, /data-retry/);
   assert.match(player, /stopRecoveryWatchdog\(state\)/);
   assert.match(css, /\.xlp-retry/);
