@@ -23,7 +23,7 @@ test('infers supported media types from file extensions', () => {
 test('normalizes only valid HTTPS media sources and safe subtitle URLs', () => {
   const result = normalizeSources([
     { url: 'https://cdn.example/movie.mp4', label: '1080p', continuityId: 'movie-a' },
-    { url: 'https://cdn.example/movie.mkv', label: 'MKV original', type: 'mkv' },
+    { url: 'https://cdn.example/movie.mkv', label: 'MKV original', type: 'mkv', audioInfo: 'DTS-HD MA 5.1' },
     { url: 'http://untrusted.example/movie.mp4' },
     { url: 'javascript:alert(1)', type: 'mp4' },
     { url: 'https://user:pass@cdn.example/movie.mp4', type: 'mp4' },
@@ -36,6 +36,7 @@ test('normalizes only valid HTTPS media sources and safe subtitle URLs', () => {
   assert.equal(result.length, 3);
   assert.equal(result[0].type, 'mp4');
   assert.equal(result[1].type, 'mkv');
+  assert.equal(result[1].audioInfo, 'DTS-HD MA 5.1');
   assert.equal(result[2].subtitles.length, 1);
 });
 
@@ -115,6 +116,20 @@ test('resolver output exposes a verified range-enabled MKV to the Matroska engin
   assert.equal(mkv[0].type, 'mkv');
   assert.deepEqual(nonRange, []);
   assert.deepEqual(unverified, []);
+});
+
+test('resolver recognizes Matroska MIME even when the final URL has no .mkv extension', () => {
+  const sources = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/stream?id=movie-1',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.2026.mkv',
+    contentLength: 6400000000,
+    contentType: 'application/x-matroska'
+  }, 'https://gdflix.example/file/movie-1');
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].type, 'mkv');
 });
 
 test('resolver media output rejects insecure URLs and allows supported player formats', () => {
