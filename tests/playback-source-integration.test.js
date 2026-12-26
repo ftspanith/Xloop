@@ -116,7 +116,8 @@ test('MKV player uses Shaka experimental parser and provides multi-track control
   assert.match(player, /getVideoTracks\(\)/);
   assert.match(player, /selectVideoTrack\(track, true\)/);
   assert.match(player, /getTextTracks\(\)/);
-  assert.match(player, /selectTextTrack\(track \|\| null\)/);
+  assert.match(player, /selectTextTrack\(choice\.track\)/);
+  assert.match(player, /selectTextTrack\(null\)/);
   assert.match(player, /getChaptersTracks\(\)/);
   assert.match(player, /getChaptersAsync\(language\)/);
   assert.doesNotThrow(() => new vm.Script(player), 'MKV player must parse');
