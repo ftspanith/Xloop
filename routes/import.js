@@ -27,6 +27,7 @@ const { searchTMDB: _sharedSearchTMDB, searchOMDB: _sharedSearchOMDB, searchIMDB
 const { findBestDatabaseMatch, scoreTitleSimilarity } = require('../utils/nearTitleMatch');
 const { mergeDownloadVariants } = require('../utils/import-matching');
 const { resolveMissingSizes } = require('../utils/link-size-scraper');
+const { normalizePlaybackSources } = require('../utils/playbackSources');
 
 
 // ── Server-side API keys (fallback when client doesn't pass them) ──
@@ -1376,6 +1377,9 @@ router.patch('/update-movie/:id', auth, async (req, res) => {
         return res.status(400).json({ message: 'Content type must be movie, series or anime.' });
       }
     }
+    if (Object.prototype.hasOwnProperty.call(update, 'playbackSources')) {
+      update.playbackSources = normalizePlaybackSources(update.playbackSources);
+    }
     if (Array.isArray(update.downloads)) {
       update.downloads = update.downloads.map(download => {
         const cleanDownload = { ...download };
@@ -1384,15 +1388,19 @@ router.patch('/update-movie/:id', auth, async (req, res) => {
           if (!url || isBareDomainUrl(url) || isJunkDownloadUrl(url)) return null;
           return { ...link, url };
         }).filter(Boolean);
+        cleanDownload.playbackSources = normalizePlaybackSources(download.playbackSources || []);
         return cleanDownload;
-      }).filter(download => download.links.length);
+      }).filter(download => download.links.length || download.playbackSources.length);
     }
     Object.assign(movie, update);
     const { recomputeAggregates } = require('../pipeline_full');
     recomputeAggregates(movie);
     await movie.save();
     res.json({ message: 'Updated', movie });
-  } catch (e) { res.status(500).json({ message: e.message }); }
+  } catch (e) {
+    const status = e instanceof TypeError || e instanceof RangeError ? 400 : 500;
+    res.status(status).json({ message: e.message });
+  }
 });
 
 // ── DELETE /api/import/delete-movie/:id ─────────────────────

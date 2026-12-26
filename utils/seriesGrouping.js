@@ -77,6 +77,17 @@ function mergeDownloads(documents) {
           target.links.push({ ...link });
         }
       }
+      const targetPlaybackSources = Array.isArray(target.playbackSources) ? target.playbackSources : [];
+      const incomingPlaybackSources = Array.isArray(download.playbackSources) ? download.playbackSources : [];
+      const knownPlaybackUrls = new Set(targetPlaybackSources.map(source => String(source?.url || '')).filter(Boolean));
+      for (const source of incomingPlaybackSources) {
+        const url = String(source?.url || '').trim();
+        if (url && !knownPlaybackUrls.has(url)) {
+          targetPlaybackSources.push({ ...source });
+          knownPlaybackUrls.add(url);
+        }
+      }
+      target.playbackSources = targetPlaybackSources;
       if ((!target.audioTracks || !target.audioTracks.length) && download.audioTracks?.length) {
         target.audioTracks = download.audioTracks;
       }
@@ -122,6 +133,18 @@ function mergeSeriesDocuments(input) {
   }
   primary.seasonPosters = Object.assign({}, ...sorted.slice().reverse().map(doc => doc.seasonPosters || {}));
   primary.seasonYears = Object.assign({}, ...sorted.slice().reverse().map(doc => doc.seasonYears || {}));
+  const mergedPlaybackSources = [];
+  const knownPlaybackUrls = new Set();
+  for (const doc of sorted) {
+    for (const source of Array.isArray(doc.playbackSources) ? doc.playbackSources : []) {
+      const url = String(source?.url || '').trim();
+      if (url && !knownPlaybackUrls.has(url)) {
+        mergedPlaybackSources.push({ ...source });
+        knownPlaybackUrls.add(url);
+      }
+    }
+  }
+  primary.playbackSources = mergedPlaybackSources;
   primary.downloads = mergeDownloads(sorted);
   primary._groupedDocumentCount = documents.length;
   primary._groupedDocumentIds = documents.map(doc => String(doc._id || '')).filter(Boolean);

@@ -239,3 +239,33 @@
   .xlp-spinner { animation: none; }
   .xlp-buffered span { transition: none; }
 }
+
+
+/* Resolver-backed Play action beside the existing Download control. */
+.dl-row .dl-watch-btn {
+  border: 1px solid rgba(229, 9, 20, .42);
+  background: linear-gradient(135deg, rgba(229, 9, 20, .17), rgba(185, 28, 28, .10));
+  color: #fff;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(229, 9, 20, .12);
+}
+.dl-row .dl-watch-btn:hover {
+  border-color: rgba(229, 9, 20, .72);
+  background: rgba(229, 9, 20, .22);
+  color: #fff;
+}
+.dl-row .dl-watch-btn:focus-visible {
+  outline: 2px solid #f87171;
+  outline-offset: 2px;
+}
+.dl-row .dl-watch-btn.dl-resolving {
+  pointer-events: none;
+  opacity: .78;
+}
+.dl-row .dl-watch-btn.dl-resolving .dl-watch-icon {
+  display: none;
+}
+.dl-row .dl-watch-btn .dl-watch-icon {
+  flex: 0 0 18px;
+}

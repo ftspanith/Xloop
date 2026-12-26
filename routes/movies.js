@@ -5,6 +5,7 @@ const auth   = require('../middleware/auth');
 const axios  = require('axios');
 const { findBestDatabaseMatch } = require('../utils/nearTitleMatch');
 const { isSafeMetadataRefresh } = require('../utils/import-matching');
+const { normalizePlaybackSources } = require('../utils/playbackSources');
 const {
   cleanTitleForApi,
   normalizeGdflixUrl,
@@ -458,6 +459,7 @@ router.get('/:id', async (req, res) => {
 function normalizeIncomingDownloads(downloads = []) {
   return (Array.isArray(downloads) ? downloads : [])
     .map(dl => {
+      const playbackSources = normalizePlaybackSources(dl.playbackSources || []);
       const links = (Array.isArray(dl.links) ? dl.links : [])
         .map(l => {
           const url = normalizeGdflixUrl(String(l?.url || '').trim()) || String(l?.url || '').trim();
@@ -472,13 +474,14 @@ function normalizeIncomingDownloads(downloads = []) {
           };
         })
         .filter(Boolean);
-      if (!links.length) return null;
+      if (!links.length && !playbackSources.length) return null;
       return {
         ...dl,
         quality: dl.quality || '1080p',
         size: String(dl.size || '').trim(),
         filename: String(dl.filename || '').trim(),
         language: String(dl.language || '').trim(),
+        playbackSources,
         codec: dl.codec || undefined,
         hdr: dl.hdr || undefined,
         audio: dl.audio || undefined,
@@ -505,9 +508,9 @@ async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
 
   for (const nd of normalizedIncoming) {
     const freshLinks = nd.links.filter(l => !existingUrls.has(l.url));
-    if (!freshLinks.length) continue;
 
-    // Group into same release slot ONLY when exact filename matches, or full signature matches
+    // Match the same release slot even when this update only adds playback
+    // sources (for example, a TV episode with no download-host link).
     const slot = existing.find(d => {
       const oldName = String(d.filename || '').trim().toLowerCase();
       const newName = String(nd.filename || '').trim().toLowerCase();
@@ -525,17 +528,38 @@ async function mergeDownloadsInto(existingId, newDownloads, metaPatch = {}) {
       );
     });
 
-    if (slot) {
-      slot.links = [...(slot.links || []), ...freshLinks];
-    } else {
-      existing.push({ ...nd, links: freshLinks });
+    const incomingSources = Array.isArray(nd.playbackSources) ? nd.playbackSources : [];
+    const target = slot || ((freshLinks.length || incomingSources.length)
+      ? { ...nd, links: [] }
+      : null);
+    if (!target) continue;
+
+    if (freshLinks.length) {
+      target.links = [...(target.links || []), ...freshLinks];
+      freshLinks.forEach(link => existingUrls.add(link.url));
+      addedLinks += freshLinks.length;
     }
-    freshLinks.forEach(l => existingUrls.add(l.url));
-    addedLinks += freshLinks.length;
+
+    if (incomingSources.length) {
+      const existingSources = Array.isArray(target.playbackSources) ? target.playbackSources : [];
+      const sourceUrls = new Set(existingSources.map(source => String(source?.url || '')).filter(Boolean));
+      for (const source of incomingSources) {
+        if (source.url && !sourceUrls.has(source.url)) {
+          existingSources.push(source);
+          sourceUrls.add(source.url);
+        }
+      }
+      target.playbackSources = existingSources;
+    }
+
+    if (!slot) existing.push(target);
   }
 
   doc.downloads = existing;
   doc.markModified('downloads');
+  if (Object.prototype.hasOwnProperty.call(metaPatch, 'playbackSources')) {
+    doc.playbackSources = normalizePlaybackSources(metaPatch.playbackSources);
+  }
 
   // A metadata match reviewed in Add-from-Cloud is a deliberate identity refresh,
   // not an untrusted scrape backfill. Only apply it when title, year and media type
@@ -613,6 +637,9 @@ router.post('/', auth, async (req, res) => {
       ...rawPayload,
       downloads: normalizeIncomingDownloads(rawPayload.downloads || []),
     };
+    if (Object.prototype.hasOwnProperty.call(rawPayload, 'playbackSources')) {
+      payload.playbackSources = normalizePlaybackSources(rawPayload.playbackSources);
+    }
     if (seasonNumber && seasonPoster) {
       payload.seasonPosters = { ...(payload.seasonPosters || {}), ['s' + seasonNumber]: seasonPoster };
     }
