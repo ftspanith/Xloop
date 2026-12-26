@@ -39,7 +39,7 @@ test('anime, watch and collections show content-shaped skeletons while loading',
   const watch=fs.readFileSync(path.join(root,'public/js/watch.js'),'utf8');
   const collections=fs.readFileSync(path.join(root,'public/js/collections.js'),'utf8');
   assert.match(anime,/showCardSkeletons\(container, 8\)/);
-  assert.match(watch,/showCardSkeletons\\(target,\\s*6\\)/);
+  assert.match(watch,/showCardSkeletons\(target,\s*6\)/);
   assert.match(collections,/hero-card-skeleton/);
   assert.match(collections,/showCardSkeletons\(loadingGrid,\s*6\)/);
 });
