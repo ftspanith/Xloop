@@ -76,6 +76,84 @@
     }).filter(Boolean);
   }
 
+  function hashSourceIdentity(value) {
+    const text = String(value || '');
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(36);
+  }
+
+  function resolvedMediaType(item) {
+    const mime = String(item && item.contentType || '').split(';')[0].trim().toLowerCase();
+    if (mime === 'video/mp4' || mime === 'application/mp4') return 'mp4';
+    if (mime === 'video/webm') return 'webm';
+    if (/^(?:video\/x-matroska|video\/x-msvideo|video\/mpeg|video\/mp2t|application\/ogg)$/i.test(mime)) return '';
+
+    const fileValue = String(item && (item.filename || item.resolvedUrl || item.url) || '');
+    let pathname = fileValue;
+    try { pathname = new URL(fileValue).pathname; } catch (_) {}
+    pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
+    if (/\.(?:mp4|m4v|mov)$/.test(pathname)) return 'mp4';
+    if (pathname.endsWith('.webm')) return 'webm';
+    return '';
+  }
+
+  function normalizeResolvedSources(payload, originalUrl) {
+    if (!payload || payload.verified !== true) return [];
+    const entries = [payload].concat(Array.isArray(payload.mirrors) ? payload.mirrors : []);
+    const first = entries[0];
+    const firstType = resolvedMediaType(first);
+    const firstFilename = String(first && first.filename || '').trim().toLowerCase();
+    const firstLength = Number(first && first.contentLength) || 0;
+    const continuityId = firstFilename && firstLength > 0
+      ? 'resolver-' + hashSourceIdentity(originalUrl || first.resolvedUrl || firstFilename)
+      : '';
+    const seen = new Set();
+
+    const sources = entries.map(function (entry, index) {
+      if (!entry || entry.verified !== true) return null;
+      const url = String(entry.resolvedUrl || entry.url || '').trim();
+      if (!url || url.length > 2048) return null;
+      let parsed;
+      try { parsed = new URL(url); } catch (_) { return null; }
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || seen.has(parsed.href)) return null;
+      seen.add(parsed.href);
+
+      const statusCode = Number(entry.statusCode) || 0;
+      const supportsRange = entry.rangeSupported === true || statusCode === 206;
+      if (!supportsRange) return null;
+      const type = resolvedMediaType(entry);
+      if (!type) return null;
+
+      const filename = String(entry.filename || '').trim().toLowerCase();
+      const contentLength = Number(entry.contentLength) || 0;
+      const sameFile = Boolean(
+        continuityId &&
+        type === firstType &&
+        filename &&
+        filename === firstFilename &&
+        contentLength > 0 &&
+        contentLength === firstLength
+      );
+      return {
+        id: String(entry.option || entry.optionLabel || ('resolved-' + (index + 1))).slice(0, 64),
+        label: String(entry.optionLabel || entry.server || entry.host || ('Verified source ' + (index + 1))).slice(0, 64),
+        url: parsed.href,
+        type,
+        quality: String(entry.quality || '').slice(0, 24),
+        language: String(entry.language || '').slice(0, 32),
+        continuityId: sameFile ? continuityId : '',
+        durationSeconds: null,
+        subtitles: []
+      };
+    }).filter(Boolean);
+
+    return normalizeSources(sources);
+  }
+
   function isCompatibleFailover(first, second) {
     if (!first || !second || !first.continuityId || first.continuityId !== second.continuityId) return false;
     // Keep protocol/timeline handling consistent; do not jump between arbitrary
@@ -628,6 +706,7 @@
     open: open,
     close: close,
     normalizeSources: normalizeSources,
+    normalizeResolvedSources: normalizeResolvedSources,
     inferType: inferType,
     isCompatibleFailover: isCompatibleFailover,
     formatTime: formatTime
