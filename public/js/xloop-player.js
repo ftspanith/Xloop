@@ -552,7 +552,15 @@
       player.addEventListener('audiotrackschanged', function () { syncShakaTrackMenus(state, token); });
       player.addEventListener('textchanged', function () { syncShakaTrackMenus(state, token); });
       player.addEventListener('variantchanged', function () { syncShakaTrackMenus(state, token); });
-      await player.load(source.url, null, source.type === 'mkv' ? 'video/x-matroska' : undefined);
+      try {
+        await player.load(source.url, null, source.type === 'mkv' ? 'video/x-matroska' : undefined);
+      } catch (error) {
+        if (source.type !== 'mkv') throw error;
+        const audioHint = /DTS|TRUEHD/i.test(source.audioInfo || '')
+          ? ' This release is tagged DTS/TrueHD; a server-side AAC/Opus audio conversion is required for broad browser support.'
+          : ' DTS/DTS-HD/TrueHD may still require server-side AAC/Opus conversion.';
+        throw new Error('This MKV could not be direct-played. It needs a Matroska Cues index, HTTP byte-range and CORS access, and browser-supported video/audio codecs.' + audioHint);
+      }
       // Track menus are populated in parallel; chapter metadata must not delay
       // the first video frame on large MKV files.
       syncShakaTrackMenus(state, token);
