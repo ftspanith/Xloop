@@ -96,7 +96,7 @@ test('Content Manager save route validates title and nested playback sources', (
 test('watch download rows expose resolver-backed Play only for eligible file links and use the resolver endpoint', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
   assert.match(watch, /data-resolve-play/);
-  assert.match(watch, /fetch\('\\/api\\/downloads\\/resolve'/);
+  assert.ok(watch.includes("fetch('/api/downloads/resolve'"), 'Play should reuse the existing resolver API');
   assert.match(watch, /normalizeResolvedSources\(payload, originalUrl\)/);
   assert.match(watch, /!row\.isSeasonPack/);
   assert.match(watch, /isSeriesDownloadList \|\| Number\(row\.episode\) > 0/);
