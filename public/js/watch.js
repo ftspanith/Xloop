@@ -101,6 +101,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       : '';
 
     const downloads = data.downloads || [];
+    const playbackSources = window.XloopPlayer
+      ? window.XloopPlayer.normalizeSources(data.playbackSources)
+      : [];
     const actualType = String(data.type || type).toLowerCase();
     const isEpisodicContent = actualType === 'series' || actualType === 'anime';
     const availableLanguageLabels = getAvailableLanguageLabels(downloads);
@@ -135,11 +138,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             <h1 class="wp-title">${data.title}</h1>
 
             <div class="wp-actions">
-              ${data.streamEmbed ? `
+              ${playbackSources.length ? `
+              <button class="wp-btn-play" id="wpPlayConfiguredSource" type="button">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                Play
+              </button>` : (data.streamEmbed ? `
               <button class="wp-btn-play" onclick="openPlayer('${data.streamEmbed}', '${data.title.replace(/'/g, "\\'")}')">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                 Play
-              </button>` : ''}
+              </button>` : '')}
 
             </div>
 
@@ -176,11 +183,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
     document.getElementById('wpCard').innerHTML = cardHtml;
+    const configuredPlayButton = document.getElementById('wpPlayConfiguredSource');
+    if (configuredPlayButton && window.XloopPlayer) {
+      configuredPlayButton.addEventListener('click', () => {
+        window.XloopPlayer.open({
+          title: data.title,
+          poster: bgUrl,
+          sources: playbackSources
+        });
+      });
+    }
     document.getElementById('wpSpinner') && document.getElementById('wpSpinner').remove();
 
     // ── For series: show episodes ─────────────────────────────
     if (isEpisodicContent) {
-      loadEpisodes(downloads, bgUrl, '', actualType, data._id);
+      loadEpisodes(downloads, bgUrl, '', actualType, data._id, data.title);
     } else if (downloads.length > 0) {
       // Show title information first. Parsing and laying out a large list of
       // mirrors is deferred until the browser has had a chance to paint.
@@ -1429,6 +1446,13 @@ document.addEventListener('click', async event => {
 
 // ── Open video player modal ────────────────────────────────────────
 window.openPlayer = (src, title) => {
+  if (src && typeof src === 'object' && window.XloopPlayer) {
+    return window.XloopPlayer.open({
+      title: src.title || title || '',
+      poster: src.poster || '',
+      sources: src.sources || []
+    });
+  }
   const modal   = document.getElementById('watchPlayerModal');
   const wrap    = document.getElementById('playerWrap');
   const titleEl = document.getElementById('wpPlayerTitle');
@@ -1439,6 +1463,10 @@ window.openPlayer = (src, title) => {
 };
 
 document.getElementById('closePlayerBtn')?.addEventListener('click', () => {
+  if (document.querySelector('#playerWrap .xlp-player') && window.XloopPlayer) {
+    window.XloopPlayer.close();
+    return;
+  }
   const modal = document.getElementById('watchPlayerModal');
   if (modal) modal.style.display = 'none';
   document.body.style.overflow = '';
@@ -1447,7 +1475,7 @@ document.getElementById('closePlayerBtn')?.addEventListener('click', () => {
 });
 
 // ── Load episodes for TV series ───────────────────────────────────
-async function loadEpisodes(downloads, fallbackImg, language, type, id) {
+async function loadEpisodes(downloads, fallbackImg, language, type, id, seriesTitle) {
   document.getElementById('episodeSection').style.display = 'block';
 
   // Build the first season list from stored records without waiting for TMDB.
@@ -1562,6 +1590,14 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
       <button class="ep-btn ${isActive}" style="animation-delay:${delay}s" onclick="selectEpisode(${currentSeason}, ${i})">
         Episode ${i}
       </button>`;
+      const episodeSourceRecords = Array.isArray(sd.eps[i].downloads) ? sd.eps[i].downloads : [];
+      const episodeSources = window.XloopPlayer
+        ? window.XloopPlayer.normalizeSources(episodeSourceRecords.flatMap(record =>
+            Array.isArray(record.playbackSources) ? record.playbackSources : []))
+        : [];
+      if (episodeSources.length) {
+        html += `<button class="ep-btn ep-watch-btn" type="button" data-xlp-play-episode="${i}" aria-label="Play episode ${i}">▶ Watch</button>`;
+      }
     }
     
     if (!hasButtons && (!sd.packs || sd.packs.length === 0)) {
@@ -1569,6 +1605,23 @@ async function loadEpisodes(downloads, fallbackImg, language, type, id) {
     }
     
     episodeGrid.innerHTML = html;
+    episodeGrid.querySelectorAll('[data-xlp-play-episode]').forEach(button => {
+      button.addEventListener('click', () => {
+        const episodeNumber = Number(button.getAttribute('data-xlp-play-episode'));
+        const episodeData = seasons[currentSeason]?.eps?.[episodeNumber];
+        if (!episodeData || !window.XloopPlayer) return;
+        const records = Array.isArray(episodeData.downloads) ? episodeData.downloads : [];
+        const sources = window.XloopPlayer.normalizeSources(records.flatMap(record =>
+          Array.isArray(record.playbackSources) ? record.playbackSources : []));
+        window.XloopPlayer.open({
+          title: (seriesTitle ? seriesTitle + ' — ' : '') +
+            'S' + String(currentSeason).padStart(2, '0') +
+            'E' + String(episodeNumber).padStart(2, '0'),
+          poster: fallbackImg,
+          sources: sources
+        });
+      });
+    });
     updateEpCountBadge();
   }
 
