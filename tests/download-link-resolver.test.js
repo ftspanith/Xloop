@@ -54,7 +54,7 @@ test('rotating GDFlix source domains and subdomains are accepted without lookali
 test('Retry-After accepts seconds and HTTP dates without unbounded waits', () => {
   const now = Date.parse('2026-12-27T00:00:00.000Z');
   assert.equal(parseRetryAfterMs({ 'retry-after': '12' }, now), 12_000);
-  assert.equal(parseRetryAfterMs({ 'Retry-After': 'Wed, 27 Dec 2026 00:00:20 GMT' }, now), 20_000);
+  assert.equal(parseRetryAfterMs({ 'Retry-After': 'Sun, 27 Dec 2026 00:00:20 GMT' }, now), 20_000);
   assert.equal(parseRetryAfterMs({ 'retry-after': '99999' }, now), 15 * 60_000);
   assert.equal(parseRetryAfterMs({}, now), 0);
 });
