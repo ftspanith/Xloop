@@ -2,13 +2,41 @@
 
 const express = require('express');
 const router = express.Router();
-const { resolveDownloadLink, verifyGeneratedDownloadUrl } = require('../utils/download-link-resolver');
+const {
+  resolveDownloadLink,
+  verifyGeneratedDownloadUrl,
+  requestHtmlPage,
+} = require('../utils/download-link-resolver');
+const { isBypassCitySourceUrl, resolveBypassCity } = require('../utils/bypass-city');
+const { resolveAdlinkflyForm } = require('../utils/adlinkfly');
 const { createBoundedLimiter } = require('../utils/resolver-queue');
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 60;
 const resolverLimiter = createBoundedLimiter({ maxActive: 10, maxQueued: 50 });
 const rateBuckets = new Map();
+const ADLINKFLY_HOSTS = new Set([
+  'gplinks.co', 'gplinks.in', 'gplinks.io', 'gplinks.pro', 'gplinks.com',
+  'shrinkme.io', 'shrinkme.us', 'shrinkme.site', 'shrinkme.cc',
+  'shrinkme.vip', 'shrinkme.dev', 'shrinkme.ink', 'shrinkme.click',
+  'droplink.co', 'rocklinks.in', 'lksfy.in', 'lksfy.com',
+  'linkshortify.in', 'linkshortify.com', 'vplink.in', 'arolinks.com',
+  'ouo.io', 'ouo.press', 'linkspy.cc', '1shortlink.com', '1short.io',
+]);
+
+function isAdlinkflySourceUrl(rawUrl) {
+  try {
+    const url = new URL(String(rawUrl || '').trim());
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
+    if (url.port && url.port !== '80' && url.port !== '443') return false;
+    const host = url.hostname.toLowerCase().replace(/\\.$/, '');
+    return [...ADLINKFLY_HOSTS].some(domain => host === domain || host.endsWith('.' + domain))
+      && url.pathname !== '/';
+  } catch (_) {
+    return false;
+  }
+}
+
 
 function isSameOriginRequest(req) {
   const rawOrigin = req && req.headers && req.headers.origin;
@@ -108,7 +136,36 @@ router.post('/resolve', async (req, res) => {
     // scrapes run at once; up to 50 more wait without DB persistence.
     releaseSlot = await resolverLimiter.acquire(abortController.signal);
     let result;
-    if (req.body && req.body.mode === 'generated') {
+    const generatedMode = Boolean(req.body && req.body.mode === 'generated');
+    const verifyDestination = (url, verifyOptions = {}) => verifyGeneratedDownloadUrl(url, {
+      ...verifyOptions,
+      signal: abortController.signal,
+    });
+
+    if (!generatedMode && isBypassCitySourceUrl(rawUrl)) {
+      // Bypass.City is an external API adapter with its own conservative
+      // 5-per-6-seconds pacing. Every returned destination is still verified
+      // by XLOOP's direct-file verifier before it can reach the client.
+      result = await resolveBypassCity(rawUrl, {
+        signal: abortController.signal,
+        verifyDownload: verifyDestination,
+      });
+    } else if (!generatedMode && isAdlinkflySourceUrl(rawUrl)) {
+      // Only the standard AdLinkFly hidden-form flow is supported here.
+      // The adapter explicitly stops when a CAPTCHA/Turnstile is present.
+      const page = await requestHtmlPage(rawUrl, {
+        signal: abortController.signal,
+        timeoutMs: 20_000,
+        maxBytes: 1_500_000,
+      });
+      result = await resolveAdlinkflyForm(rawUrl, page, {
+        signal: abortController.signal,
+        requestPage: requestHtmlPage,
+        verifyDownload: verifyDestination,
+        timeoutMs: 18_000,
+      });
+      if (!result) result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
+    } else if (generatedMode) {
       try {
         result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
       } catch (error) {
@@ -161,6 +218,7 @@ router.post('/resolve', async (req, res) => {
 
 router.isSameOriginRequest = isSameOriginRequest;
 router.sanitizeProviderAdInventory = sanitizeProviderAdInventory;
+router.isAdlinkflySourceUrl = isAdlinkflySourceUrl;
 router.getResolverQueueStats = () => resolverLimiter.getStats();
 
 module.exports = router;
