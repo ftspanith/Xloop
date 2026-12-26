@@ -133,6 +133,18 @@ function mergeSeriesDocuments(input) {
   }
   primary.seasonPosters = Object.assign({}, ...sorted.slice().reverse().map(doc => doc.seasonPosters || {}));
   primary.seasonYears = Object.assign({}, ...sorted.slice().reverse().map(doc => doc.seasonYears || {}));
+  const mergedPlaybackSources = [];
+  const knownPlaybackUrls = new Set();
+  for (const doc of sorted) {
+    for (const source of Array.isArray(doc.playbackSources) ? doc.playbackSources : []) {
+      const url = String(source?.url || '').trim();
+      if (url && !knownPlaybackUrls.has(url)) {
+        mergedPlaybackSources.push({ ...source });
+        knownPlaybackUrls.add(url);
+      }
+    }
+  }
+  primary.playbackSources = mergedPlaybackSources;
   primary.downloads = mergeDownloads(sorted);
   primary._groupedDocumentCount = documents.length;
   primary._groupedDocumentIds = documents.map(doc => String(doc._id || '')).filter(Boolean);
