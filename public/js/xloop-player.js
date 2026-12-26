@@ -542,7 +542,9 @@
       player.addEventListener('textchanged', function () { syncShakaTrackMenus(state, token); });
       player.addEventListener('variantchanged', function () { syncShakaTrackMenus(state, token); });
       await player.load(source.url, null, source.type === 'mkv' ? 'video/x-matroska' : undefined);
-      await syncShakaTrackMenus(state, token);
+      // Track menus are populated in parallel; chapter metadata must not delay
+      // the first video frame on large MKV files.
+      syncShakaTrackMenus(state, token);
       if (source.type === 'mkv') {
         const audioTracks = player.getAudioTracks ? player.getAudioTracks() : [];
         const textTracks = player.getTextTracks ? player.getTextTracks() : [];
