@@ -31,6 +31,13 @@ test('GDFlix, HubCloud, ItsFriday and DriveNext anchors retain their original UR
   assert.match(watchJs, /target="_blank" rel="noopener noreferrer" class="dl-download-btn"/);
 });
 
+test('stream picker displays provider rate-limit timing instead of a generic source failure', () => {
+  assert.match(watchJs, /error\.retryAfterSeconds = Number\(payload\.retryAfterSeconds\)/);
+  assert.match(watchJs, /error\.code === "PROVIDER_RATE_LIMITED"/);
+  assert.match(watchJs, /Provider rate limit/);
+  assert.match(watchJs, /Retry in/);
+});
+
 test('resolver prevents provider-page navigation first and runs even when no popup is available', () => {
   assert.match(watchJs, /event\.preventDefault\(\);[\s\S]*?if \(link\.dataset\.resolving === 'true'\)/);
   assert.doesNotMatch(watchJs, /if \(!popup\) return/);

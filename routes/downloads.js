@@ -179,14 +179,18 @@ router.post('/resolve', async (req, res) => {
   } catch (error) {
     if (res.destroyed || res.writableEnded || res.headersSent) return;
     const code = error && error.code ? error.code : 'RESOLUTION_FAILED';
+    const retryAfterMs = Math.max(0, Math.min(15 * 60_000, Number(error && error.retryAfterMs) || 0));
+    const retryAfterSeconds = retryAfterMs > 0 ? Math.ceil(retryAfterMs / 1000) : null;
+    const upstreamStatusCode = Number(error && error.statusCode) || 0;
     const status = code === 'INVALID_URL' || code === 'UNSUPPORTED_SOURCE_HOST' ? 400
       : code === 'BLOCKED_HOST' || code === 'UNSUPPORTED_REDIRECT_HOST' ? 403
       : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' ? 422
-      : code === 'RATE_LIMITED' ? 429
+      : code === 'RATE_LIMITED' || code === 'PROVIDER_RATE_LIMITED' || (code === 'UPSTREAM_STATUS' && upstreamStatusCode === 429) ? 429
       : code === 'PROVIDER_INTERACTION_REQUIRED' ? 409
       : code === 'QUEUE_FULL' ? 503
       : 502;
     if (code === 'QUEUE_FULL') res.setHeader('Retry-After', '3');
+    else if (status === 429 && retryAfterSeconds) res.setHeader('Retry-After', String(retryAfterSeconds));
     const messages = {
       INVALID_URL: 'The supplied link is invalid.',
       UNSUPPORTED_SOURCE_HOST: 'This download provider is not configured for resolution.',
@@ -202,6 +206,7 @@ router.post('/resolve', async (req, res) => {
       DNS_FAILED: 'The provider domain could not be resolved.',
       PAGE_TOO_LARGE: 'The provider page exceeded the allowed size.',
       UPSTREAM_STATUS: 'The provider returned an error response.',
+      PROVIDER_RATE_LIMITED: 'This provider is temporarily rate-limiting requests. Wait before retrying, or choose another provider. XLOOP will not retry through alternate hostnames to evade the limit.',
     };
     const adDiagnostics = code === 'PROVIDER_INTERACTION_REQUIRED'
       ? sanitizeProviderAdInventory(error && error.adInventory)
@@ -209,6 +214,8 @@ router.post('/resolve', async (req, res) => {
     return res.status(status).json({
       code,
       message: messages[code] || 'The download link could not be resolved. The original link can still be opened.',
+      ...(status === 429 && upstreamStatusCode ? { providerStatusCode: upstreamStatusCode } : {}),
+      ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
       ...(adDiagnostics.length ? { adDiagnostics } : {}),
     });
   } finally {

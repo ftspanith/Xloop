@@ -218,6 +218,29 @@ function normalizeHttpsUrl(rawValue, baseUrl) {
   return parsed;
 }
 
+function parseRetryAfterMs(headers = {}, now = Date.now()) {
+  const raw = String(headers['retry-after'] || headers['Retry-After'] || '').trim();
+  if (!raw) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(raw)) {
+    return Math.max(0, Math.min(15 * 60_000, Math.round(Number(raw) * 1000)));
+  }
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.max(0, Math.min(15 * 60_000, at - now)) : 0;
+}
+
+function createUpstreamResponseError(message, response = {}) {
+  const statusCode = Number(response.statusCode) || 0;
+  const error = new Error(String(message || 'Provider returned an upstream error') + ' HTTP ' + statusCode);
+  error.statusCode = statusCode;
+  if (statusCode === 429) {
+    error.code = 'PROVIDER_RATE_LIMITED';
+    error.retryAfterMs = parseRetryAfterMs(response.headers || {});
+  } else {
+    error.code = 'UPSTREAM_STATUS';
+  }
+  return error;
+}
+
 function isFinalHost(hostname, finalDomains) {
   return isHostWithinAnyDomain(hostname, finalDomains);
 }
@@ -1629,7 +1652,7 @@ function createDownloadLinkResolver(options = {}) {
     });
     const status = Number(page.statusCode) || 0;
     if (status < 200 || status >= 300) {
-      const error = new Error('HubCloud generator returned HTTP ' + status); error.code = 'UPSTREAM_STATUS'; error.statusCode = status; throw error;
+      throw createUpstreamResponseError('HubCloud generator returned', page);
     }
     return { url: target.href, response: page, cookieHeader: '' };
   }
@@ -1669,7 +1692,7 @@ async function fetchHubCloudPage(rawPageUrl, deadline, signal, referer = '', ini
         target = next; continue;
       }
       if (status < 200 || status >= 300) {
-        const error = new Error('HubCloud returned HTTP ' + status); error.code = 'UPSTREAM_STATUS'; error.statusCode = status; throw error;
+        throw createUpstreamResponseError('HubCloud returned', page);
       }
       return { url: target.href, response: page, cookieHeader };
     }
@@ -2159,10 +2182,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
       signal,
     });
     if (Number(metaRes.statusCode) < 200 || Number(metaRes.statusCode) >= 300) {
-      const error = new Error('4x4DL metadata endpoint returned HTTP ' + metaRes.statusCode);
-      error.code = 'UPSTREAM_STATUS';
-      error.statusCode = Number(metaRes.statusCode) || 0;
-      throw error;
+      throw createUpstreamResponseError('4x4DL metadata endpoint returned', metaRes);
     }
 
     let metaJson = null;
@@ -2403,10 +2423,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
       }
 
       if (status < 200 || status >= 300) {
-        const error = new Error('Provider returned HTTP ' + status);
-        error.code = 'UPSTREAM_STATUS';
-        error.statusCode = status;
-        throw error;
+        throw createUpstreamResponseError('Provider returned', response);
       }
 
       const contentType = String(headers['content-type'] || headers['Content-Type'] || '').toLowerCase();
@@ -2483,10 +2500,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
             continue;
           }
           if (pageStatus < 200 || pageStatus >= 300) {
-            const error = new Error('Provider page returned HTTP ' + pageStatus);
-            error.code = 'UPSTREAM_STATUS';
-            error.statusCode = pageStatus;
-            throw error;
+            throw createUpstreamResponseError('Provider page returned', page);
           }
           return { url: target.href, response: page, cookieHeader };
         }
@@ -2953,6 +2967,8 @@ module.exports = {
   isFinalHost,
   isIntermediateHost,
   resolveDownloadLink: (url, options) => defaultResolver.resolve(url, options),
+  parseRetryAfterMs,
+  createUpstreamResponseError,
   isPublicIpAddress,
   isHostWithinDomain,
   isHostWithinAnyDomain,

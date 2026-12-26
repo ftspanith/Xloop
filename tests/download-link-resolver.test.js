@@ -28,6 +28,8 @@ const {
   extractDriveNextPackLinks,
   extractTmbCloudPackLinks,
   classifyResolverSource,
+  parseRetryAfterMs,
+  createUpstreamResponseError,
 } = require('../utils/download-link-resolver');
 
 const publicLookup = async () => [{ address: '8.8.8.8', family: 4 }];
@@ -47,6 +49,35 @@ test('rotating GDFlix source domains and subdomains are accepted without lookali
   assert.equal(isHostWithinDomain('gdflix.vip', 'gdflix.vip'), true);
   assert.equal(isHostWithinDomain('gdflix.vip.evil.example', 'gdflix.vip'), false);
   assert.equal(isHostWithinDomain('notgdflix.vip', 'gdflix.vip'), false);
+});
+
+test('Retry-After accepts seconds and HTTP dates without unbounded waits', () => {
+  const now = Date.parse('2026-12-27T00:00:00.000Z');
+  assert.equal(parseRetryAfterMs({ 'retry-after': '12' }, now), 12_000);
+  assert.equal(parseRetryAfterMs({ 'Retry-After': 'Sun, 27 Dec 2026 00:00:20 GMT' }, now), 20_000);
+  assert.equal(parseRetryAfterMs({ 'retry-after': '99999' }, now), 15 * 60_000);
+  assert.equal(parseRetryAfterMs({}, now), 0);
+});
+
+test('provider HTTP 429 is surfaced as PROVIDER_RATE_LIMITED with its retry hint', () => {
+  const error = createUpstreamResponseError('GDFlix returned', {
+    statusCode: 429,
+    headers: { 'retry-after': '18' },
+  });
+  assert.equal(error.code, 'PROVIDER_RATE_LIMITED');
+  assert.equal(error.statusCode, 429);
+  assert.equal(error.retryAfterMs, 18_000);
+  assert.match(error.message, /429/);
+});
+
+test('non-rate-limit upstream status retains the generic upstream classification', () => {
+  const error = createUpstreamResponseError('HubCloud returned', {
+    statusCode: 503,
+    headers: {},
+  });
+  assert.equal(error.code, 'UPSTREAM_STATUS');
+  assert.equal(error.statusCode, 503);
+  assert.equal(error.retryAfterMs, undefined);
 });
 
 test('private, loopback, link-local, reserved and non-IP DNS results are blocked', () => {
