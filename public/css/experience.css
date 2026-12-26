@@ -1761,3 +1761,85 @@ body:not(.admin-body) .card.is-revealed:hover{
     width:48px!important;
   }
 }
+
+
+/* XLOOP home hero: per-title artwork layers with a short cross-fade. */
+.xloop-home .hero-bg {
+  background-image:none!important;
+  background-color:#08090c!important;
+}
+.xloop-home .hero-bg .hero-artwork {
+  position:absolute;
+  inset:0;
+  z-index:0;
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:center 28%;
+  opacity:0;
+  transform:scale(1.015);
+  transition:opacity .72s cubic-bezier(.22,.72,.22,1);
+  pointer-events:none;
+}
+.xloop-home .hero-bg .hero-artwork.is-active {
+  opacity:1;
+}
+.xloop-home .hero-bg::after {
+  z-index:1;
+  pointer-events:none;
+}
+.xloop-home #heroContent,
+.xloop-home #heroDots {
+  z-index:2;
+}
+@media(max-width:680px) {
+  /* The old 560px minimum made the opening hero consume nearly the whole phone. */
+  .xloop-home .hero {
+    height:clamp(400px,55svh,520px)!important;
+    min-height:0!important;
+    max-height:none!important;
+  }
+  .xloop-home .hero-content {
+    padding:0 18px 46px!important;
+    width:100%;
+  }
+  .xloop-home .hero-title {
+    max-width:100%;
+    font-size:clamp(1.85rem,7.6vw,2.65rem)!important;
+    line-height:1.02;
+    margin-bottom:9px;
+  }
+  .xloop-home .hero-badge {
+    margin-bottom:8px;
+  }
+  .xloop-home .hero-meta {
+    margin-bottom:9px;
+  }
+  .xloop-home .hero-desc {
+    max-width:100%;
+    font-size:.82rem;
+    line-height:1.5;
+    -webkit-line-clamp:2;
+    line-clamp:2;
+    margin-bottom:13px;
+  }
+  .xloop-home .hero-btns {
+    gap:8px;
+  }
+  .xloop-home .hero-dots {
+    bottom:11px;
+  }
+}
+@media(max-width:390px) {
+  .xloop-home .hero {
+    height:clamp(390px,56svh,490px)!important;
+    min-height:0!important;
+  }
+  .xloop-home .hero-content {
+    padding-bottom:42px!important;
+  }
+  .xloop-home .hero-title {
+    font-size:clamp(1.7rem,7.3vw,2.25rem)!important;
+  }
+}

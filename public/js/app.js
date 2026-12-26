@@ -298,13 +298,77 @@ async function loadHomepage() {
   try {
     let featured = [];
     try { featured = await fetchItems('/api/movies/featured'); } catch (error) { console.warn('[XLOOP hero]', error.message); }
+
+    // Give every hero slide its own valid image URL. Prefer a landscape backdrop,
+    // then the title's poster, and skip artwork URLs already assigned to a slide.
+    const getHomeArtworkUrl = value => {
+      const candidate = getSafePosterUrl(value);
+      if (!candidate) return '';
+      try {
+        const parsed = new URL(candidate, window.location.origin);
+        if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return '';
+        return parsed.href;
+      } catch (_) {
+        return '';
+      }
+    };
+    const usedHeroArtwork = new Set();
+    featured = featured.map(item => {
+      const candidates = [...new Set([item.backdrop, item.posterFallback, item.poster]
+        .map(getHomeArtworkUrl).filter(Boolean))]
+        .filter(url => !usedHeroArtwork.has(url));
+      if (!candidates.length) return null;
+      candidates.forEach(url => usedHeroArtwork.add(url));
+      return { ...item, _xloopHeroArtwork: candidates[0], _xloopHeroArtworkCandidates: candidates };
+    }).filter(Boolean).slice(0, 6);
+
     if (featured.length) {
       let current = 0, timer = null;
       const content = document.getElementById('heroContent');
       const dots = document.getElementById('heroDots');
+      const heroImages = [
+        document.getElementById('heroArtworkA'),
+        document.getElementById('heroArtworkB')
+      ].filter(Boolean);
+      let activeHeroImageIndex = -1;
+      let heroImageLoadToken = 0;
+
+      function renderHeroArtwork(item) {
+        if (!heroImages.length) return;
+        const candidates = item._xloopHeroArtworkCandidates || [item._xloopHeroArtwork].filter(Boolean);
+        if (!candidates.length) return;
+
+        const nextIndex = activeHeroImageIndex === 0 ? 1 : 0;
+        const incoming = heroImages[nextIndex];
+        const outgoing = activeHeroImageIndex >= 0 ? heroImages[activeHeroImageIndex] : null;
+        if (!incoming) return;
+
+        const token = ++heroImageLoadToken;
+        let candidateIndex = 0;
+        incoming.classList.remove('is-active');
+
+        const loadNextCandidate = () => {
+          if (token !== heroImageLoadToken) return;
+          const url = candidates[candidateIndex++];
+          if (!url) return; // Keep the previous image visible if every source fails.
+
+          incoming.onload = () => {
+            if (token !== heroImageLoadToken) return;
+            incoming.classList.add('is-active');
+            if (outgoing) outgoing.classList.remove('is-active');
+            activeHeroImageIndex = nextIndex;
+          };
+          incoming.onerror = loadNextCandidate;
+          incoming.decoding = 'async';
+          incoming.src = url;
+          if (incoming.complete && incoming.naturalWidth > 0) incoming.onload();
+        };
+        loadNextCandidate();
+      }
+
       function renderHero() {
         const item = featured[current];
-        document.getElementById('heroBg').style.backgroundImage = 'url("' + (item.backdrop || item.poster || '') + '")';
+        renderHeroArtwork(item);
         content.classList.remove('is-entering');
         content.style.opacity = '0';
         window.requestAnimationFrame(() => {

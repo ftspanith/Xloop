@@ -72,7 +72,10 @@
 
 <!-- HERO -->
 <section class="hero" id="hero">
-  <div class="hero-bg" id="heroBg"></div>
+  <div class="hero-bg" id="heroBg" aria-hidden="true">
+    <img class="hero-artwork" id="heroArtworkA" alt="" decoding="async" fetchpriority="high">
+    <img class="hero-artwork" id="heroArtworkB" alt="" decoding="async">
+  </div>
   <div class="hero-content" id="heroContent">
     <div class="spinner"></div>
   </div>
@@ -210,7 +213,7 @@
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 14 7-7 7 7M12 7v13"/></svg>
 </button>
 
-<script src="/js/app.js?v=xloop-motion-system-20261216-4"></script>
+<script src="/js/app.js?v=xloop-home-artwork-compact-20261226-1"></script>
 <script>
   // Navbar scroll effect
   window.addEventListener('scroll', () => {
