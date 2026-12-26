@@ -350,6 +350,11 @@
     state.shakaVideoTracks = (player.getVideoTracks ? player.getVideoTracks() : []) || [];
     state.shakaTextTracks = ((player.getTextTracks ? player.getTextTracks() : []) || [])
       .filter(track => track && track.kind !== 'chapters' && track.kind !== 'metadata');
+    const nativeTextTracks = Array.from(state.video.textTracks || []);
+    state.subtitleChoices = [
+      ...state.shakaTextTracks.map(track => ({ engine: 'shaka', track })),
+      ...nativeTextTracks.map((track, index) => ({ engine: 'native', track, index }))
+    ];
 
     const trackWarnings = [];
     if (state.source && state.source.type === 'mkv') {
@@ -360,7 +365,7 @@
       } else if (!state.shakaAudioTracks.length) {
         trackWarnings.push('No browser-compatible audio track was detected. DTS/DTS-HD/TrueHD tracks need AAC/Opus conversion.');
       }
-      if (!state.shakaTextTracks.length) {
+      if (!state.subtitleChoices.length) {
         trackWarnings.push('No browser-readable text subtitles were detected. PGS/VobSub image subtitles need conversion to SRT/WebVTT or burn-in.');
       }
     }
@@ -393,15 +398,21 @@
     }
 
     resetSelect(state.subtitleSelect, 'Subtitles off', true);
-    state.shakaTextTracks.forEach((track, index) => {
+    state.subtitleChoices.forEach((choice, index) => {
       const option = document.createElement('option');
       option.value = String(index);
-      option.textContent = describeTextTrack(track, index);
-      if (track.active) option.selected = true;
+      option.textContent = choice.engine === 'shaka'
+        ? describeTextTrack(choice.track, index)
+        : describeTextTrack(choice.track, index) + ' · External';
+      if ((choice.engine === 'shaka' && choice.track.active) ||
+          (choice.engine === 'native' && choice.track.mode === 'showing')) option.selected = true;
       state.subtitleSelect.appendChild(option);
     });
-    state.subtitleSelect.hidden = !state.shakaTextTracks.length;
-    const activeTextIndex = state.shakaTextTracks.findIndex(track => track.active);
+    state.subtitleSelect.hidden = !state.subtitleChoices.length;
+    const activeTextIndex = state.subtitleChoices.findIndex(choice =>
+      (choice.engine === 'shaka' && choice.track.active) ||
+      (choice.engine === 'native' && choice.track.mode === 'showing')
+    );
     state.subtitleSelect.value = activeTextIndex >= 0 ? String(activeTextIndex) : '-1';
 
     const chapterTracks = (player.getChaptersTracks ? player.getChaptersTracks() : []) || [];
@@ -586,6 +597,7 @@
     state.shakaAudioTracks = [];
     state.shakaVideoTracks = [];
     state.shakaTextTracks = [];
+    state.subtitleChoices = [];
     state.shakaChapters = [];
     resetSelect(state.audioSelect, 'Audio', false);
     resetSelect(state.videoSelect, 'Video', false);
@@ -754,9 +766,15 @@
     state.subtitleSelect.addEventListener('change', function () {
       const selected = Number(state.subtitleSelect.value);
       if (state.shaka) {
-        const track = selected >= 0 && state.shakaTextTracks
-          ? state.shakaTextTracks[selected] : null;
-        state.shaka.selectTextTrack(track || null);
+        Array.from(video.textTracks || []).forEach(track => { track.mode = 'disabled'; });
+        const choice = selected >= 0 && state.subtitleChoices
+          ? state.subtitleChoices[selected] : null;
+        if (choice && choice.engine === 'shaka') {
+          state.shaka.selectTextTrack(choice.track);
+        } else {
+          state.shaka.selectTextTrack(null);
+          if (choice && choice.engine === 'native' && choice.track) choice.track.mode = 'showing';
+        }
         return;
       }
       Array.from(video.textTracks || []).forEach(function (track, index) {
@@ -862,6 +880,7 @@
       shakaAudioTracks: [],
       shakaVideoTracks: [],
       shakaTextTracks: [],
+      subtitleChoices: [],
       shakaChapters: [],
       trackMenuRefreshId: 0,
       pipButton: wrap.querySelector('[data-pip]'),
