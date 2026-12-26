@@ -168,7 +168,8 @@ test('MKV playback is wired to Shaka experimental Matroska with separate track s
   assert.match(source, /data-chapters/);
   assert.match(source, /selectAudioTrack\(track\)/);
   assert.match(source, /selectVideoTrack\(track, true\)/);
-  assert.match(source, /selectTextTrack\(track \|\| null\)/);
+  assert.match(source, /selectTextTrack\(choice\.track\)/);
+  assert.match(source, /selectTextTrack\(null\)/);
   assert.match(source, /getChaptersAsync\(language\)/);
 });
 
