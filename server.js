@@ -249,7 +249,11 @@ async function seedAdmin() {
     const bcrypt = require('bcryptjs');
     const exists = await Admin.findOne({ username: 'admin' });
     if (!exists) {
-      const defaultPass = process.env.ADMIN_PASSWORD || 'janigaduu@xloop';
+      const defaultPass = process.env.ADMIN_PASSWORD || '';
+      if (!defaultPass) {
+        console.warn('[SECURITY] ADMIN_PASSWORD is not set; skipping initial admin creation.');
+        return;
+      }
       const hash = await bcrypt.hash(defaultPass, 10);
       await Admin.create({ username: 'admin', password: hash });
       console.log('[Admin] Default admin account created');

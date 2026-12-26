@@ -10,6 +10,7 @@ const routes = fs.readFileSync(path.join(root, 'routes/scrape.js'), 'utf8');
 const dashboard = fs.readFileSync(path.join(root, 'public/admin/dashboard.html'), 'utf8');
 const uploader = fs.readFileSync(path.join(root, 'scripts/telegram-sync-upload.js'), 'utf8');
 const scraper = fs.readFileSync(path.join(root, 'scrape-and-upload.js'), 'utf8');
+const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 
 test('Termux Telegram sync exposes authenticated staged upload endpoints', () => {
   assert.match(routes, /router\.post\('\/telegram-sync\/start', auth,/);
@@ -58,4 +59,11 @@ test('scraper uploader requires an environment-provided admin password', () => {
   assert.match(scraper, /const ADMIN_PASS\s*=\s*process\.env\.ADMIN_PASSWORD\s*\|\|\s*''/);
   assert.match(scraper, /if \(!ADMIN_PASS\) throw new Error\(/);
   assert.doesNotMatch(scraper, /ADMIN_PASSWORD\s*\|\|\s*['"][^'"]+['"]/);
+});
+
+
+test('server admin seeder has no built-in password fallback', () => {
+  assert.match(server, /const defaultPass = process\.env\.ADMIN_PASSWORD \|\| ''/);
+  assert.match(server, /if \(!defaultPass\)[\s\S]*?skipping initial admin creation/);
+  assert.doesNotMatch(server, /ADMIN_PASSWORD\s*\|\|\s*['"][^'"]+['"]/);
 });
