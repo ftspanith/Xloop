@@ -126,7 +126,7 @@ test('resolver output accepts range-verified MKV while rejecting non-range or un
   assert.deepEqual(unverified, []);
 });
 
-test('resolver media output rejects insecure URLs and only allows HTML5-native formats', () => {
+test('resolver media output rejects insecure URLs and recognizes WebM plus Matroska MIME aliases', () => {
   const insecure = normalizeResolvedSources({
     verified: true,
     resolvedUrl: 'http://edge.example/movie.mp4',
@@ -145,9 +145,31 @@ test('resolver media output rejects insecure URLs and only allows HTML5-native f
     contentLength: 1000,
     contentType: 'video/webm'
   }, 'https://gdflix.example/file/webm');
+  const matroskaVideo = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/video?id=1',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.mkv',
+    contentLength: 2000,
+    contentType: 'video/matroska'
+  }, 'https://gdflix.example/file/mkv');
+  const matroskaAudio = normalizeResolvedSources({
+    verified: true,
+    resolvedUrl: 'https://edge.example/audio?id=1',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Audio.mka',
+    contentLength: 2000,
+    contentType: 'audio/x-matroska'
+  }, 'https://gdflix.example/file/mka');
   assert.deepEqual(insecure, []);
   assert.equal(webm.length, 1);
   assert.equal(webm[0].type, 'webm');
+  assert.equal(matroskaVideo.length, 1);
+  assert.equal(matroskaVideo[0].type, 'mkv');
+  assert.equal(matroskaAudio.length, 1);
+  assert.equal(matroskaAudio[0].type, 'mkv');
 });
 
 test('formats time consistently for short and long media', () => {
