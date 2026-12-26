@@ -91,7 +91,8 @@
     const mime = String(item && item.contentType || '').split(';')[0].trim().toLowerCase();
     if (mime === 'video/mp4' || mime === 'application/mp4') return 'mp4';
     if (mime === 'video/webm') return 'webm';
-    if (/^(?:video\/x-matroska|video\/x-msvideo|video\/mpeg|video\/mp2t|application\/ogg)$/i.test(mime)) return '';
+    if (mime === 'video/x-matroska' || mime === 'application/x-matroska') return 'mkv';
+    if (/^(?:video\/x-msvideo|video\/mpeg|video\/mp2t|application\/ogg)$/i.test(mime)) return '';
 
     const fileValue = String(item && (item.filename || item.resolvedUrl || item.url) || '');
     let pathname = fileValue;
@@ -400,7 +401,7 @@
     if (state.closed || token !== state.loadToken || state.trackMenuRefreshId !== refreshId) return;
 
     state.shakaChapters = chapterItems;
-    resetSelect(state.chapterSelect, 'Chapters', false);
+    resetSelect(state.chapterSelect, 'Chapters', true);
     chapterItems.forEach((chapter, index) => {
       const option = document.createElement('option');
       option.value = String(index);
