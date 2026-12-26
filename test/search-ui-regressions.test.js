@@ -115,6 +115,7 @@ test('synonym expansions affect ranking, not only candidate retrieval', () => {
   assert.ok(helpers.relevanceScore(telugu, query, ['tollywood'], null, expansions) >
     helpers.relevanceScore(hindi, query, ['tollywood'], null, expansions));
   assert.equal(helpers.relevanceScore({ title: 'Hollywood Homicide' }, query, ['tollywood'], null, expansions), 0);
+  assert.equal(helpers.relevanceScore({ title: 'Bollywood' }, query, ['tollywood'], null, expansions), 0);
 });
 
 test('quality aliases and explicit release years improve ranking', () => {

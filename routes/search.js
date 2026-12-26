@@ -125,7 +125,9 @@ function relevanceScore(movie, normalizedQuery, tokens, queryYear, expansions = 
   if (!/\s/.test(normalizedQuery) && normalizedQuery.length >= 4) {
     const compact = title.replace(/\s+/g, '');
     const queryLength = Array.from(normalizedQuery).length;
-    if (levenshtein(compact.slice(0, queryLength), normalizedQuery, 1) <= 1) {
+    const comparison = compact.slice(0, queryLength);
+    const sharedPrefix = comparison.slice(0, 3) === normalizedQuery.slice(0, 3);
+    if (sharedPrefix && levenshtein(comparison, normalizedQuery, 1) <= 1) {
       score += 52;
       strongSignal = true;
     }

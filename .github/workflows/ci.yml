@@ -35,6 +35,11 @@ jobs:
       - name: Extracted-link merge
         run: npm run test:extracted-link-merge
 
+
+      # Run search regressions early so unrelated media UI failures don't skip them.
+      - name: Search UI regressions
+        run: npm run test:search-ui
+
       # ── Scraper & metadata engine ──────────────────────────────────────────
       - name: Scraper + variant intelligence
         run: npm run test:scraper-intelligence
@@ -60,9 +65,6 @@ jobs:
 
       - name: Watch page download sort
         run: node --test test/watch-download-sort.test.js
-
-      - name: Search UI regressions
-        run: npm run test:search-ui
 
       - name: Quick-paste (parse + bulk route)
         run: npm run test:quickpaste
