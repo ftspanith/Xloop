@@ -158,7 +158,7 @@ test('download importer infers missing technical metadata from filenames', () =>
   for (const field of [
     'normalizeQuality(filename)',
     'extractSize(filename)',
-    'detectAllLanguages(filename)',
+    'detectAllLanguages(languageContext)',
     'detectCodec(filename)',
     'detectHDR(filename)',
     'extractAudio(filename)',
