@@ -1019,6 +1019,7 @@ function inferPlaybackTypeForAdmin(url) {
   if (pathname.endsWith('.m3u8')) return 'hls';
   if (pathname.endsWith('.mpd')) return 'dash';
   if (pathname.endsWith('.webm')) return 'webm';
+  if (/\.(?:mkv|mka)$/.test(pathname)) return 'mkv';
   if (/\.(mp4|m4v|mov)$/.test(pathname)) return 'mp4';
   return '';
 }
@@ -1045,6 +1046,7 @@ function renderPlaybackSourceRows(sources, scope, downloadIndex) {
       '<option value="">Choose format</option>' +
       '<option value="mp4" ' + (type === 'mp4' ? 'selected' : '') + '>MP4</option>' +
       '<option value="webm" ' + (type === 'webm' ? 'selected' : '') + '>WebM</option>' +
+      '<option value="mkv" ' + (type === 'mkv' ? 'selected' : '') + '>MKV (Matroska)</option>' +
       '<option value="hls" ' + (type === 'hls' ? 'selected' : '') + '>HLS (.m3u8)</option>' +
       '<option value="dash" ' + (type === 'dash' ? 'selected' : '') + '>DASH (.mpd)</option>' +
       '</select></div>' +
@@ -1094,8 +1096,8 @@ function readPlaybackSourceRows(root, existingSources, validate, keepEmpty) {
       if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
         throw new Error('Stream source ' + (position + 1) + ': only credential-free HTTPS URLs are allowed.');
       }
-      if (!['mp4', 'webm', 'hls', 'dash'].includes(type)) {
-        throw new Error('Stream source ' + (position + 1) + ': choose MP4, WebM, HLS or DASH format.');
+      if (!['mp4', 'webm', 'mkv', 'hls', 'dash'].includes(type)) {
+        throw new Error('Stream source ' + (position + 1) + ': choose MP4, WebM, MKV, HLS or DASH format.');
       }
       if (durationSeconds != null && (!Number.isFinite(durationSeconds) || durationSeconds <= 0)) {
         throw new Error('Stream source ' + (position + 1) + ': duration must be positive seconds.');
