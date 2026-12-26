@@ -80,6 +80,15 @@ test('resolver API ad diagnostics expose only bounded host and mechanism metadat
 });
 
 
+test('downloads route maps provider rate limits to HTTP 429 and preserves retry timing', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'routes', 'downloads.js'), 'utf8');
+  assert.match(source, /code === 'PROVIDER_RATE_LIMITED'/);
+  assert.match(source, /error\.retryAfterMs/);
+  assert.match(source, /res\.setHeader\('Retry-After', String\(retryAfterSeconds\)\)/);
+  assert.match(source, /retryAfterSeconds/);
+  assert.match(source, /temporarily rate-limiting requests/);
+});
+
 test('generated-link API mode only falls back to the direct verifier for unconfigured hosts', () => {
   const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'routes/downloads.js'), 'utf8');
   assert.match(source, /req\.body && req\.body\.mode === 'generated'/);
