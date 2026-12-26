@@ -12,13 +12,15 @@ const watch = fs.readFileSync(path.join(root, 'public', 'js', 'watch.js'), 'utf8
 
 test('watch player overlays are outside the below-content stacking context', () => {
   const belowStart = html.indexOf('<div class="wp-below" id="wpBelow">');
-  const footerMarker = html.indexOf('<!-- FOOTER -->');
+  const belowCloseMarker = '\\n</div>\\n\\n<!-- Global overlays: keep outside #wpBelow stacking context. -->';
+  const belowClose = html.indexOf(belowCloseMarker, belowStart);
+  const overlayMarker = html.indexOf('<!-- Global overlays: keep outside #wpBelow stacking context. -->');
   const playerModal = html.indexOf('id="watchPlayerModal"');
   const streamPicker = html.indexOf('id="wpStreamPicker"');
-  assert.ok(belowStart >= 0 && footerMarker > belowStart, 'watch content wrapper exists');
-  const belowClose = html.lastIndexOf('</div>', footerMarker);
-  assert.ok(playerModal > belowClose, 'player modal is a body-level overlay');
-  assert.ok(streamPicker > belowClose, 'stream picker is a body-level overlay');
+  assert.ok(belowStart >= 0 && belowClose > belowStart, 'watch content wrapper closes before global overlays');
+  assert.ok(overlayMarker > belowClose, 'global overlays start after #wpBelow closes');
+  assert.ok(playerModal > overlayMarker, 'player modal is a body-level overlay');
+  assert.ok(streamPicker > overlayMarker, 'stream picker is a body-level overlay');
 });
 
 test('mobile picker keeps its action footer visible while the file list scrolls', () => {
