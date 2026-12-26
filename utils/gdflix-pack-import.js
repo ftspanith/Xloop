@@ -199,6 +199,7 @@ function buildEpisodeEntries(records, packEntry = {}, pageTitle = '') {
       quality,
       size,
       language: languageValues.join(', ') || packEntry.language || '',
+      languages: languageValues,
       languageType: languageInfo.languageType || packEntry.languageType || '',
       languageCount: languageInfo.languageCount || packEntry.languageCount || 0,
       codec: detectCodec(media) || '',

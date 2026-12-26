@@ -78,6 +78,22 @@ test('builds episode-specific Mongo import rows using the parent season and titl
   assert.equal(entries[0].size, '1.4GB');
 });
 
+test('retains explicit language arrays for each expanded pack episode', () => {
+  const entries = buildEpisodeEntries([
+    { url: 'https://gdflix.dev/file/episode-01', descriptor: 'Show.S01E01.1080p.WEB-DL.Telugu.Hindi.1.2GB.mkv' },
+  ], {
+    url: 'https://gdflix.dev/pack/parent',
+    title: 'Show',
+    rawTitle: 'Show S01 Complete',
+    type: 'series',
+    contentType: 'series',
+    isSeries: true,
+  });
+  assert.equal(entries.length, 1);
+  assert.deepEqual(entries[0].languages, ['Telugu', 'Hindi']);
+  assert.equal(entries[0].languageType, 'Dual');
+});
+
 test('inherits the parent season when pack rows only show Episode N labels', () => {
   const entries = buildEpisodeEntries([
     { url: 'https://gdflix.dev/file/episode-11', descriptor: 'Episode 11 - 1.4 GB 1080p WEB-DL' },
