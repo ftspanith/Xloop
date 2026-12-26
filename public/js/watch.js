@@ -263,6 +263,8 @@ async function startSelectedStream() {
     if (!response.ok || !payload.resolvedUrl) {
       const error = new Error(payload.message || ("Resolver returned HTTP " + response.status + "."));
       error.code = payload.code || "RESOLUTION_FAILED";
+      error.retryAfterSeconds = Number(payload.retryAfterSeconds) || 0;
+      error.providerStatusCode = Number(payload.providerStatusCode) || 0;
       throw error;
     }
     const sources = window.XloopPlayer.normalizeResolvedSources(payload, link.url);
@@ -288,9 +290,18 @@ async function startSelectedStream() {
     closeStreamFilePicker();
     updateDownloadResolveOverlay("", false);
   } catch (error) {
+    const isProviderRateLimited = error && (
+      error.code === "PROVIDER_RATE_LIMITED" ||
+      error.code === "RATE_LIMITED" ||
+      (error.code === "UPSTREAM_STATUS" && Number(error.providerStatusCode) === 429)
+    );
+    const retryWait = Math.max(0, Number(error && error.retryAfterSeconds) || 0);
+    const waitLabel = retryWait > 0 ? (" Wait " + retryWait + " seconds before retrying.") : " Wait a little before retrying.";
     const message = error && error.name === "AbortError"
       ? "Provider resolution timed out. Retry the selected file."
-      : (error && error.message) || "The stream could not be resolved.";
+      : isProviderRateLimited
+        ? "This provider is temporarily rate-limiting requests." + waitLabel
+        : (error && error.message) || "The stream could not be resolved.";
     setDownloadResolveAction("dlResolveOriginalLink", link.url, "Open original provider page");
     if (error && error.code === "PROVIDER_INTERACTION_REQUIRED") {
       const manualStep = document.getElementById("dlResolveManualStep");
@@ -304,7 +315,9 @@ async function startSelectedStream() {
     } else {
       updateDownloadResolveOverlay("Could not start this stream (" + message + "). Choose another verified provider or retry.", true);
     }
-    if (status) status.textContent = "This source failed. Select another provider or file and retry.";
+    if (status) status.textContent = isProviderRateLimited
+      ? ("Provider rate limit. " + (retryWait > 0 ? ("Retry in " + retryWait + "s.") : "Wait before retrying.") + " You can also choose another provider.")
+      : "This source failed. Select another provider or file and retry.";
   } finally {
     start.disabled = false;
     start.classList.remove("is-loading");
