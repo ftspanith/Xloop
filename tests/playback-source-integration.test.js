@@ -93,6 +93,35 @@ test('Content Manager save route validates title and nested playback sources', (
   assert.match(route, /const status = e instanceof TypeError \|\| e instanceof RangeError \? 400 : 500/);
 });
 
+test('Content Manager, schema, and source normalizer accept MKV playback sources', () => {
+  const html = fs.readFileSync(path.join(root, 'public/admin/manager.html'), 'utf8');
+  const model = fs.readFileSync(path.join(root, 'models/Movie.js'), 'utf8');
+  const normalizer = fs.readFileSync(path.join(root, 'utils/playbackSources.js'), 'utf8');
+  assert.match(html, /option value="mkv"/);
+  assert.match(html, /pathname\.endsWith\('\.mkv'\)/);
+  assert.match(html, /'mkv'\.includes|\['mp4', 'webm', 'mkv', 'hls', 'dash'\]/);
+  assert.match(model, /enum: \['mp4', 'webm', 'mkv', 'hls', 'dash'\]/);
+  assert.match(normalizer, /new Set\(\['mp4', 'webm', 'mkv', 'hls', 'dash'\]\)/);
+});
+
+test('MKV player uses Shaka experimental parser and provides multi-track controls', () => {
+  const player = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
+  assert.match(player, /shaka-player@5\.4\.0\/dist\/shaka-player\.experimental\.js/);
+  assert.match(player, /source\.type === 'mkv' \? 'video\/x-matroska'/);
+  for (const marker of ['data-audio', 'data-video', 'data-subtitles', 'data-chapters']) {
+    assert.ok(player.includes(marker), 'missing player control ' + marker);
+  }
+  assert.match(player, /getAudioTracks\(\)/);
+  assert.match(player, /selectAudioTrack\(track\)/);
+  assert.match(player, /getVideoTracks\(\)/);
+  assert.match(player, /selectVideoTrack\(track, true\)/);
+  assert.match(player, /getTextTracks\(\)/);
+  assert.match(player, /selectTextTrack\(track \|\| null\)/);
+  assert.match(player, /getChaptersTracks\(\)/);
+  assert.match(player, /getChaptersAsync\(language\)/);
+  assert.doesNotThrow(() => new vm.Script(player), 'MKV player must parse');
+});
+
 test('watch download rows expose resolver-backed Play only for eligible file links and use the resolver endpoint', () => {
   const watch = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
   assert.match(watch, /data-resolve-play/);
@@ -100,7 +129,8 @@ test('watch download rows expose resolver-backed Play only for eligible file lin
   assert.match(watch, /normalizeResolvedSources\(payload, originalUrl\)/);
   assert.match(watch, /!row\.isSeasonPack/);
   assert.match(watch, /isSeriesDownloadList \|\| Number\(row\.episode\) > 0/);
-  assert.match(watch, /video\/x-matroska|MKV, AVI and archive files stay download-only/);
+  assert.match(watch, /range-enabled MP4\/WebM\/MKV stream/);
+  assert.match(watch, /Matroska cues and browser-supported codecs/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
   assert.doesNotThrow(() => new vm.Script(watch), 'watch.js must parse');
 });
