@@ -78,6 +78,9 @@
 
   function isCompatibleFailover(first, second) {
     if (!first || !second || !first.continuityId || first.continuityId !== second.continuityId) return false;
+    // Keep protocol/timeline handling consistent; do not jump between arbitrary
+    // MP4/HLS/DASH encodings merely because their durations look similar.
+    if (!first.type || first.type !== second.type) return false;
     if (first.durationSeconds && second.durationSeconds &&
         Math.abs(first.durationSeconds - second.durationSeconds) > 1.5) return false;
     return true;
@@ -319,6 +322,9 @@
     const resumeAt = canResume ? Math.max(0, Number(opts.resumeAt) || 0) : 0;
     const token = ++state.loadToken;
 
+    // Suppress the expected media error emitted while unloading the previous
+    // source. Genuine failures are handled after the new source is attached.
+    state.changingSource = true;
     destroyEngines(state);
     state.index = index;
     state.source = nextSource;
@@ -336,6 +342,7 @@
     try {
       await attachSource(state, nextSource, token);
       if (state.closed || token !== state.loadToken) return;
+      state.changingSource = false;
 
       const restore = function () {
         if (state.closed || token !== state.loadToken) return;
@@ -355,6 +362,7 @@
       });
     } catch (error) {
       if (state.closed || token !== state.loadToken) return;
+      state.changingSource = false;
       setLoading(state, false);
       if (opts.automatic) {
         state.failedSources.add(index);
@@ -432,7 +440,7 @@
     video.addEventListener('stalled', function () { setLoading(state, true); });
     video.addEventListener('canplay', function () { setLoading(state, false); });
     video.addEventListener('error', function () {
-      if (!state.closed && state.source && !state.failoverPending) {
+      if (!state.closed && !state.changingSource && state.source && !state.failoverPending) {
         failover(state, 'This stream is unavailable. No compatible backup source could be selected.');
       }
     });
@@ -577,6 +585,7 @@
       mediaRetried: false,
       seeking: false,
       closed: false,
+      changingSource: false,
       previousOverflow: document.body ? document.body.style.overflow : ''
     };
     activePlayer = state;
