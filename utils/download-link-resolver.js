@@ -1193,9 +1193,10 @@ function responseLooksLikeDownload(statusCode, headers, body) {
   const attachment = /attachment\b/.test(disposition);
   const rangedFile = /^bytes\s+\d+-\d+\/(?:\d+|\*)$/.test(contentRange);
   const mediaMime = /^(?:video|audio)\//i.test(contentType);
-  // Inline media responses open a player instead of downloading. Only accept
-  // video/audio when the origin explicitly marks the response as an attachment.
-  if (mediaMime && !attachment) return false;
+  // Inline media responses are valid playback candidates when the origin
+  // proves byte-range support. A plain 200 media response is still rejected:
+  // the player path requires a bounded 206 response with Content-Range.
+  if (mediaMime && !attachment && !rangedFile) return false;
 
   const binaryMime = /^(?:application\/octet-stream|application\/x-[^;]+|application\/vnd\.[^;]+|application\/(?:zip|x-7z-compressed|x-rar-compressed|pdf|force-download|download))$/i.test(contentType);
   if (attachment) return bodyBytes > 0 || contentLength > 0 || rangedFile;
