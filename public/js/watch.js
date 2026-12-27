@@ -149,6 +149,8 @@ function renderStreamFileList() {
   refreshStreamProviderChoices();
 }
 
+const MAX_STREAM_PROVIDER_PROBES = 3;
+
 function refreshStreamProviderChoices() {
   const provider = document.getElementById("wpStreamProvider");
   const start = document.getElementById("wpStreamStart");
@@ -159,6 +161,12 @@ function refreshStreamProviderChoices() {
     provider.hidden = true;
     start.disabled = true;
     return;
+  }
+  if (item.links.length) {
+    const automatic = document.createElement("option");
+    automatic.value = "auto";
+    automatic.textContent = "Auto · fastest verified";
+    provider.appendChild(automatic);
   }
   if (item.directSources.length) {
     const option = document.createElement("option");
@@ -173,8 +181,10 @@ function refreshStreamProviderChoices() {
     provider.appendChild(option);
   });
   provider.hidden = item.directSources.length + item.links.length === 0;
-  if (!provider.hidden && item.directSources.length) provider.value = "direct";
+  if (item.links.length) provider.value = "auto";
+  else if (!provider.hidden && item.directSources.length) provider.value = "direct";
   start.disabled = item.directSources.length + item.links.length === 0;
+  start.textContent = item.links.length ? "Find fastest & stream" : "Start streaming";
 }
 
 function openStreamFilePicker(items) {
@@ -185,11 +195,40 @@ function openStreamFilePicker(items) {
   const search = document.getElementById("wpStreamSearch");
   if (search) search.value = "";
   renderStreamFileList();
+  const status = document.getElementById("wpStreamStatus");
+  if (status) status.textContent = "Auto checks up to 3 provider pages in parallel, then ranks their verified mirrors.";
   picker.hidden = false;
   picker.setAttribute("aria-hidden", "false");
   document.body.classList.add("wp-stream-picker-open");
   const start = document.getElementById("wpStreamStart");
   if (start) start.focus({ preventScroll: true });
+}
+
+async function resolveStreamProviderLink(link, signal) {
+  try {
+    const response = await fetch("/api/downloads/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: link.url }),
+      signal,
+      cache: "no-store"
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.resolvedUrl) {
+      const error = new Error(payload.message || ("Resolver returned HTTP " + response.status + "."));
+      error.code = payload.code || "RESOLUTION_FAILED";
+      error.retryAfterSeconds = Number(payload.retryAfterSeconds) || 0;
+      error.providerStatusCode = Number(payload.providerStatusCode) || 0;
+      error.sourceUrl = link.url;
+      error.providerLabel = link.host;
+      throw error;
+    }
+    return { link, payload };
+  } catch (error) {
+    if (error && !error.sourceUrl) error.sourceUrl = link.url;
+    if (error && !error.providerLabel) error.providerLabel = link.host;
+    throw error;
+  }
 }
 
 async function startSelectedStream() {
@@ -219,7 +258,7 @@ async function startSelectedStream() {
     return;
   }
 
-  const choice = String(provider.value || "");
+  const choice = String(provider.value || "auto");
   if (choice === "direct" && item.directSources.length) {
     const opened = window.XloopPlayer.open({
       title: [currentPlaybackTitle, item.episode, item.filename].filter(Boolean).join(" — "),
@@ -236,54 +275,102 @@ async function startSelectedStream() {
     return;
   }
 
-  const match = choice.match(/^link:(\d+)$/);
-  const link = match ? item.links[Number(match[1])] : item.links[0];
-  if (!link || !link.url) return;
+  const manualMatch = choice.match(/^link:(\d+)$/);
+  const manualLink = manualMatch ? item.links[Number(manualMatch[1])] : null;
+  const candidateLinks = manualLink
+    ? [manualLink]
+    : item.links.slice(0, MAX_STREAM_PROVIDER_PROBES);
+  if (!candidateLinks.length) {
+    setPickerStatus("No provider links are available for this file.");
+    return;
+  }
 
   start.disabled = true;
   start.classList.add("is-loading");
-  start.textContent = "Resolving stream…";
-  if (status) status.textContent = "Checking the selected provider and its verified mirrors…";
+  start.textContent = candidateLinks.length > 1 ? "Testing sources…" : "Resolving source…";
+  setPickerStatus(
+    candidateLinks.length > 1
+      ? "Testing " + candidateLinks.length + " provider pages in parallel. Each provider checks its published Cloud, Fast, Instant and Index mirrors."
+      : "Resolving the selected provider and checking its verified mirrors…"
+  );
+
+  let controller;
+  let timeout;
+  let resolutionLinks = candidateLinks;
   try {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 75000);
-    let response;
-    try {
-      response = await fetch("/api/downloads/resolve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: link.url }),
-        signal: controller.signal,
-        cache: "no-store"
-      });
-    } finally {
-      window.clearTimeout(timeout);
+    controller = new AbortController();
+    timeout = window.setTimeout(() => controller.abort(), 75000);
+    const settled = await Promise.allSettled(
+      candidateLinks.map(link => resolveStreamProviderLink(link, controller.signal))
+    );
+    const resolved = settled
+      .filter(result => result.status === "fulfilled")
+      .map(result => result.value);
+    const failures = settled
+      .filter(result => result.status === "rejected")
+      .map(result => result.reason);
+    if (!resolved.length) {
+      const challenge = failures.find(error => error && error.code === "PROVIDER_INTERACTION_REQUIRED");
+      const rateLimit = failures.find(error => error && (
+        error.code === "PROVIDER_RATE_LIMITED" || error.code === "RATE_LIMITED"
+        || (error.code === "UPSTREAM_STATUS" && Number(error.providerStatusCode) === 429)
+      ));
+      const selectedError = challenge || rateLimit || failures[0] || new Error("No provider returned a verified file.");
+      selectedError.sourceUrl = selectedError.sourceUrl || candidateLinks[0].url;
+      throw selectedError;
     }
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload.resolvedUrl) {
-      const error = new Error(payload.message || ("Resolver returned HTTP " + response.status + "."));
-      error.code = payload.code || "RESOLUTION_FAILED";
-      error.retryAfterSeconds = Number(payload.retryAfterSeconds) || 0;
-      error.providerStatusCode = Number(payload.providerStatusCode) || 0;
-      throw error;
-    }
-    const sources = window.XloopPlayer.normalizeResolvedSources(payload, link.url, item.filename);
+
+    const payloads = resolved.map(result => result.payload);
+    const sources = window.XloopPlayer.normalizeResolvedSourceResults(
+      payloads,
+      resolved[0].link.url,
+      item.filename
+    );
+    const fastestPayload = payloads.slice().sort((a, b) =>
+      (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+    )[0];
+
     if (!sources.length) {
-      showVerifiedDownload(payload);
+      showVerifiedDownload(fastestPayload);
       updateDownloadResolveOverlay(
-        "The provider generated a link, but it is not a verified browser-playable range stream. Check that the file supports byte ranges and a supported MKV codec.",
+        "A verified file link was found, but it is not a browser-playable range stream. The verified download is available.",
         true
       );
+      setPickerStatus("The fastest verified destination is download-only in this browser. Choose another file or use Download.");
       return;
     }
+
+    const primary = sources[0];
+    const backupCount = sources.filter((source, index) =>
+      index > 0 && window.XloopPlayer.isCompatibleFailover(primary, source)
+    ).length;
+    const speedLabel = Number(primary.speedMbps) > 0
+      ? (Number(primary.speedMbps) / 8).toFixed(1) + " MB/s"
+      : "verified";
+    const challengeCount = failures.filter(error => error && error.code === "PROVIDER_INTERACTION_REQUIRED").length;
+    const failedCount = failures.length;
+    const suffix = challengeCount
+      ? " · " + challengeCount + " provider(s) need manual verification"
+      : (failedCount ? " · " + failedCount + " other source(s) unavailable" : "");
+    setPickerStatus(
+      "Fastest: " + primary.label + " · " + speedLabel + " · "
+      + backupCount + " same-file backup mirror(s) ready" + suffix
+    );
+
     const opened = window.XloopPlayer.open({
       title: [currentPlaybackTitle, item.episode, item.filename].filter(Boolean).join(" — "),
       poster: currentPlaybackPoster,
-      sources
+      sources,
+      streamSummary: {
+        testedProviderPages: candidateLinks.length,
+        resolvedProviderPages: resolved.length,
+        backupMirrors: backupCount,
+        primarySpeedMbps: Number(primary.speedMbps) || 0
+      }
     });
     if (!opened) {
       setPickerStatus("The file was verified, but the player rejected this source. Choose another file.");
-      showVerifiedDownload(payload);
+      showVerifiedDownload(fastestPayload);
       updateDownloadResolveOverlay("The file was verified, but this browser could not open it. The verified download remains available.", true);
       return;
     }
@@ -302,7 +389,8 @@ async function startSelectedStream() {
       : isProviderRateLimited
         ? "This provider is temporarily rate-limiting requests." + waitLabel
         : (error && error.message) || "The stream could not be resolved.";
-    setDownloadResolveAction("dlResolveOriginalLink", link.url, "Open original provider page");
+    const failedLink = candidateLinks.find(link => link.url === (error && error.sourceUrl)) || candidateLinks[0];
+    if (failedLink) setDownloadResolveAction("dlResolveOriginalLink", failedLink.url, "Open original provider page");
     if (error && error.code === "PROVIDER_INTERACTION_REQUIRED") {
       const manualStep = document.getElementById("dlResolveManualStep");
       const manualInput = document.getElementById("dlResolveGeneratedUrl");
@@ -315,13 +403,14 @@ async function startSelectedStream() {
     } else {
       updateDownloadResolveOverlay("Could not start this stream (" + message + "). Choose another verified provider or retry.", true);
     }
-    if (status) status.textContent = isProviderRateLimited
+    setPickerStatus(isProviderRateLimited
       ? ("Provider rate limit. " + (retryWait > 0 ? ("Retry in " + retryWait + "s.") : "Wait before retrying.") + " You can also choose another provider.")
-      : "This source failed. Select another provider or file and retry.";
+      : "This source failed. Select another provider or file and retry.");
   } finally {
+    window.clearTimeout(timeout);
     start.disabled = false;
     start.classList.remove("is-loading");
-    start.textContent = "Start streaming";
+    start.textContent = item.links.length ? "Find fastest & stream" : "Start streaming";
   }
 }
 
