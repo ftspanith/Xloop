@@ -5,7 +5,7 @@
 // This replaces the disconnected bypass → import two-step process.
 // It integrates:
 //   1. Reads links_for_bypasser.json + shortlinks_report.json
-//   2. Shortlinks are bypassed INLINE (same bypassSofturl logic as bypass_bot)
+//   2. Shortlinks use the same verified provider adapters as the web resolver
 //   3. All entries (direct + newly bypassed) imported to MongoDB with TMDB
 //   4. Heal DB for any remaining gaps
 //
@@ -28,10 +28,10 @@ const mongoose = require('mongoose');
 const fs       = require('fs');
 const path     = require('path');
 const axios    = require('axios');
-// axios-cookiejar-support is ESM-only ("type": "module") — lazy-loaded below
-// to prevent Vercel's ncc bundler from crashing on it at build time
-const { CookieJar } = require('tough-cookie');
 const { spawn }     = require('child_process');
+const { verifyGeneratedDownloadUrl } = require('./utils/download-link-resolver');
+const { resolveSupportedShortlink } = require('./utils/shortlink-resolver');
+const { isAllowedTelegramDownloadUrl } = require('./utils/telegram-ingestion');
 const Movie         = require('./models/Movie');
 const {
   cleanTitleForApi, detectHost, detectCodec, detectHDR, extractAudio,
@@ -88,144 +88,54 @@ function normalizeUrl(url) {
   return normalizeGdflixUrl(url);
 }
 
-// Only accept these as valid bypassed direct URLs (reliable cloud hosts only)
-const DIRECT_HOST_RE = /gdflix|hubcloud|tmbcloud|filepress|filebee|drivenext|appdrive|1fichier|filemoon|streamtape|pixeldrain|krakenfiles|buzzheavier|doodstream|mixdrop/i;
-
-// ═══════════════════════════════════════════════════════════════════════════
-// BYPASS ENGINE  (ported from bypass_bot.js — bypassSofturl)
-// ═══════════════════════════════════════════════════════════════════════════
-async function bypassSofturl(url) {
-  const jar    = new CookieJar();
-  const { wrapper } = await import('axios-cookiejar-support');
-  const client = wrapper(axios.create({ jar, withCredentials: true }));
-  const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-  const hdrs = {
-    'User-Agent': ua,
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'en-US,en;q=0.5',
-    'Accept-Encoding': 'gzip, deflate, br',
-    'Connection': 'keep-alive',
-    'Upgrade-Insecure-Requests': '1',
-  };
-  const post = (u, body, ref) => client.post(u, body, {
-    headers: { ...hdrs, 'Content-Type': 'application/x-www-form-urlencoded', 'Referer': ref || u },
-    timeout: 25000, maxRedirects: 3,
-  });
-  const get = (u, ref) => client.get(u, {
-    headers: { ...hdrs, 'Referer': ref || u },
-    timeout: 25000, maxRedirects: 5,
-  });
-  const ex = (html, re) => html.match(re)?.[1] || null;
-
-  const r1 = await get(url);
-  const go1 = ex(r1.data, /name="go"\s+value="([^"]+)"/);
-  const a1  = ex(r1.data, /action="([^"]+)"/);
-  if (!go1 || !a1) throw new Error('Step 1: no go/action');
-
-  const r2  = await post(a1, `go=${encodeURIComponent(go1)}`, url);
-  const wp2 = ex(r2.data, /name="newwpsafelink"\s+value="([^"]+)"/);
-  const a2  = ex(r2.data, /id="landing"[^>]*action="([^"]+)"/) || a1;
-  if (!wp2) throw new Error('Step 2: no newwpsafelink');
-
-  const r3  = await post(a2, `humanverification=1&newwpsafelink=${encodeURIComponent(wp2)}`, a1);
-  const wp3 = ex(r3.data, /name="newwpsafelink"\s+value="([^"]+)"/) || wp2;
-  const j3  = JSON.parse(Buffer.from(wp3, 'base64').toString());
-  if (!j3.linkr) throw new Error('Step 3: no linkr');
-
-  const r4  = await get(j3.linkr, a2);
-  const go4 = ex(r4.data, /name="go"\s+value="([^"]+)"/);
-  const a4  = ex(r4.data, /action="([^"]+)"/);
-  if (!go4 || !a4) throw new Error('Step 4: no go/action');
-
-  const r5  = await post(a4, `go=${encodeURIComponent(go4)}`, j3.linkr);
-  const wp5 = ex(r5.data, /name="newwpsafelink"\s+value="([^"]+)"/);
-  const a5  = ex(r5.data, /id="landing"[^>]*action="([^"]+)"/) || a4;
-  if (!wp5) throw new Error('Step 5: no newwpsafelink');
-
-  const r6  = await post(a5, `humanverification=1&newwpsafelink=${encodeURIComponent(wp5)}`, a4);
-  const wp6 = ex(r6.data, /name="newwpsafelink"\s+value="([^"]+)"/) || wp5;
-  const j6  = JSON.parse(Buffer.from(wp6, 'base64').toString());
-  const delay = parseInt(j6.delay || '25', 10);
-  if (!j6.linkr) throw new Error('Step 6: no linkr');
-
-  await sleep((delay + 3) * 1000);  // Server-enforced ad timer
-
-  const r7 = await get(j6.linkr, a5);
-  let ad, csrf, tf, ga, refForFinal;
-  ad   = ex(r7.data, /name="ad_form_data"\s+value="([^"]+)"/);
-  csrf = ex(r7.data, /name="_csrfToken"[^>]+value="([^"]+)"/);
-  tf   = ex(r7.data, /name="_Token\[fields\]"[^>]*value="([^"]+)"/);
-  ga   = ex(r7.data, /id="go-link"[^>]*action="([^"]+)"/) || '/links/go';
-  refForFinal = j6.linkr;
-
-  if (!ad) {
-    const go7 = ex(r7.data, /name="go"\s+value="([^"]+)"/);
-    const a7  = ex(r7.data, /action="([^"]+)"/);
-    if (!go7 || !a7) throw new Error('Step 7: no go/action and no ad_form_data');
-    const r8 = await post(a7, `go=${encodeURIComponent(go7)}`, j6.linkr);
-    ad   = ex(r8.data, /name="ad_form_data"\s+value="([^"]+)"/);
-    csrf = ex(r8.data, /name="_csrfToken"[^>]+value="([^"]+)"/);
-    tf   = ex(r8.data, /name="_Token\[fields\]"[^>]*value="([^"]+)"/);
-    ga   = ex(r8.data, /id="go-link"[^>]*action="([^"]+)"/) || '/links/go';
-    refForFinal = a7;
-    if (!ad) throw new Error('Step 8: no ad_form_data');
-  }
-
-  const base        = new URL(url).origin;
-  const finalAction = ga.startsWith('http') ? ga : base + ga;
-  const parts       = ['_method=POST'];
-  if (csrf) parts.push(`_csrfToken=${encodeURIComponent(csrf)}`);
-  parts.push(`ad_form_data=${encodeURIComponent(ad)}`);
-  if (tf) parts.push(`_Token[fields]=${encodeURIComponent(decodeURIComponent(tf))}`);
-
-  const rFinal = await client.post(finalAction, parts.join('&'), {
-    headers: { ...hdrs, 'Content-Type': 'application/x-www-form-urlencoded', 'Referer': refForFinal, 'X-Requested-With': 'XMLHttpRequest' },
-    timeout: 25000, maxRedirects: 5, validateStatus: s => s < 500,
-  });
-
-  const loc      = rFinal.headers?.location || rFinal.request?.res?.responseUrl;
-  if (loc && DIRECT_HOST_RE.test(loc)) return loc;
-  const finalUrl = rFinal.request?.res?.responseUrl;
-  if (finalUrl && DIRECT_HOST_RE.test(finalUrl)) return finalUrl;
-  const allHrefs = [...(rFinal.data?.matchAll?.(/href="(https?:\/\/[^"]+)"/g) || [])].map(m => m[1]);
-  const direct   = allHrefs.find(u => DIRECT_HOST_RE.test(u));
-  if (direct) return direct;
-  try {
-    const json = typeof rFinal.data === 'string' ? JSON.parse(rFinal.data) : rFinal.data;
-    if (json?.url  && DIRECT_HOST_RE.test(json.url))  return json.url;
-    if (json?.link && DIRECT_HOST_RE.test(json.link)) return json.link;
-  } catch {}
-  throw new Error(`No download link. Status=${rFinal.status}`);
-}
-
-async function bypassGeneric(url) {
-  const r = await axios.get(url, { maxRedirects: 15, timeout: 15000, headers: { 'User-Agent': 'Mozilla/5.0' } });
-  return r.request?.res?.responseUrl || url;
-}
-
+// ── Shared, verified shortlink handoff ──────────────────────────────────────
+// Use the same adapters and verification contract as the website resolver.
+// A returned URL must be a real file and an approved XLOOP import provider.
 async function bypassUrl(url) {
-  const host = new URL(url).hostname;
-  if (host.includes('softurl.in')) return bypassSofturl(url);
-  return bypassGeneric(url);
+  const result = await resolveSupportedShortlink(url, {
+    verifyDownload: verifyGeneratedDownloadUrl,
+  });
+  if (!result || result.verified !== true || !result.resolvedUrl) {
+    const error = new Error('The shortlink did not produce a verified direct-file URL.');
+    error.code = 'NO_WORKING_DOWNLOAD_LINK';
+    throw error;
+  }
+  if (!isAllowedTelegramDownloadUrl(result.resolvedUrl)) {
+    const error = new Error('The verified destination is not an approved XLOOP import provider.');
+    error.code = 'UNSUPPORTED_FINAL_PROVIDER';
+    throw error;
+  }
+  return result;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PHASE 1: BYPASS ALL SHORTLINKS
 // ═══════════════════════════════════════════════════════════════════════════
-async function phaseBypass(allEntries, existingBypassed, CONCURRENCY = 3, isStopRequested = () => false) {
-  const alreadyBypassed = new Map(existingBypassed.map(e => [e.url, e.bypassedUrl]));
-  const pending = allEntries.filter(e => e.host === 'Shortlink' && !alreadyBypassed.has(e.url));
+async function phaseBypass(
+  allEntries,
+  existingBypassed,
+  CONCURRENCY = 3,
+  isStopRequested = () => false,
+  options = {}
+) {
+  const cachedBypassMap = new Map(
+    (Array.isArray(existingBypassed) ? existingBypassed : [])
+      .filter(entry => entry && entry.url && entry.bypassedUrl)
+      .map(entry => [entry.url, entry.bypassedUrl])
+  );
+  const pending = allEntries.filter(entry => entry && entry.host === 'Shortlink');
+  const concurrency = Math.max(1, Math.min(10, Number(CONCURRENCY) || 3));
+  const resolveLink = options.resolveLink || bypassUrl;
+  const verifyCached = options.verifyCached || verifyGeneratedDownloadUrl;
 
-  console.log(`\n  Direct links    : ${C.green}${allEntries.filter(e => e.host !== 'Shortlink').length}${C.reset}`);
-  console.log(`  Pending bypass  : ${C.yellow}${pending.length}${C.reset}`);
-  console.log(`  Already bypassed: ${alreadyBypassed.size}`);
+  console.log(\`\\n  Direct links    : ${C.green}${allEntries.filter(e => e.host !== 'Shortlink').length}${C.reset}\`);
+  console.log(\`  Pending bypass  : ${C.yellow}${pending.length}${C.reset}\`);
+  console.log(\`  Cached to recheck: ${cachedBypassMap.size}\`);
 
-  // Restore cached bypassed URLs first
-  for (const e of allEntries) {
-    if (!e.bypassedUrl && alreadyBypassed.has(e.url)) e.bypassedUrl = alreadyBypassed.get(e.url);
+  if (pending.length === 0) {
+    log('No shortlinks — bypass phase skipped.');
+    return { done: 0, succeeded: 0, failed: 0 };
   }
-
-  if (pending.length === 0) { log('No new shortlinks — bypass phase skipped.'); return; }
 
   let done = 0, succeeded = 0, failed = 0;
   const queue = [...pending];
@@ -233,40 +143,74 @@ async function phaseBypass(allEntries, existingBypassed, CONCURRENCY = 3, isStop
 
   async function processOne(item) {
     try {
-      const bypassed = await bypassUrl(item.url);
-      if (bypassed && bypassed !== item.url && DIRECT_HOST_RE.test(bypassed)) {
+      const cachedUrl = item.bypassedUrl || cachedBypassMap.get(item.url) || '';
+      let result = null;
+
+      if (cachedUrl) {
+        try {
+          const cachedResult = await verifyCached(cachedUrl);
+          if (cachedResult && cachedResult.verified === true &&
+              cachedResult.resolvedUrl &&
+              isAllowedTelegramDownloadUrl(cachedResult.resolvedUrl)) {
+            result = cachedResult;
+          }
+        } catch (_) {
+          // Expired or unverifiable cache: resolve the original shortlink again.
+        }
+      }
+
+      if (!result) result = await resolveLink(item.url);
+      const bypassed = result && result.verified === true
+        ? String(result.resolvedUrl || '')
+        : '';
+
+      if (bypassed && bypassed !== item.url && isAllowedTelegramDownloadUrl(bypassed)) {
         item.bypassedUrl = bypassed;
-        item.host        = detectHost(bypassed);
+        item.host = detectHost(bypassed);
         succeeded++;
-        process.stdout.write(`\r  ${C.green}[OK]${C.reset} [${item.title || '?'}] → ${bypassed.slice(0, 50)}\n`);
+        let safeDestination = bypassed;
+        try {
+          const parsed = new URL(bypassed);
+          safeDestination = parsed.origin + parsed.pathname;
+        } catch (_) {}
+        process.stdout.write(\`\\r  ${C.green}[OK]${C.reset} [${item.title || '?'}] → ${safeDestination.slice(0, 72)}\\n\`);
       } else {
-        item.bypassedUrl = null; failed++;
-        process.stdout.write(`\r  ${C.yellow}[WARN]${C.reset} No direct URL: ${item.url.slice(0, 55)}\n`);
+        item.bypassedUrl = null;
+        failed++;
+        process.stdout.write(\`\\r  ${C.yellow}[WARN]${C.reset} No verified importable file URL for: ${String(item.title || item.url).slice(0, 55)}\\n\`);
       }
     } catch (err) {
-      item.bypassedUrl = null; failed++;
-      process.stdout.write(`\r  ${C.red}[ERR]${C.reset} ${item.url.slice(0, 50)}: ${err.message.slice(0, 35)}\n`);
+      item.bypassedUrl = null;
+      failed++;
+      const code = String(err && err.code || 'RESOLUTION_FAILED');
+      const message = code === 'PROVIDER_INTERACTION_REQUIRED'
+        ? 'provider requires its normal manual verification'
+        : String(err && err.message || 'resolution failed').replace(/[\\r\\n]+/g, ' ').slice(0, 100);
+      process.stdout.write(\`\\r  ${C.yellow}[WARN]${C.reset} ${code}: ${message}\\n\`);
     }
     done++;
-    process.stdout.write(`\r  Progress: ${done}/${pending.length} | [OK] ${succeeded} | [ERR] ${failed}  `);
+    process.stdout.write(\`\\r  Progress: ${done}/${pending.length} | [OK] ${succeeded} | [ERR] ${failed}  \`);
   }
 
   while (queue.length > 0 || active.size > 0) {
-    if (isStopRequested()) { _emitter('\n  [WARN] Bypass aborted by user stop request.'); break; }
-    while (active.size < CONCURRENCY && queue.length > 0) {
+    if (isStopRequested()) {
+      _emitter('\\n  [WARN] Bypass aborted by user stop request.');
+      break;
+    }
+    while (active.size < concurrency && queue.length > 0) {
       const item = queue.shift();
       const p = processOne(item).finally(() => active.delete(p));
       active.add(p);
     }
     if (active.size > 0) await Promise.race(active);
   }
-  process.stdout.write('\n');
+  process.stdout.write('\\n');
 
-  // Checkpoint save
-  const toSave = allEntries.filter(e => e.host !== 'Shortlink' || e.bypassedUrl);
+  const toSave = allEntries.filter(entry => entry.host !== 'Shortlink' || entry.bypassedUrl);
   fs.writeFileSync(BYPASSED_FILE, JSON.stringify(toSave, null, 2));
-  console.log(`\n  [SAVE] Checkpoint saved → ${path.basename(BYPASSED_FILE)}`);
-  console.log(`  [OK] ${succeeded} bypassed | [ERR] ${failed} failed`);
+  console.log(\`\\n  [SAVE] Checkpoint saved → ${path.basename(BYPASSED_FILE)}\`);
+  console.log(\`  [OK] ${succeeded} verified | [ERR] ${failed} unresolved\`);
+  return { done, succeeded, failed };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -524,7 +468,7 @@ async function phaseImport(allEntries, RESUME = false, isStopRequested = () => f
     const finalUrl = e.bypassedUrl || e.url;
     if (!finalUrl || isBareDomainUrl(finalUrl) || isJunkDownloadUrl(finalUrl)) return false;
     if (e.host !== 'Shortlink') return true;
-    return !!(e.bypassedUrl && DIRECT_HOST_RE.test(e.bypassedUrl));
+    return !!(e.bypassedUrl && isAllowedTelegramDownloadUrl(e.bypassedUrl));
   });
   const stillShort = allEntries.length - valid.length;
 
@@ -1909,7 +1853,6 @@ async function main(opts = {}) {
     for (const e of allEntries) { if (!e.bypassedUrl && bmap.has(e.url)) e.bypassedUrl = bmap.get(e.url); }
   }
 
-  const { isAllowedTelegramDownloadUrl } = require('./utils/telegram-ingestion');
   const beforeProviderFilter = allEntries.length;
   allEntries = allEntries.filter(entry => isAllowedTelegramDownloadUrl(entry?.bypassedUrl || entry?.url));
   if (!allEntries.length) throw new Error('No usable GDFlix, HubCloud or TMBCloud links remain after bypass/validation. Existing catalogue was not changed.');
@@ -1972,7 +1915,7 @@ if (IS_MAIN) {
 }
 
 // ── When require()'d by orchestrator route ────────────────────────────────────
-module.exports = { runPipeline: main, searchTMDB, searchOMDB, searchGoogleImage, fetchWithRetry, toMB, detectCodecLocal, seasonFromFilename, recomputeAggregates, shouldSplitMetadataIdentity, buildTrustedMetadataUpdate, removeExactDownloadUrlFromRecord };
+module.exports = { runPipeline: main, searchTMDB, searchOMDB, searchGoogleImage, fetchWithRetry, toMB, detectCodecLocal, seasonFromFilename, recomputeAggregates, shouldSplitMetadataIdentity, buildTrustedMetadataUpdate, removeExactDownloadUrlFromRecord, bypassUrl, phaseBypass };
 // TMDB SEARCH  —  Multi-Algorithm Title-Candidate Cascade
 // ═════════════════════════════════════════════════════════════════════════
 // Each of the 12 algorithms produces a different title variant.
