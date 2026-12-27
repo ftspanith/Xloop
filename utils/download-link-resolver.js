@@ -467,16 +467,12 @@ function extractFourXFourPackLinks(payload, baseUrl) {
 }
 
 function classifyDownloadOption(value) {
-  const label = String(value || '').toLowerCase()
-    .replace(/[_-]+/g, ' ')
-    .replace(/[\[\](){}]/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const label = String(value || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const mgtLabel = String(value || '').toLowerCase().replace(/[\[\](){}]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!label) return '';
   if (/\bcloud\s+download\s+r2\b/.test(label)) return 'cloud-r2';
   if (/\bfsl\s+v2\s+r2\b/.test(label)) return 'fsl-v2-r2';
-  if (/\bdirect\s+server\s+mgt\b/.test(label)) return 'direct-server-mgt';
+  if (/\bdirect\s+server\s+mgt\b/.test(mgtLabel)) return 'direct-server-mgt';
   if (/\bdirect\s*(?:dl|download|link)\b/.test(label)) return 'direct-server-mgt';
   if (/\bindex\b/.test(label)) return 'index';
   // FAST CLOUD / ZIPDISK is the Cloud generator route, not the Fast DL option.
@@ -2738,7 +2734,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
         ensureActive();
         if (!probe || !probe.ok || !probe.resolvedUrl) {
           if (optionType === 'direct-server-mgt'
-              && /^(?:www\\.)?transfer\\.it$/i.test(candidateUrl.hostname)
+              && /^(?:www\.)?transfer\.it$/i.test(candidateUrl.hostname)
               && probe && Number(probe.statusCode) === 200
               && probe.reason === 'not-a-file-response'
               && !nestedInteractionError) {
