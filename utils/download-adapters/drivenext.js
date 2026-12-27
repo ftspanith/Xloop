@@ -374,11 +374,11 @@ function mirrorFileKind(entry) {
   let pathname = filename;
   try { pathname = new URL(filename).pathname; } catch (_) {}
   pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
-  if (/matroska/.test(mime) || /\\.(?:mkv|mka)$/.test(pathname)) return 'mkv';
-  if (mime === 'video/webm' || /\\.webm$/.test(pathname)) return 'webm';
-  if (/video\\/(?:mp4|quicktime)/.test(mime) || /\\.(?:mp4|m4v|mov)$/.test(pathname)) return 'mp4';
-  if (/mpegurl/.test(mime) || /\\.m3u8$/.test(pathname)) return 'hls';
-  if (/dash\\+xml/.test(mime) || /\\.mpd$/.test(pathname)) return 'dash';
+  if (/matroska/.test(mime) || /\.(?:mkv|mka)$/.test(pathname)) return 'mkv';
+  if (mime === 'video/webm' || /\.webm$/.test(pathname)) return 'webm';
+  if (/video\/(?:mp4|quicktime)/.test(mime) || /\.(?:mp4|m4v|mov)$/.test(pathname)) return 'mp4';
+  if (/mpegurl/.test(mime) || /\.m3u8$/.test(pathname)) return 'hls';
+  if (/dash\+xml/.test(mime) || /\.mpd$/.test(pathname)) return 'dash';
   return '';
 }
 
