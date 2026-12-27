@@ -59,18 +59,18 @@ function consumeRateLimit(key) {
 }
 
 function sanitizeResolverDetail(error) {
-  const raw = String(error && error.message || '').replace(/[\\r\\n\\t]+/g, ' ').trim();
+  const raw = String(error && error.message || '').replace(/[\r\n\t]+/g, ' ').trim();
   return raw
-    .replace(/https?:\\/\\/[^\\s"'<>]+/gi, value => {
+    .replace(/https?:\/\/[^\s"'<>]+/gi, value => {
       try { return new URL(value).hostname.toLowerCase(); } catch (_) { return '[provider URL]'; }
     })
-    .replace(/\\b(token|key|auth|cookie|session|signature|sig|expires|pass)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]')
-    .replace(/\\s+/g, ' ')
+    .replace(/\b(token|key|auth|cookie|session|signature|sig|expires|pass)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+    .replace(/\s+/g, ' ')
     .slice(0, 240);
 }
 
 function safeResolverHost(rawUrl) {
-  try { return new URL(rawUrl).hostname.toLowerCase().replace(/^www\\./, '').slice(0, 120); }
+  try { return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '').slice(0, 120); }
   catch (_) { return ''; }
 }
 
