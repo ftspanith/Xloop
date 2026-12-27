@@ -336,13 +336,13 @@ async function startSelectedStream() {
       error && error.candidatesChecked ? (error.candidatesChecked + " candidates checked") : "",
     ].filter(Boolean).join(" · ");
     const visibleFailure = (diagnostics + " — " + message).slice(0, 360);
+    const manualMessage = "This provider requires its normal on-site Generate Link or human verification step. Complete it yourself on the provider page; XLOOP will verify the final URL afterwards.";
     setDownloadResolveAction("dlResolveOriginalLink", link.url, "Open original provider page");
     if (error && error.code === "PROVIDER_INTERACTION_REQUIRED") {
       const manualStep = document.getElementById("dlResolveManualStep");
       const manualInput = document.getElementById("dlResolveGeneratedUrl");
       if (manualStep) manualStep.hidden = false;
       if (manualInput) manualInput.value = "";
-      const manualMessage = "This provider requires its normal on-site Generate Link or human verification step. Complete it yourself on the provider page; XLOOP will verify the final URL afterwards.";
       setPickerStatus(manualMessage + " (" + errorCode + ")");
       if (status) status.classList.add("is-error");
       updateDownloadResolveOverlay(manualMessage, true);
@@ -352,7 +352,9 @@ async function startSelectedStream() {
     if (status) {
       status.textContent = isProviderRateLimited
         ? ("Provider rate limit. " + (retryWait > 0 ? ("Retry in " + retryWait + "s.") : "Wait before retrying.") + " You can also choose another provider.")
-        : visibleFailure;
+        : (error && error.code === "PROVIDER_INTERACTION_REQUIRED")
+          ? (manualMessage + " (" + errorCode + ")")
+          : visibleFailure;
       status.classList.add("is-error");
     }
   } finally {
