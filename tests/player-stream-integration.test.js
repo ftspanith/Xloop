@@ -9,6 +9,7 @@ const root = path.join(__dirname, '..');
 const watchHtml = fs.readFileSync(path.join(root, 'public/watch.html'), 'utf8');
 const watchJs = fs.readFileSync(path.join(root, 'public/js/watch.js'), 'utf8');
 const playerJs = fs.readFileSync(path.join(root, 'public/js/xloop-player.js'), 'utf8');
+const watchCss = fs.readFileSync(path.join(root, 'public/css/watch.css'), 'utf8');
 
 test('watch page loads XloopPlayer before the stream picker integration', () => {
   const playerScript = watchHtml.indexOf('/js/xloop-player.js?');
@@ -53,7 +54,7 @@ test('MKV errors explain codec, index, byte-range and subtitle compatibility lim
 test('stream picker passes the scraper filename when a resolved provider URL is opaque', () => {
   assert.match(watchJs, /normalizeResolvedSources\(payload, link\.url, item\.filename\)/);
   assert.match(playerJs, /function normalizeResolvedSources\(payload, originalUrl, filenameHint\)/);
-  assert.match(watchHtml, /xloop-stream-file-hints-20261228-1/);
+  assert.match(watchHtml, /xloop-stream-failure-diagnostics-20261228-1/);
 });
 
 
@@ -105,4 +106,25 @@ test('player controls auto-hide, retain fullscreen close control and fail over b
   assert.match(playerJs, />= 8000/);
   assert.match(playerJs, /Switching to the fastest verified backup/);
   assert.match(watchHtml, /xloop-fastest-mirrors-controls-20261228-1/);
+});
+
+
+test('stream picker shows resolver failure codes and safe probe diagnostics instead of a generic failed-source message', () => {
+  assert.match(watchJs, /error\.detail/);
+  assert.match(watchJs, /error\.probeReason/);
+  assert.match(watchJs, /Code: /);
+  assert.match(watchJs, /visibleFailure/);
+  assert.equal(watchJs.includes('This source failed. Select another provider or file and retry.'), false);
+});
+
+test('mobile stream picker is a bounded modal with a scrollable list and sticky action footer', () => {
+  assert.match(watchCss, /\.wp-stream-picker:not\(\[hidden\]\)/);
+  assert.match(watchCss, /max-height: min\(82dvh, 860px\)/);
+  assert.match(watchCss, /\.wp-stream-file-list/);
+  assert.match(watchCss, /overflow: auto/);
+  assert.match(watchCss, /\.wp-stream-dialog-footer/);
+  assert.match(watchCss, /flex: 0 0 auto/);
+  assert.match(watchCss, /@media \(max-width: 640px\)/);
+  assert.match(watchHtml, /xloop-stream-picker-compact-20261228-1/);
+  assert.match(watchHtml, /xloop-stream-failure-diagnostics-20261228-1/);
 });

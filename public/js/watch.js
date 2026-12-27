@@ -144,6 +144,11 @@ function renderStreamFileList() {
       selectedStreamFileIndex = Number(radio.value);
       renderStreamFileList();
       refreshStreamProviderChoices();
+      const status = document.getElementById("wpStreamStatus");
+      if (status) {
+        status.textContent = "Selected file changed. Choose its provider and start streaming.";
+        status.classList.remove("is-error");
+      }
     });
   });
   refreshStreamProviderChoices();
@@ -175,6 +180,16 @@ function refreshStreamProviderChoices() {
   provider.hidden = item.directSources.length + item.links.length === 0;
   if (!provider.hidden && item.directSources.length) provider.value = "direct";
   start.disabled = item.directSources.length + item.links.length === 0;
+  if (provider.dataset.bound !== "true") {
+    provider.addEventListener("change", () => {
+      const status = document.getElementById("wpStreamStatus");
+      if (status) {
+        status.textContent = "Provider selected. Tap Start streaming to resolve and verify its links.";
+        status.classList.remove("is-error");
+      }
+    });
+    provider.dataset.bound = "true";
+  }
 }
 
 function openStreamFilePicker(items) {
@@ -243,7 +258,10 @@ async function startSelectedStream() {
   start.disabled = true;
   start.classList.add("is-loading");
   start.textContent = "Resolving stream…";
-  if (status) status.textContent = "Checking the selected provider and its verified mirrors…";
+  if (status) {
+    status.textContent = "Sending " + (link.host || "selected provider") + " to the shared XLOOP resolver…";
+    status.classList.remove("is-error");
+  }
   try {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 75000);
@@ -265,15 +283,20 @@ async function startSelectedStream() {
       error.code = payload.code || "RESOLUTION_FAILED";
       error.retryAfterSeconds = Number(payload.retryAfterSeconds) || 0;
       error.providerStatusCode = Number(payload.providerStatusCode) || 0;
+      error.detail = String(payload.detail || "");
+      error.probeReason = String(payload.probeReason || "");
+      error.sourceHost = String(payload.sourceHost || "");
+      error.pagesVisited = Number(payload.pagesVisited) || 0;
+      error.candidatesChecked = Number(payload.candidatesChecked) || 0;
       throw error;
     }
     const sources = window.XloopPlayer.normalizeResolvedSources(payload, link.url, item.filename);
     if (!sources.length) {
       showVerifiedDownload(payload);
-      updateDownloadResolveOverlay(
-        "The provider generated a link, but it is not a verified browser-playable range stream. Check that the file supports byte ranges and a supported MKV codec.",
-        true
-      );
+      const compatibilityMessage = "The provider link resolved, but this browser player could not accept it. It needs a supported MP4/MKV/WebM source with HTTP byte-range support; a download link alone is not enough for streaming.";
+      setPickerStatus(compatibilityMessage);
+      if (status) status.classList.add("is-error");
+      updateDownloadResolveOverlay(compatibilityMessage, true);
       return;
     }
     const opened = window.XloopPlayer.open({
@@ -298,26 +321,42 @@ async function startSelectedStream() {
     const retryWait = Math.max(0, Number(error && error.retryAfterSeconds) || 0);
     const waitLabel = retryWait > 0 ? (" Wait " + retryWait + " seconds before retrying.") : " Wait a little before retrying.";
     const message = error && error.name === "AbortError"
-      ? "Provider resolution timed out. Retry the selected file."
+      ? "Provider resolution timed out after 75 seconds. Retry the selected file."
       : isProviderRateLimited
         ? "This provider is temporarily rate-limiting requests." + waitLabel
-        : (error && error.message) || "The stream could not be resolved.";
+        : (error && error.detail) || (error && error.message) || "The stream could not be resolved.";
+    const errorCode = String(error && error.code || "RESOLUTION_FAILED");
+    const probeReason = String(error && error.probeReason || "");
+    const sourceHost = String(error && error.sourceHost || link.host || "");
+    const diagnostics = [
+      sourceHost ? ("Provider: " + sourceHost) : "",
+      "Code: " + errorCode,
+      probeReason ? ("Probe: " + probeReason) : "",
+      error && error.providerStatusCode ? ("HTTP: " + error.providerStatusCode) : "",
+      error && error.candidatesChecked ? (error.candidatesChecked + " candidates checked") : "",
+    ].filter(Boolean).join(" · ");
+    const visibleFailure = (diagnostics + " — " + message).slice(0, 360);
+    const manualMessage = "This provider requires its normal on-site Generate Link or human verification step. Complete it yourself on the provider page; XLOOP will verify the final URL afterwards.";
     setDownloadResolveAction("dlResolveOriginalLink", link.url, "Open original provider page");
     if (error && error.code === "PROVIDER_INTERACTION_REQUIRED") {
       const manualStep = document.getElementById("dlResolveManualStep");
       const manualInput = document.getElementById("dlResolveGeneratedUrl");
       if (manualStep) manualStep.hidden = false;
       if (manualInput) manualInput.value = "";
-      updateDownloadResolveOverlay(
-        "This provider requires its normal on-site Generate Link step. Complete it yourself on the provider page; XLOOP will only verify the URL and will not automate gate or ad interactions.",
-        true
-      );
+      setPickerStatus(manualMessage + " (" + errorCode + ")");
+      if (status) status.classList.add("is-error");
+      updateDownloadResolveOverlay(manualMessage, true);
     } else {
       updateDownloadResolveOverlay("Could not start this stream (" + message + "). Choose another verified provider or retry.", true);
     }
-    if (status) status.textContent = isProviderRateLimited
-      ? ("Provider rate limit. " + (retryWait > 0 ? ("Retry in " + retryWait + "s.") : "Wait before retrying.") + " You can also choose another provider.")
-      : "This source failed. Select another provider or file and retry.";
+    if (status) {
+      status.textContent = isProviderRateLimited
+        ? ("Provider rate limit. " + (retryWait > 0 ? ("Retry in " + retryWait + "s.") : "Wait before retrying.") + " You can also choose another provider.")
+        : (error && error.code === "PROVIDER_INTERACTION_REQUIRED")
+          ? (manualMessage + " (" + errorCode + ")")
+          : visibleFailure;
+      status.classList.add("is-error");
+    }
   } finally {
     start.disabled = false;
     start.classList.remove("is-loading");
