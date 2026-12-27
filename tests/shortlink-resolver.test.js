@@ -112,3 +112,61 @@ test('shared dispatcher never returns an unverified direct destination', async (
     error => error.code === 'NO_WORKING_DOWNLOAD_LINK'
   );
 });
+
+
+test('already-resolved provider file routes are verified directly before page parsing', async () => {
+  const { isLikelyDirectProviderFileUrl } = require('../utils/shortlink-resolver');
+  assert.equal(isLikelyDirectProviderFileUrl('https://new12.gdflix.io/file/G0bnS91p7D1rUKu'), true);
+  assert.equal(isLikelyDirectProviderFileUrl('https://new12.gdflix.io/video/movie.mkv'), true);
+  assert.equal(isLikelyDirectProviderFileUrl('https://gplinks.co/abc'), false);
+  assert.equal(isLikelyDirectProviderFileUrl('https://untrusted.example/file/G0bnS91p7D1rUKu'), false);
+
+  let pageResolverCalled = false;
+  const verified = {
+    verified: true,
+    resolvedUrl: 'https://new12.gdflix.io/file/G0bnS91p7D1rUKu',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.2026.1080p.WEB-DL.mkv',
+    contentLength: 2048,
+    contentType: 'application/octet-stream',
+  };
+  const resolver = createShortlinkResolver({
+    resolveDownloadLink: async () => {
+      pageResolverCalled = true;
+      throw new Error('A final file URL must not be parsed as a landing page.');
+    },
+  });
+  const result = await resolver.resolveSupportedShortlink(verified.resolvedUrl, {
+    verifyDownload: async url => {
+      assert.equal(url, verified.resolvedUrl);
+      return verified;
+    },
+  });
+  assert.equal(result, verified);
+  assert.equal(pageResolverCalled, false);
+});
+
+test('a provider file-shaped URL falls back to its page adapter when direct-file verification fails', async () => {
+  let pageResolverCalled = false;
+  const verified = {
+    verified: true,
+    resolvedUrl: 'https://new12.gdflix.io/file/final',
+    statusCode: 206,
+  };
+  const resolver = createShortlinkResolver({
+    resolveDownloadLink: async () => {
+      pageResolverCalled = true;
+      return verified;
+    },
+  });
+  const result = await resolver.resolveSupportedShortlink('https://new12.gdflix.io/file/landing-page', {
+    verifyDownload: async () => {
+      const error = new Error('HTML landing page, not a file response');
+      error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    },
+  });
+  assert.equal(pageResolverCalled, true);
+  assert.equal(result, verified);
+});
