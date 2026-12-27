@@ -36,6 +36,6 @@ test('buffered grey rail is rendered separately beneath the seek track', () => {
 });
 
 test('watch page busts player JS and CSS caches together', () => {
-  assert.match(html, /xloop-cinejoy-gesture-hud-20261226-1/);
-  assert.match(html, /xloop-mkv-track-diagnostics-20261227-1/);
+  assert.match(html, /xloop-fastest-standby-controls-20261228-1/);
+  assert.match(html, /xloop-fastest-mirrors-controls-20261228-1/);
 });
