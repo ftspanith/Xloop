@@ -129,9 +129,9 @@ async function phaseBypass(
   const verifyCached = options.verifyCached || verifyGeneratedDownloadUrl;
   const checkpointFile = options.checkpointFile || BYPASSED_FILE;
 
-  console.log(\`\\n  Direct links    : ${C.green}${allEntries.filter(e => e.host !== 'Shortlink').length}${C.reset}\`);
-  console.log(\`  Pending bypass  : ${C.yellow}${pending.length}${C.reset}\`);
-  console.log(\`  Cached to recheck: ${cachedBypassMap.size}\`);
+  console.log(`\\n  Direct links    : ${C.green}${allEntries.filter(e => e.host !== 'Shortlink').length}${C.reset}`);
+  console.log(`  Pending bypass  : ${C.yellow}${pending.length}${C.reset}`);
+  console.log(`  Cached to recheck: ${cachedBypassMap.size}`);
 
   if (pending.length === 0) {
     log('No shortlinks — bypass phase skipped.');
@@ -174,11 +174,11 @@ async function phaseBypass(
           const parsed = new URL(bypassed);
           safeDestination = parsed.origin + parsed.pathname;
         } catch (_) {}
-        process.stdout.write(\`\\r  ${C.green}[OK]${C.reset} [${item.title || '?'}] → ${safeDestination.slice(0, 72)}\\n\`);
+        process.stdout.write(`\\r  ${C.green}[OK]${C.reset} [${item.title || '?'}] → ${safeDestination.slice(0, 72)}\\n`);
       } else {
         item.bypassedUrl = null;
         failed++;
-        process.stdout.write(\`\\r  ${C.yellow}[WARN]${C.reset} No verified importable file URL for: ${String(item.title || item.url).slice(0, 55)}\\n\`);
+        process.stdout.write(`\\r  ${C.yellow}[WARN]${C.reset} No verified importable file URL for: ${String(item.title || item.url).slice(0, 55)}\\n`);
       }
     } catch (err) {
       item.bypassedUrl = null;
@@ -186,11 +186,11 @@ async function phaseBypass(
       const code = String(err && err.code || 'RESOLUTION_FAILED');
       const message = code === 'PROVIDER_INTERACTION_REQUIRED'
         ? 'provider requires its normal manual verification'
-        : String(err && err.message || 'resolution failed').replace(/[\\r\\n]+/g, ' ').slice(0, 100);
-      process.stdout.write(\`\\r  ${C.yellow}[WARN]${C.reset} ${code}: ${message}\\n\`);
+        : String(err && err.message || 'resolution failed').replace(/[\r\n]+/g, ' ').slice(0, 100);
+      process.stdout.write(`\\r  ${C.yellow}[WARN]${C.reset} ${code}: ${message}\\n`);
     }
     done++;
-    process.stdout.write(\`\\r  Progress: ${done}/${pending.length} | [OK] ${succeeded} | [ERR] ${failed}  \`);
+    process.stdout.write(`\\r  Progress: ${done}/${pending.length} | [OK] ${succeeded} | [ERR] ${failed}  `);
   }
 
   while (queue.length > 0 || active.size > 0) {
@@ -210,7 +210,7 @@ async function phaseBypass(
   const toSave = allEntries.filter(entry => entry.host !== 'Shortlink' || entry.bypassedUrl);
   fs.writeFileSync(checkpointFile, JSON.stringify(toSave, null, 2));
   console.log(`\n  [SAVE] Checkpoint saved → ${path.basename(checkpointFile)}`);
-  console.log(\`  [OK] ${succeeded} verified | [ERR] ${failed} unresolved\`);
+  console.log(`  [OK] ${succeeded} verified | [ERR] ${failed} unresolved`);
   return { done, succeeded, failed };
 }
 
