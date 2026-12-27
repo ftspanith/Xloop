@@ -100,7 +100,7 @@
     if (/^(?:video|audio)\/(?:x-)?matroska$/.test(mime) || mime === 'application/x-matroska') return 'mkv';
     if (/^(?:video\/x-msvideo|video\/mpeg|video\/mp2t|application\/ogg)$/i.test(mime)) return '';
 
-    const fileValue = String(item && (item.filename || item.resolvedUrl || item.url) || filenameHint || '');
+    const fileValue = String(item && item.filename || filenameHint || item && (item.resolvedUrl || item.url) || '');
     let pathname = fileValue;
     try { pathname = new URL(fileValue).pathname; } catch (_) {}
     pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
