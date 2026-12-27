@@ -106,9 +106,13 @@
     return '';
   }
 
-  function normalizeResolvedSources(payload, originalUrl) {
+  function normalizeResolvedSources(payload, originalUrl, filenameHint) {
     if (!payload || payload.verified !== true) return [];
-    const entries = [payload].concat(Array.isArray(payload.mirrors) ? payload.mirrors : []);
+    const fallbackFilename = String(payload.filename || filenameHint || '').trim();
+    const entries = [payload].concat(Array.isArray(payload.mirrors) ? payload.mirrors : [])
+      .map(entry => entry && typeof entry === 'object'
+        ? { ...entry, filename: String(entry.filename || fallbackFilename).trim() }
+        : entry);
     const first = entries[0];
     const firstType = resolvedMediaType(first);
     const firstFilename = String(first && first.filename || '').trim().toLowerCase();
