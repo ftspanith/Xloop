@@ -1544,6 +1544,9 @@ test('GDFlix button pointing to HubCloud resolves nested mirrors and preserves p
           resolvedUrl: url,
           host: new URL(url).hostname,
           redirects: 0,
+          statusCode: 206,
+          rangeSupported: true,
+          filename: 'Sample.Movie.2026.1080p.WEB-DL.mkv',
           contentLength: 2_630_667_468,
           contentType: 'video/x-matroska',
           speedMbps: url === r2 ? 95.5 : 42.1,
@@ -1558,9 +1561,8 @@ test('GDFlix button pointing to HubCloud resolves nested mirrors and preserves p
   assert.equal(result.resolvedUrl, r2);
   assert.equal(result.filename, 'Sample.Movie.2026.1080p.WEB-DL.mkv');
   assert.equal(result.pageSize, '2.45GB');
-  assert.ok(Array.isArray(result.mirrors) && result.mirrors.length === 2);
-  assert.equal(result.mirrors[0].resolvedUrl, r2);
-  assert.equal(result.mirrors[1].resolvedUrl, fsl);
+  assert.ok(Array.isArray(result.mirrors) && result.mirrors.length === 1);
+  assert.equal(result.mirrors[0].resolvedUrl, fsl);
 });
 
 test('GDFlix propagates PROVIDER_INTERACTION_REQUIRED when nested DriveNext hits AdsGate', async () => {
