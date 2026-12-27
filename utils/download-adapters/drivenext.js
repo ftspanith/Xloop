@@ -479,6 +479,8 @@ function createDriveNextAdapter({
         contentLength: Number(probe.contentLength) || 0,
         contentType: String(probe.contentType || ''),
         speedMbps: Number(probe.speedMbps) || 0,
+        ...(probe.etag ? { etag: String(probe.etag).slice(0, 256) } : {}),
+        ...(probe.lastModified ? { lastModified: String(probe.lastModified).slice(0, 128) } : {}),
         optionPriority: Number(candidate && candidate.priority) || 0,
         probeDurationMs: Number(probe.probeDurationMs) || 0,
         sourceProvider: sourceName.toLowerCase(),
