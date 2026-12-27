@@ -117,7 +117,7 @@
       .map(entry => entry && typeof entry === 'object'
         ? { ...entry, filename: String(entry.filename || fallbackFilename).trim() }
         : entry)
-      .filter(Boolean)
+      .filter(entry => entry && entry.verified === true)
       .sort((a, b) =>
         (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
         || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
