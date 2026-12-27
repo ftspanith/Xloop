@@ -72,6 +72,10 @@
         quality: String(raw.quality || '').slice(0, 24),
         language: String(raw.language || '').slice(0, 32),
         continuityId: String(raw.continuityId || '').slice(0, 96),
+        speedMbps: Number(raw.speedMbps) || 0,
+        contentLength: Number(raw.contentLength) || 0,
+        filename: String(raw.filename || '').slice(0, 240),
+        etag: String(raw.etag || '').slice(0, 256),
         durationSeconds: Number.isFinite(Number(raw.durationSeconds)) && Number(raw.durationSeconds) > 0
           ? Number(raw.durationSeconds) : null,
         subtitles: subtitles
@@ -89,14 +93,14 @@
     return (hash >>> 0).toString(36);
   }
 
-  function resolvedMediaType(item) {
+  function resolvedMediaType(item, filenameHint) {
     const mime = String(item && item.contentType || '').split(';')[0].trim().toLowerCase();
     if (mime === 'video/mp4' || mime === 'application/mp4') return 'mp4';
     if (mime === 'video/webm') return 'webm';
     if (/^(?:video|audio)\/(?:x-)?matroska$/.test(mime) || mime === 'application/x-matroska') return 'mkv';
     if (/^(?:video\/x-msvideo|video\/mpeg|video\/mp2t|application\/ogg)$/i.test(mime)) return '';
 
-    const fileValue = String(item && (item.filename || item.resolvedUrl || item.url) || '');
+    const fileValue = String(item && (item.filename || item.resolvedUrl || item.url) || filenameHint || '');
     let pathname = fileValue;
     try { pathname = new URL(fileValue).pathname; } catch (_) {}
     pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
@@ -108,18 +112,14 @@
 
   function normalizeResolvedSources(payload, originalUrl, filenameHint) {
     if (!payload || payload.verified !== true) return [];
-    const fallbackFilename = String(payload.filename || filenameHint || '').trim();
-    const entries = [payload].concat(Array.isArray(payload.mirrors) ? payload.mirrors : [])
-      .map(entry => entry && typeof entry === 'object'
-        ? { ...entry, filename: String(entry.filename || fallbackFilename).trim() }
-        : entry);
-    const first = entries[0];
-    const firstType = resolvedMediaType(first);
-    const firstFilename = String(first && first.filename || '').trim().toLowerCase();
-    const firstLength = Number(first && first.contentLength) || 0;
-    const continuityId = firstFilename && firstLength > 0
-      ? 'resolver-' + hashSourceIdentity(originalUrl || first.resolvedUrl || firstFilename)
+    const primaryType = resolvedMediaType(payload, filenameHint);
+    const primaryFilename = String(payload.filename || filenameHint || '').trim().toLowerCase();
+    const primarySize = Number(payload.contentLength) || 0;
+    const primaryEtag = String(payload.etag || '').trim();
+    const continuityId = primarySize > 0 && (primaryEtag || primaryFilename)
+      ? 'resolver-' + hashSourceIdentity([primaryEtag || primaryFilename, primarySize, primaryType].join('|'))
       : '';
+    const entries = [payload].concat(Array.isArray(payload.mirrors) ? payload.mirrors : []);
     const seen = new Set();
 
     const sources = entries.map(function (entry, index) {
@@ -134,19 +134,18 @@
       const statusCode = Number(entry.statusCode) || 0;
       const supportsRange = entry.rangeSupported === true || statusCode === 206;
       if (!supportsRange) return null;
-      const type = resolvedMediaType(entry);
+      const type = resolvedMediaType(entry, index === 0 ? filenameHint : '');
       if (!type) return null;
 
-      const filename = String(entry.filename || '').trim().toLowerCase();
+      const filename = String(entry.filename || (index === 0 ? filenameHint : '') || '').trim().toLowerCase();
       const contentLength = Number(entry.contentLength) || 0;
-      const sameFile = Boolean(
-        continuityId &&
-        type === firstType &&
-        filename &&
-        filename === firstFilename &&
-        contentLength > 0 &&
-        contentLength === firstLength
-      );
+      const entryEtag = String(entry.etag || '').trim();
+      const sameFile = Boolean(index === 0 || (
+        continuityId && primarySize > 0 && contentLength === primarySize && type === primaryType &&
+        ((primaryEtag && entryEtag && primaryEtag === entryEtag) ||
+          (!primaryEtag && !entryEtag && primaryFilename && filename === primaryFilename &&
+            (!payload.lastModified || !entry.lastModified || String(payload.lastModified) === String(entry.lastModified)))
+      ));
       return {
         id: String(entry.option || entry.optionLabel || ('resolved-' + (index + 1))).slice(0, 64),
         label: String(entry.optionLabel || entry.server || entry.host || ('Verified source ' + (index + 1))).slice(0, 64),
@@ -156,10 +155,13 @@
         language: String(entry.language || '').slice(0, 32),
         continuityId: sameFile ? continuityId : '',
         durationSeconds: null,
+        speedMbps: Number(entry.speedMbps) || 0,
+        contentLength,
+        filename,
+        etag: entryEtag,
         subtitles: []
       };
     }).filter(Boolean);
-
     return normalizeSources(sources);
   }
 
@@ -440,6 +442,10 @@
     if (!state || state.closed || state.changingSource || state.recoveryPending || !state.source) return false;
     state.recoveryPending = true;
     const resumeAt = Number.isFinite(state.video.currentTime) ? state.video.currentTime : 0;
+    if (findBackup(state, state.index) >= 0) {
+      state.recoveryPending = false;
+      return failover(state, reason || "The stream stalled. Switching to the fastest verified backup…");
+    }
     if ((state.recoveryAttempts || 0) < 1) {
       state.recoveryAttempts = (state.recoveryAttempts || 0) + 1;
       state.lastProgressAt = Date.now();
@@ -471,7 +477,7 @@
         state.recoveryAttempts = 0;
         return;
       }
-      if (Date.now() - (state.lastProgressAt || Date.now()) >= 13000) {
+      if (Date.now() - (state.lastProgressAt || Date.now()) >= 8000) {
         recoverStalledStream(state, "The stream remained stalled. Trying a compatible backup source…");
       }
     }, 3000);
@@ -721,6 +727,8 @@
         '<div class="xlp-stage">',
           '<video class="xlp-video" playsinline preload="metadata" disablepictureinpicture></video>',
           '<div class="xlp-title-overlay" data-player-title></div>',
+          '<button class="xlp-close-inside" data-close-player type="button" aria-label="Close player">×</button>',
+          '<div class="xlp-backup-status" data-backup-status role="status" aria-live="polite"></div>',
           '<div class="xlp-loading" aria-live="polite"><span class="xlp-spinner"></span><span>Preparing stream…</span></div>',
           '<div class="xlp-notice" role="status" aria-live="polite" hidden></div>',
           '<button class="xlp-retry" data-retry type="button" hidden>Retry stream</button>',
@@ -953,11 +961,48 @@
       }
     });
     state.fullscreenButton.addEventListener('click', function () {
-      const target = state.stage;
+      const target = state.container;
       if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
       else if (target.requestFullscreen) target.requestFullscreen().catch(function () {});
     });
 
+    state.closePlayerButton.addEventListener('click', function () { close(); });
+    const showControls = function () {
+      state.container.classList.remove('controls-hidden');
+      window.clearTimeout(state.controlsTimer);
+      if (!video.paused && !state.seeking && !state.container.contains(document.activeElement)) {
+        state.controlsTimer = window.setTimeout(function () {
+          if (!state.closed && !video.paused && !state.seeking && !state.container.contains(document.activeElement)) {
+            state.container.classList.add('controls-hidden');
+          }
+        }, 2400);
+      }
+    };
+    const keepControlsVisible = function () {
+      state.container.classList.remove('controls-hidden');
+      window.clearTimeout(state.controlsTimer);
+    };
+    state.container.addEventListener('pointermove', showControls, { passive: true });
+    state.container.addEventListener('pointerdown', showControls, { passive: true });
+    state.container.addEventListener('focusin', keepControlsVisible);
+    state.container.addEventListener('focusout', function () { window.setTimeout(showControls, 0); });
+    state.video.addEventListener('click', function (event) {
+      if (state.container.classList.contains('controls-hidden')) {
+        event.preventDefault();
+        showControls();
+        return;
+      }
+      togglePlay();
+      showControls();
+    });
+    video.removeEventListener('click', togglePlay);
+    state.fullscreenChangeHandler = function () {
+      if (!state.closed) {
+        state.container.classList.toggle('is-fullscreen', document.fullscreenElement === state.container);
+        showControls();
+      }
+    };
+    document.addEventListener('fullscreenchange', state.fullscreenChangeHandler);
     state.retryButton.addEventListener('click', function () {
       if (state.closed || !state.source) return;
       state.failedSources.delete(state.index);
@@ -996,6 +1041,11 @@
     stopRecoveryWatchdog(state);
     window.clearTimeout(state.hudTimer);
     window.clearTimeout(state.skipTimer);
+    window.clearTimeout(state.controlsTimer);
+    if (state.fullscreenChangeHandler) document.removeEventListener('fullscreenchange', state.fullscreenChangeHandler);
+    if (document.fullscreenElement === state.container && document.exitFullscreen) {
+      document.exitFullscreen().catch(function () {});
+    }
     destroyEngines(state);
     try {
       state.video.pause();
@@ -1036,6 +1086,9 @@
       notice: wrap.querySelector('.xlp-notice'),
       centerPlay: wrap.querySelector('.xlp-center-play'),
       titleOverlay: wrap.querySelector('[data-player-title]'),
+      controls: wrap.querySelector('.xlp-controls'),
+      backupStatus: wrap.querySelector('[data-backup-status]'),
+      closePlayerButton: wrap.querySelector('[data-close-player]'),
       playButton: wrap.querySelector('[data-play]'),
       rewindButton: wrap.querySelector('[data-rewind]'),
       forwardButton: wrap.querySelector('[data-forward]'),
@@ -1081,6 +1134,12 @@
       previousOverflow: document.body ? document.body.style.overflow : ''
     };
     activePlayer = state;
+    const backupCount = sources.filter((source, index) => index > 0 && isCompatibleFailover(sources[0], source)).length;
+    if (state.backupStatus) {
+      const fastestLabel = sources[0].speedMbps > 0 ? sources[0].speedMbps + ' Mbps' : 'verified';
+      state.backupStatus.textContent = 'Fastest source · ' + fastestLabel + (backupCount ? ' · ' + backupCount + ' standby backup' + (backupCount === 1 ? '' : 's') : ' · no same-file backup');
+      state.backupStatus.dataset.backups = String(backupCount);
+    }
     if (state.titleOverlay) state.titleOverlay.textContent = String(options.title || 'Now playing').slice(0, 160);
 
     state.video.controls = false;
@@ -1092,7 +1151,7 @@
     sources.forEach(function (source, index) {
       const option = document.createElement('option');
       option.value = String(index);
-      option.textContent = source.label + (source.quality ? ' · ' + source.quality : '');
+      option.textContent = source.label + (source.speedMbps > 0 ? ' · ' + source.speedMbps + ' Mbps' : '') + (source.quality ? ' · ' + source.quality : '');
       state.sourceSelect.appendChild(option);
     });
     state.sourceSelect.hidden = sources.length < 2;
