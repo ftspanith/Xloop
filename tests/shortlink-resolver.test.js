@@ -170,3 +170,43 @@ test('a provider file-shaped URL falls back to its page adapter when direct-file
   assert.equal(pageResolverCalled, true);
   assert.equal(result, verified);
 });
+
+
+test('stream purpose is carried through the shared provider dispatcher and rejects archive results', async () => {
+  let receivedPurpose = '';
+  const video = {
+    verified: true,
+    resolvedUrl: 'https://cdn.example/Movie.2026.mkv',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.2026.mkv',
+    contentLength: 4096,
+    contentType: 'video/x-matroska',
+  };
+  const resolver = createShortlinkResolver({
+    resolveDownloadLink: async (_url, options) => {
+      receivedPurpose = options.purpose;
+      return video;
+    },
+  });
+  const result = await resolver.resolveSupportedShortlink('https://provider.example/landing', { purpose: 'stream' });
+  assert.equal(receivedPurpose, 'stream');
+  assert.equal(result, video);
+
+  const archiveResolver = createShortlinkResolver({
+    resolveDownloadLink: async (_url, options) => ({
+      verified: true,
+      resolvedUrl: 'https://cdn.example/Movie.2026.mkv.zip',
+      statusCode: 206,
+      rangeSupported: true,
+      filename: 'Movie.2026.mkv.zip',
+      contentLength: 4096,
+      contentType: 'application/zip',
+      purpose: options.purpose,
+    }),
+  });
+  await assert.rejects(
+    () => archiveResolver.resolveSupportedShortlink('https://provider.example/archive', { purpose: 'stream' }),
+    error => error.code === 'NO_PLAYABLE_MEDIA_LINK'
+  );
+});

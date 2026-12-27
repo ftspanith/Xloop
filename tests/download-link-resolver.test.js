@@ -30,6 +30,7 @@ const {
   classifyResolverSource,
   parseRetryAfterMs,
   createUpstreamResponseError,
+  isPlayableMediaResult,
 } = require('../utils/download-link-resolver');
 
 const publicLookup = async () => [{ address: '8.8.8.8', family: 4 }];
@@ -2020,4 +2021,134 @@ test('fastest same-file range mirrors are retained while different files and non
   const ranked = fastestWithCompatibleMirrors([primary, secondBackup, fastBackup, wrongFile]);
   assert.equal(ranked.resolvedUrl, fastBackup.resolvedUrl);
   assert.deepEqual(ranked.mirrors.map(x => x.resolvedUrl), [secondBackup.resolvedUrl, primary.resolvedUrl].filter(Boolean));
+});
+
+
+test('DIRECT SERVER [MGT] labels normalize and the playable MGT destination wins over a faster ZIP mirror for streams', async () => {
+  assert.equal(classifyDownloadOption('DIRECT SERVER [MGT]'), 'direct-server-mgt');
+
+  const sourceUrl = 'https://gdflix.dev/file/stream-mgt-test';
+  const cloudUrl = 'https://gdflix.dev/cloud/123/stream-mgt-test';
+  const archiveUrl = 'https://cloud-dl.example.workers.dev/opaque/archive-token';
+  const mgtUrl = 'https://west.indexserver.shop/generated/Movie.2026.1080p.mkv';
+  const page = [
+    '<a href="' + cloudUrl + '">FAST CLOUD / QUICK DL</a>',
+    '<a href="' + mgtUrl + '">DIRECT SERVER [MGT]</a>',
+  ].join('');
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.dev',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === sourceUrl) return htmlPage(page);
+      if (url === cloudUrl) return htmlPage('<a class="btn" href="' + archiveUrl + '">Cloud Resume Download</a>');
+      throw new Error('Unexpected GDFlix page: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === archiveUrl) return {
+        ok: true, resolvedUrl: url, host: 'cloud-dl.example.workers.dev',
+        statusCode: 206, filename: 'Movie.2026.1080p.mkv.zip',
+        contentLength: 5000, contentType: 'application/zip', speedMbps: 90,
+      };
+      if (url === mgtUrl) return {
+        ok: true, resolvedUrl: url, host: 'west.indexserver.shop',
+        statusCode: 206, filename: 'Movie.2026.1080p.mkv',
+        contentLength: 4000, contentType: 'video/x-matroska', speedMbps: 25,
+      };
+      return { ok: false, statusCode: 200, reason: 'not-a-file-response' };
+    },
+  });
+
+  const downloadResult = await resolver.resolve(sourceUrl);
+  assert.equal(downloadResult.contentType, 'application/zip', 'normal download flow may still return an archive');
+  const streamResult = await resolver.resolve(sourceUrl, { purpose: 'stream' });
+  assert.equal(streamResult.option, 'direct-server-mgt');
+  assert.equal(streamResult.resolvedUrl, mgtUrl);
+  assert.equal(streamResult.contentType, 'video/x-matroska');
+  assert.equal(isPlayableMediaResult(streamResult), true);
+  assert.equal(isPlayableMediaResult({ filename: 'Movie.mkv.zip', contentType: 'application/zip' }), false);
+  assert.equal(isPlayableMediaResult({ filename: 'Movie.mkv', contentType: 'application/zip' }), false, 'archive MIME wins over a misleading MKV filename');
+});
+
+test('Transfer.it MGT pages remain a manual-interaction handoff instead of being treated as files', async () => {
+  const sourceUrl = 'https://gdflix.dev/file/transfer-it-mgt';
+  const transferUrl = 'https://transfer.it/t/sample-transfer';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.dev',
+    lookupAddresses: publicLookup,
+    requestPage: async url => url === sourceUrl
+      ? htmlPage('<a href="' + transferUrl + '">DIRECT SERVER [MGT]</a>')
+      : htmlPage('<html>provider source</html>'),
+    probeDownload: async url => url === transferUrl
+      ? { ok: false, statusCode: 200, reason: 'not-a-file-response' }
+      : { ok: false, statusCode: 200, reason: 'not-a-file-response' },
+  });
+
+  await assert.rejects(
+    () => resolver.resolve(sourceUrl, { purpose: 'stream' }),
+    error => error.code === 'PROVIDER_INTERACTION_REQUIRED'
+      && /Transfer\.it/.test(error.message)
+  );
+});
+
+test('HubCloud stream purpose ignores TBOX/worker ZIP mirrors and keeps the verified FSL MKV', async () => {
+  const source = 'https://hubcloud.ist/drive/sample-stream';
+  const generator = 'https://gamerxyt.com/hubcloud.php';
+  const fsl = 'https://r2.example/hub/movie.mkv';
+  const workerZip = 'https://edge.workers.dev/download/movie.mkv.zip';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.ist'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === source) return htmlPage('<a href="' + generator + '">Generate Direct Download Link</a>');
+      if (url === generator) return htmlPage([
+        '<div class="card"><div class="card-body"><h2>FSL Server</h2><a class="btn btn-success btn-lg h6" href="' + fsl + '">Download File</a></div></div>',
+        '<div class="card"><div class="card-body"><h2>CF Worker</h2><a class="btn btn-success btn-lg h6" href="' + workerZip + '">Download File</a></div></div>',
+      ].join(''));
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === fsl) return {
+        ok: true, resolvedUrl: url, host: 'r2.example', statusCode: 206,
+        filename: 'Inkokkadu.2016.2160p.mkv', contentLength: 14_000,
+        contentType: 'video/x-matroska', speedMbps: 35,
+      };
+      if (url === workerZip) return {
+        ok: true, resolvedUrl: url, host: 'edge.workers.dev', statusCode: 206,
+        filename: 'Inkokkadu.2016.2160p.mkv', contentLength: 8_000,
+        contentType: 'application/zip', speedMbps: 120,
+      };
+      return { ok: false, statusCode: 200, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(source, { purpose: 'stream' });
+  assert.equal(result.optionLabel, 'FSL Server');
+  assert.equal(result.resolvedUrl, fsl);
+  assert.equal(result.contentType, 'video/x-matroska');
+  assert.deepEqual(result.mirrors, []);
+});
+
+test('HubCloud stream purpose reports archive-only pages as no playable media', async () => {
+  const source = 'https://hubcloud.ist/drive/archive-only';
+  const generator = 'https://gamerxyt.com/hubcloud.php';
+  const workerZip = 'https://edge.workers.dev/download/movie.zip';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.ist'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === source) return htmlPage('<a href="' + generator + '">Generate Direct Download Link</a>');
+      if (url === generator) return htmlPage('<div class="card"><div class="card-body"><h2>CF Worker</h2><a class="btn btn-success btn-lg h6" href="' + workerZip + '">Download File</a></div></div>');
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => url === workerZip
+      ? { ok: true, resolvedUrl: url, host: 'edge.workers.dev', statusCode: 206, filename: 'movie.zip', contentLength: 8000, contentType: 'application/zip', speedMbps: 50 }
+      : { ok: false, statusCode: 200, reason: 'not-a-file-response' },
+  });
+
+  await assert.rejects(
+    () => resolver.resolve(source, { purpose: 'stream' }),
+    error => error.code === 'NO_PLAYABLE_MEDIA_LINK'
+  );
 });

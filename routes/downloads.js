@@ -131,6 +131,7 @@ router.post('/resolve', async (req, res) => {
     releaseSlot = await resolverLimiter.acquire(abortController.signal);
     let result;
     const generatedMode = Boolean(req.body && req.body.mode === 'generated');
+    const purpose = req.body && req.body.purpose === 'stream' ? 'stream' : 'download';
     const verifyDestination = (url, verifyOptions = {}) => verifyGeneratedDownloadUrl(url, {
       ...verifyOptions,
       signal: abortController.signal,
@@ -142,10 +143,11 @@ router.post('/resolve', async (req, res) => {
       result = await resolveSupportedShortlink(rawUrl, {
         signal: abortController.signal,
         verifyDownload: verifyDestination,
+        purpose,
       });
     } else {
       try {
-        result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
+        result = await resolveDownloadLink(rawUrl, { signal: abortController.signal, purpose });
       } catch (error) {
         if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
         result = await verifyGeneratedDownloadUrl(rawUrl, { signal: abortController.signal });
@@ -182,7 +184,7 @@ router.post('/resolve', async (req, res) => {
     });
     const status = code === 'INVALID_URL' || code === 'UNSUPPORTED_SOURCE_HOST' ? 400
       : code === 'BLOCKED_HOST' || code === 'UNSUPPORTED_REDIRECT_HOST' ? 403
-      : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' ? 422
+      : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' || code === 'NO_PLAYABLE_MEDIA_LINK' ? 422
       : code === 'RATE_LIMITED' || code === 'PROVIDER_RATE_LIMITED' || (code === 'UPSTREAM_STATUS' && upstreamStatusCode === 429) ? 429
       : code === 'PROVIDER_INTERACTION_REQUIRED' ? 409
       : code === 'QUEUE_FULL' ? 503
@@ -197,6 +199,7 @@ router.post('/resolve', async (req, res) => {
       NO_DOWNLOAD_LINK: 'No supported download destination was found. The original link can still be opened.',
       PROVIDER_INTERACTION_REQUIRED: 'This provider requires an on-site interaction before a direct link can be generated. The original provider page will open so you can complete it there.',
       NO_WORKING_DOWNLOAD_LINK: 'The provider download mirrors were checked, but none passed direct-file verification. The original provider page is still available.',
+      NO_PLAYABLE_MEDIA_LINK: 'The provider only returned archive/non-media downloads. Choose a playable video file or complete another provider step.',
       QUEUE_FULL: 'All download resolver slots and waiting positions are occupied. Please retry shortly.',
       REDIRECT_LOOP: 'The provider returned a redirect loop.',
       TOO_MANY_REDIRECTS: 'The provider redirect chain exceeded the safety limit.',

@@ -19,6 +19,11 @@ test('watch page loads XloopPlayer before the stream picker integration', () => 
   assert.match(watchJs, /window\.XloopPlayer\.open/);
 });
 
+test('stream picker marks resolver requests as stream-purpose so archives are not offered to the player', () => {
+  assert.ok(watchJs.includes('body: JSON.stringify({ url: link.url, purpose: "stream" })'));
+  assert.match(watchHtml, /xloop-stream-purpose-mgt-archive-20261228-1/);
+});
+
 test('stream picker resolves provider links through the verified downloads API', () => {
   assert.match(watchJs, /fetch\('\/api\/downloads\/resolve'/);
   assert.match(watchJs, /window\.XloopPlayer\.normalizeResolvedSources/);
@@ -54,7 +59,7 @@ test('MKV errors explain codec, index, byte-range and subtitle compatibility lim
 test('stream picker passes the scraper filename when a resolved provider URL is opaque', () => {
   assert.match(watchJs, /normalizeResolvedSources\(payload, link\.url, item\.filename\)/);
   assert.match(playerJs, /function normalizeResolvedSources\(payload, originalUrl, filenameHint\)/);
-  assert.match(watchHtml, /xloop-stream-failure-diagnostics-20261228-1/);
+  assert.match(watchHtml, /xloop-stream-purpose-mgt-archive-20261228-1/);
 });
 
 
@@ -126,5 +131,5 @@ test('mobile stream picker is a bounded modal with a scrollable list and sticky 
   assert.match(watchCss, /flex: 0 0 auto/);
   assert.match(watchCss, /@media \(max-width: 640px\)/);
   assert.match(watchHtml, /xloop-stream-picker-compact-20261228-1/);
-  assert.match(watchHtml, /xloop-stream-failure-diagnostics-20261228-1/);
+  assert.match(watchHtml, /xloop-stream-purpose-mgt-archive-20261228-1/);
 });

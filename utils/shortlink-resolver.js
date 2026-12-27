@@ -3,6 +3,7 @@
 const {
   resolveDownloadLink,
   verifyGeneratedDownloadUrl,
+  isPlayableMediaResult,
   requestHtmlPage,
 } = require('./download-link-resolver');
 const { isBypassCitySourceUrl, resolveBypassCity } = require('./bypass-city');
@@ -80,7 +81,13 @@ function createShortlinkResolver(dependencies = {}) {
           signal,
           timeoutMs: options.verifyTimeoutMs || options.timeoutMs,
         });
-        if (direct && direct.verified === true && direct.resolvedUrl) return direct;
+        if (direct && direct.verified === true && direct.resolvedUrl) {
+          if (options.purpose !== 'stream' || isPlayableMediaResult(direct)) return direct;
+          const error = new Error('This verified provider destination is an archive or non-media file, not a playable stream.');
+          error.code = 'NO_PLAYABLE_MEDIA_LINK';
+          error.probeReason = 'archive-or-non-media-only';
+          throw error;
+        }
       } catch (error) {
         if (!error || error.code !== 'NO_WORKING_DOWNLOAD_LINK') throw error;
       }
@@ -114,15 +121,21 @@ function createShortlinkResolver(dependencies = {}) {
         timeoutMs: Math.min(18_000, Number(options.timeoutMs) || 18_000),
       });
       if (!result) {
-        result = await resolveProvider(source, { signal, onProgress: options.onProgress });
+        result = await resolveProvider(source, { signal, onProgress: options.onProgress, purpose: options.purpose });
       }
     } else {
-      result = await resolveProvider(source, { signal, onProgress: options.onProgress });
+      result = await resolveProvider(source, { signal, onProgress: options.onProgress, purpose: options.purpose });
     }
 
     if (!result || result.verified !== true || !result.resolvedUrl) {
       const error = new Error('The provider did not return a verified direct-file URL.');
       error.code = 'NO_WORKING_DOWNLOAD_LINK';
+      throw error;
+    }
+    if (options.purpose === 'stream' && !isPlayableMediaResult(result)) {
+      const error = new Error('The verified download destination is an archive or non-media file, not a playable stream.');
+      error.code = 'NO_PLAYABLE_MEDIA_LINK';
+      error.probeReason = 'archive-or-non-media-only';
       throw error;
     }
     return result;
