@@ -181,7 +181,12 @@ test('GDFlix Index listing with href placeholders resolves a published, verified
   assert.equal(result.verified, true);
   assert.equal(result.option, 'index');
   assert.equal(result.resolvedUrl, 'https://cdn.example/Movie.2026.1080p.HEVC.mkv?token=temporary');
-  assert.deepEqual(requestedPages, [sourceUrl, indexUrl]);
+  assert.deepEqual(requestedPages, [
+    sourceUrl,
+    indexUrl,
+    indexUrl + '?type=2',
+    indexUrl + '?type=3',
+  ]);
   assert.deepEqual(probed, [fileUrl]);
 });
 
@@ -430,7 +435,12 @@ test('Index link opens its listing page and verifies a file link found there', a
   const result = await resolver.resolve(pageUrl);
   assert.equal(result.option, 'index');
   assert.equal(result.resolvedUrl, fileUrl);
-  assert.deepEqual(requested, [pageUrl, indexUrl]);
+  assert.deepEqual(requested, [
+    pageUrl,
+    indexUrl,
+    indexUrl + '?type=2',
+    indexUrl + '?type=3',
+  ]);
 });
 
 test('verified Instant DL is preferred over a faster Index result and returns its final redirect URL', async () => {
