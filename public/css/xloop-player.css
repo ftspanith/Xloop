@@ -789,3 +789,5 @@ body.wp-stream-picker-open { overflow: hidden; }
  .xlp-controls,.xlp-backup-status,.xlp-close-inside { transition:none; }
  .xlp-backup-status { animation:none!important; }
 }
+
+.xlp-player:fullscreen .xlp-close-inside { opacity:1; transform:translateY(0); }
