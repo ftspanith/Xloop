@@ -102,7 +102,7 @@ test('downloads API delegates supported shortlinks to the shared verified adapte
   const path = require('node:path');
   const route = fs.readFileSync(path.join(__dirname, '..', 'routes', 'downloads.js'), 'utf8');
   const adapter = fs.readFileSync(path.join(__dirname, '..', 'utils', 'shortlink-resolver.js'), 'utf8');
-  assert.match(route, /resolveSupportedShortlink\\(rawUrl/);
+  assert.ok(route.includes('resolveSupportedShortlink(rawUrl'));
   assert.match(route, /verifyDownload: verifyDestination/);
   assert.match(route, /generatedMode/);
   assert.match(adapter, /resolveBypassCity/);
