@@ -267,7 +267,7 @@ async function startSelectedStream() {
       error.providerStatusCode = Number(payload.providerStatusCode) || 0;
       throw error;
     }
-    const sources = window.XloopPlayer.normalizeResolvedSources(payload, link.url);
+    const sources = window.XloopPlayer.normalizeResolvedSources(payload, link.url, item.filename);
     if (!sources.length) {
       showVerifiedDownload(payload);
       updateDownloadResolveOverlay(
