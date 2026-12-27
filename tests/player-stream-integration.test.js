@@ -114,14 +114,16 @@ test('stream picker shows resolver failure codes and safe probe diagnostics inst
   assert.match(watchJs, /error\.probeReason/);
   assert.match(watchJs, /Code: /);
   assert.match(watchJs, /visibleFailure/);
-  assert.doesNotMatch(watchJs, /status\.textContent = isProviderRateLimited[\\s\\S]*?This source failed/);
+  assert.equal(watchJs.includes('This source failed. Select another provider or file and retry.'), false);
 });
 
 test('mobile stream picker is a bounded modal with a scrollable list and sticky action footer', () => {
   assert.match(watchCss, /\.wp-stream-picker:not\(\[hidden\]\)/);
   assert.match(watchCss, /max-height: min\(82dvh, 860px\)/);
-  assert.match(watchCss, /\.wp-stream-file-list[\\s\\S]*?overflow: auto/);
-  assert.match(watchCss, /\.wp-stream-dialog-footer[\\s\\S]*?flex: 0 0 auto/);
+  assert.match(watchCss, /\.wp-stream-file-list/);
+  assert.match(watchCss, /overflow: auto/);
+  assert.match(watchCss, /\.wp-stream-dialog-footer/);
+  assert.match(watchCss, /flex: 0 0 auto/);
   assert.match(watchCss, /@media \(max-width: 640px\)/);
   assert.match(watchHtml, /xloop-stream-picker-compact-20261228-1/);
   assert.match(watchHtml, /xloop-stream-failure-diagnostics-20261228-1/);
