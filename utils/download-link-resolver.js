@@ -1574,8 +1574,18 @@ function mediaFileKind(entry) {
   return '';
 }
 
+function isArchiveDownloadResult(entry) {
+  const mime = String(entry && entry.contentType || '').split(';')[0].trim().toLowerCase();
+  if (/^application\/(?:zip|x-7z-compressed|x-rar-compressed|vnd\.rar|gzip|x-tar|x-bzip2|x-xz|x-iso9660-image)$/i.test(mime)) return true;
+  const raw = [entry && entry.filename, entry && entry.resolvedUrl, entry && entry.url].filter(Boolean).join(' ');
+  const names = raw.split(/\s+/).map(value => {
+    try { return new URL(value).pathname.toLowerCase(); } catch (_) { return value.split(/[?#]/, 1)[0].toLowerCase(); }
+  });
+  return names.some(value => /\.(?:zip|7z|rar|tar|tgz|gz|bz2|xz|iso)$/i.test(value));
+}
+
 function isPlayableMediaResult(entry) {
-  return Boolean(mediaFileKind(entry));
+  return !isArchiveDownloadResult(entry) && Boolean(mediaFileKind(entry));
 }
 
 function sameVerifiedMediaFile(primary, candidate) {
@@ -3151,6 +3161,7 @@ module.exports = {
   sameVerifiedMediaFile,
   collectCompatibleMirrors,
   fastestWithCompatibleMirrors,
+  isArchiveDownloadResult,
   isPlayableMediaResult,
   extractHubCloudDownloadPageLink,
   extractHubCloudServerLinks,
