@@ -48,3 +48,10 @@ test('MKV errors explain codec, index, byte-range and subtitle compatibility lim
   assert.match(playerJs, /PGS or VobSub/);
   assert.match(playerJs, /SRT or ASS/);
 });
+
+
+test('stream picker passes the scraper filename when a resolved provider URL is opaque', () => {
+  assert.match(watchJs, /normalizeResolvedSources\(payload, link\.url, item\.filename\)/);
+  assert.match(playerJs, /function normalizeResolvedSources\(payload, originalUrl, filenameHint\)/);
+  assert.match(watchHtml, /xloop-stream-file-hints-20261228-1/);
+});
