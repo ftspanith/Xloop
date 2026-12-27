@@ -6,7 +6,7 @@ const {
   requestHtmlPage,
 } = require('./download-link-resolver');
 const { isBypassCitySourceUrl, resolveBypassCity } = require('./bypass-city');
-const { resolveAdlinkflyForm } = require('./adlinkfly');
+const { resolveAdlinkflyForm, detectInteractiveChallenge } = require('./adlinkfly');
 
 const ADLINKFLY_HOSTS = Object.freeze([
   'gplinks.co', 'gplinks.in', 'gplinks.io', 'gplinks.pro', 'gplinks.com',
@@ -63,6 +63,13 @@ function createShortlinkResolver(dependencies = {}) {
         timeoutMs: Math.min(20_000, Number(options.timeoutMs) || 20_000),
         maxBytes: 1_500_000,
       });
+      const challenge = detectInteractiveChallenge(page && page.body);
+      if (challenge) {
+        const error = new Error('The provider requires its normal ' + challenge + ' verification step.');
+        error.code = 'PROVIDER_INTERACTION_REQUIRED';
+        error.challenge = challenge;
+        throw error;
+      }
       result = await resolveAdlinkfly(source, page, {
         signal,
         requestPage,
