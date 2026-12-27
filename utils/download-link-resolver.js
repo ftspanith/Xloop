@@ -1391,7 +1391,14 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
         const contentLength = contentRangeLength || Number(headers['content-length'] || 0) || 0;
         const filename = filenameFromContentDisposition(headers['content-disposition']);
         const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-        const responseMetadata = { filename, contentLength, contentType };
+        const responseMetadata = {
+          filename,
+          contentLength,
+          contentType,
+          ...(headers.etag ? { etag: String(headers.etag).slice(0, 256) } : {}),
+          ...(headers['last-modified'] ? { lastModified: String(headers['last-modified']).slice(0, 128) } : {}),
+          ...(headers['accept-ranges'] ? { acceptRanges: String(headers['accept-ranges']).slice(0, 40) } : {}),
+        };
         response.on('data', chunk => {
           if (settled) return;
           const remaining = DOWNLOAD_PROBE_BYTES - bytes;
@@ -1467,6 +1474,9 @@ async function probeFinalDownloadUrl(rawUrl, options = {}) {
         sampleBytes: Number(result.sampleBytes) || 0,
         sampleDurationMs: Number(result.sampleDurationMs) || 0,
         speedMbps: Number(result.speedMbps) || 0,
+        ...(result.etag ? { etag: String(result.etag).slice(0, 256) } : {}),
+        ...(result.lastModified ? { lastModified: String(result.lastModified).slice(0, 128) } : {}),
+        ...(result.acceptRanges ? { acceptRanges: String(result.acceptRanges).slice(0, 40) } : {}),
       };
     }
     return { ok: false, reason: result && result.reason || 'not-a-file-response', statusCode: result && result.statusCode };
@@ -1549,6 +1559,92 @@ function fastestVerified(results) {
       (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
       || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
     )[0] || null;
+}
+
+function mediaFileKind(entry) {
+  const mime = String(entry && entry.contentType || '').split(';')[0].trim().toLowerCase();
+  const filename = String(entry && (entry.filename || entry.resolvedUrl || entry.url) || '');
+  const path = (() => { try { return new URL(filename).pathname.toLowerCase(); } catch (_) { return filename.split(/[?#]/, 1)[0].toLowerCase(); } })();
+  if (/matroska/.test(mime) || /\.(?:mkv|mka)$/.test(path)) return 'mkv';
+  if (mime === 'video/webm' || /\.webm$/.test(path)) return 'webm';
+  if (/video\/(?:mp4|quicktime)/.test(mime) || /\.(?:mp4|m4v|mov)$/.test(path)) return 'mp4';
+  if (/mpegurl/.test(mime) || /\.m3u8$/.test(path)) return 'hls';
+  if (/dash\+xml/.test(mime) || /\.mpd$/.test(path)) return 'dash';
+  return '';
+}
+
+function sameVerifiedMediaFile(primary, candidate) {
+  if (!primary || !candidate || candidate.verified !== true) return false;
+  if (!(candidate.rangeSupported === true || Number(candidate.statusCode) === 206)) return false;
+  if (!(primary.rangeSupported === true || Number(primary.statusCode) === 206)) return false;
+
+  const primarySize = Number(primary.contentLength) || 0;
+  const candidateSize = Number(candidate.contentLength) || 0;
+  if (!primarySize || !candidateSize || primarySize !== candidateSize) return false;
+
+  const primaryKind = mediaFileKind(primary);
+  const candidateKind = mediaFileKind(candidate);
+  if (!primaryKind || primaryKind !== candidateKind) return false;
+
+  const primaryEtag = String(primary.etag || '').trim();
+  const candidateEtag = String(candidate.etag || '').trim();
+  if (primaryEtag && candidateEtag) return primaryEtag === candidateEtag;
+
+  const primaryName = String(primary.filename || extractFilenameFromUrl(primary.resolvedUrl || '') || '').trim().toLowerCase();
+  const candidateName = String(candidate.filename || extractFilenameFromUrl(candidate.resolvedUrl || '') || '').trim().toLowerCase();
+  if (!primaryName || !candidateName || primaryName !== candidateName) return false;
+
+  const primaryModified = String(primary.lastModified || '').trim();
+  const candidateModified = String(candidate.lastModified || '').trim();
+  if (primaryModified && candidateModified && primaryModified !== candidateModified) return false;
+  return true;
+}
+
+function collectCompatibleMirrors(primary, items, limit = 2) {
+  const seen = new Set([String(primary && primary.resolvedUrl || '')]);
+  const candidates = [];
+  for (const item of items || []) {
+    const entry = item && item.result ? item.result : item;
+    if (!entry || !entry.resolvedUrl || seen.has(entry.resolvedUrl)) continue;
+    seen.add(entry.resolvedUrl);
+    if (!sameVerifiedMediaFile(primary, entry)) continue;
+    candidates.push(entry);
+  }
+  candidates.sort((a, b) =>
+    (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+    || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
+  );
+  return candidates.slice(0, Math.max(0, Math.min(2, Number(limit) || 2))).map(entry => ({
+    option: String(entry.option || ''),
+    optionLabel: String(entry.optionLabel || entry.server || entry.host || 'Verified backup'),
+    server: String(entry.server || entry.optionLabel || ''),
+    host: String(entry.host || ''),
+    resolvedUrl: String(entry.resolvedUrl),
+    verified: entry.verified === true,
+    statusCode: Number(entry.statusCode) || 0,
+    rangeSupported: entry.rangeSupported === true || Number(entry.statusCode) === 206,
+    filename: String(entry.filename || ''),
+    contentLength: Number(entry.contentLength) || 0,
+    contentType: String(entry.contentType || ''),
+    speedMbps: Number(entry.speedMbps) || 0,
+    ...(entry.etag ? { etag: String(entry.etag).slice(0, 256) } : {}),
+    ...(entry.lastModified ? { lastModified: String(entry.lastModified).slice(0, 128) } : {}),
+  }));
+}
+
+function fastestWithCompatibleMirrors(results, limit = 2) {
+  const primary = fastestVerified(results);
+  if (!primary) return null;
+  const all = [];
+  for (const item of results || []) {
+    if (!item) continue;
+    all.push(item);
+    if (Array.isArray(item.mirrors)) all.push(...item.mirrors);
+  }
+  return {
+    ...primary,
+    mirrors: collectCompatibleMirrors(primary, all, limit),
+  };
 }
 
 function createDownloadLinkResolver(options = {}) {
@@ -2023,6 +2119,8 @@ async function withHubCloudProbeLock(rawUrl, task) {
             verified: true,
             filename: String(probe.filename || '').trim() || extractFilenameFromUrl(resolved.href), contentLength: Number(probe.contentLength) || 0,
             contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
+            ...(probe.etag ? { etag: String(probe.etag).slice(0, 256) } : {}),
+            ...(probe.lastModified ? { lastModified: String(probe.lastModified).slice(0, 128) } : {}),
           },
           index,
         });
@@ -2037,7 +2135,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
     );
     if (successful.length) {
       const { serverPriority, ...winner } = successful[0].result;
-      winner.mirrors = collectVerifiedMirrors(successful);
+      winner.mirrors = collectCompatibleMirrors(winner, successful, 2);
       if (pageMeta.title) winner.pageTitle = pageMeta.title;
       if (pageMeta.pageSize) winner.pageSize = pageMeta.pageSize;
       return winner;
@@ -2643,6 +2741,8 @@ async function withHubCloudProbeLock(rawUrl, task) {
           contentLength: Number(probe.contentLength) || 0,
           contentType: String(probe.contentType || ''),
           speedMbps: Number(probe.speedMbps) || 0,
+          ...(probe.etag ? { etag: String(probe.etag).slice(0, 256) } : {}),
+          ...(probe.lastModified ? { lastModified: String(probe.lastModified).slice(0, 128) } : {}),
           optionPriority,
           probeDurationMs,
         };
@@ -2670,7 +2770,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
                 return null;
               }
             }));
-            const fastestPublished = fastestVerified(publishedResults);
+            const fastestPublished = fastestWithCompatibleMirrors(publishedResults, 2);
             if (fastestPublished) return fastestPublished;
 
             // Fall back to the provider POST only when a fresh non-empty action
@@ -2744,8 +2844,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
                 return null;
               }
             }));
-            let fastestIndex = fastestVerified(indexResults);
-            if (fastestIndex) return fastestIndex;
+            const verifiedIndexResults = indexResults.filter(Boolean);
 
             // Live GDFlix /wfile/ rotates fresh CF workers on ?type=2 and ?type=3
             // even when only ?type=1 is linked in the markup.
@@ -2773,10 +2872,12 @@ async function withHubCloudProbeLock(rawUrl, task) {
                       return null;
                     }
                   }));
-                  fastestIndex = fastestVerified(extraResults);
-                  if (fastestIndex) return fastestIndex;
+                  verifiedIndexResults.push(...extraResults.filter(Boolean));
                 }
               }
+            }
+            if (verifiedIndexResults.length) {
+              return fastestWithCompatibleMirrors(verifiedIndexResults, 2);
             }
           } catch (error) {
             if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
@@ -2824,7 +2925,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
                 return null;
               }
             }));
-            const fastest = fastestVerified(results);
+            const fastest = fastestWithCompatibleMirrors(results, 2);
             if (fastest) return fastest;
           }
         } catch (error) {
@@ -2901,7 +3002,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
           flatMirrors.push(item.result);
           if (Array.isArray(item.result.mirrors)) flatMirrors.push(...item.result.mirrors);
         }
-        winner.mirrors = collectVerifiedMirrors(flatMirrors);
+        winner.mirrors = collectCompatibleMirrors(winner, flatMirrors, 2);
         if (pageMeta.title && !winner.pageTitle) winner.pageTitle = pageMeta.title;
         if (pageMeta.pageSize && !winner.pageSize) winner.pageSize = pageMeta.pageSize;
         return winner;
@@ -2980,6 +3081,9 @@ module.exports = {
   extractFilenameFromUrl,
   extractPageMediaMeta,
   collectVerifiedMirrors,
+  sameVerifiedMediaFile,
+  collectCompatibleMirrors,
+  fastestWithCompatibleMirrors,
   extractHubCloudDownloadPageLink,
   extractHubCloudServerLinks,
   getHubCloudServerPriority,
