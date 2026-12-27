@@ -134,8 +134,6 @@ router.post('/resolve', async (req, res) => {
         if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
         result = await verifyGeneratedDownloadUrl(rawUrl, { signal: abortController.signal });
       }
-    } else {
-      result = await resolveDownloadLink(rawUrl, { signal: abortController.signal });
     }
     return res.json(result);
   } catch (error) {
