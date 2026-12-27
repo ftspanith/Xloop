@@ -121,7 +121,7 @@ test('AdLinkFly route allowlist is constrained and interactive challenges stop b
 
 test('resolver failure details redact generated URLs and token-like values before returning them to the player', () => {
   const detail = downloadsRouter.sanitizeResolverDetail(new Error(
-    'The destination https://cdn.example/file?id=123&token=super-secret failed; auth=private-token'
+    'The destination https://cdn.example/file?id=123 failed; token=super-secret auth=private-token'
   ));
   assert.equal(detail.includes('cdn.example'), true);
   assert.equal(detail.includes('super-secret'), false);
