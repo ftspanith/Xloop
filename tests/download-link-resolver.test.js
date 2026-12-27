@@ -181,7 +181,12 @@ test('GDFlix Index listing with href placeholders resolves a published, verified
   assert.equal(result.verified, true);
   assert.equal(result.option, 'index');
   assert.equal(result.resolvedUrl, 'https://cdn.example/Movie.2026.1080p.HEVC.mkv?token=temporary');
-  assert.deepEqual(requestedPages, [sourceUrl, indexUrl]);
+  assert.deepEqual(requestedPages, [
+    sourceUrl,
+    indexUrl,
+    indexUrl + '?type=2',
+    indexUrl + '?type=3',
+  ]);
   assert.deepEqual(probed, [fileUrl]);
 });
 
@@ -430,7 +435,12 @@ test('Index link opens its listing page and verifies a file link found there', a
   const result = await resolver.resolve(pageUrl);
   assert.equal(result.option, 'index');
   assert.equal(result.resolvedUrl, fileUrl);
-  assert.deepEqual(requested, [pageUrl, indexUrl]);
+  assert.deepEqual(requested, [
+    pageUrl,
+    indexUrl,
+    indexUrl + '?type=2',
+    indexUrl + '?type=3',
+  ]);
 });
 
 test('verified Instant DL is preferred over a faster Index result and returns its final redirect URL', async () => {
@@ -1544,6 +1554,9 @@ test('GDFlix button pointing to HubCloud resolves nested mirrors and preserves p
           resolvedUrl: url,
           host: new URL(url).hostname,
           redirects: 0,
+          statusCode: 206,
+          rangeSupported: true,
+          filename: 'Sample.Movie.2026.1080p.WEB-DL.mkv',
           contentLength: 2_630_667_468,
           contentType: 'video/x-matroska',
           speedMbps: url === r2 ? 95.5 : 42.1,
@@ -1558,9 +1571,8 @@ test('GDFlix button pointing to HubCloud resolves nested mirrors and preserves p
   assert.equal(result.resolvedUrl, r2);
   assert.equal(result.filename, 'Sample.Movie.2026.1080p.WEB-DL.mkv');
   assert.equal(result.pageSize, '2.45GB');
-  assert.ok(Array.isArray(result.mirrors) && result.mirrors.length === 2);
-  assert.equal(result.mirrors[0].resolvedUrl, r2);
-  assert.equal(result.mirrors[1].resolvedUrl, fsl);
+  assert.ok(Array.isArray(result.mirrors) && result.mirrors.length === 1);
+  assert.equal(result.mirrors[0].resolvedUrl, fsl);
 });
 
 test('GDFlix propagates PROVIDER_INTERACTION_REQUIRED when nested DriveNext hits AdsGate', async () => {
@@ -1991,4 +2003,21 @@ test('TMBCloud /drivepacks/ extracts /download/ episodes and Turnstile files rep
     resolver.resolve('https://tmbcloud.dev/drivepacks/P1'),
     err => err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && /TMBCloud/i.test(err.message)
   );
+});
+
+
+test('fastest same-file range mirrors are retained while different files and non-range options are rejected', () => {
+  const { sameVerifiedMediaFile, collectCompatibleMirrors, fastestWithCompatibleMirrors } = require('../utils/download-link-resolver');
+  const primary = { resolvedUrl: 'https://cdn-a.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 30 };
+  const fastBackup = { resolvedUrl: 'https://cdn-b.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 75 };
+  const secondBackup = { resolvedUrl: 'https://cdn-c.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 50 };
+  const wrongFile = { ...fastBackup, resolvedUrl: 'https://cdn-d.example/other', filename: 'Other.Movie.mkv', etag: 'etag-other', speedMbps: 120 };
+  const noRange = { ...fastBackup, resolvedUrl: 'https://cdn-e.example/no-range', statusCode: 200, rangeSupported: false, speedMbps: 100 };
+  assert.equal(sameVerifiedMediaFile(primary, fastBackup), true);
+  assert.equal(sameVerifiedMediaFile(primary, wrongFile), false);
+  assert.equal(sameVerifiedMediaFile(primary, noRange), false);
+  assert.deepEqual(collectCompatibleMirrors(primary, [wrongFile, secondBackup, noRange, fastBackup]).map(x => x.resolvedUrl), [fastBackup.resolvedUrl, secondBackup.resolvedUrl]);
+  const ranked = fastestWithCompatibleMirrors([primary, secondBackup, fastBackup, wrongFile]);
+  assert.equal(ranked.resolvedUrl, fastBackup.resolvedUrl);
+  assert.deepEqual(ranked.mirrors.map(x => x.resolvedUrl), [secondBackup.resolvedUrl, primary.resolvedUrl].filter(Boolean));
 });
