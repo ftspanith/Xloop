@@ -14,7 +14,7 @@ test('watch page loads XloopPlayer before the stream picker integration', () => 
   const playerScript = watchHtml.indexOf('/js/xloop-player.js?');
   const watchScript = watchHtml.indexOf('/js/watch.js?');
   assert.ok(playerScript >= 0 && watchScript > playerScript);
-  assert.match(watchHtml, /xloop-mkv-track-diagnostics-20261227-1/);
+  assert.match(watchHtml, /xloop-fastest-mirrors-controls-20261228-1/);
   assert.match(watchJs, /window\.XloopPlayer\.open/);
 });
 
