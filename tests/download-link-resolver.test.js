@@ -1992,3 +1992,20 @@ test('TMBCloud /drivepacks/ extracts /download/ episodes and Turnstile files rep
     err => err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && /TMBCloud/i.test(err.message)
   );
 });
+
+
+test('fastest same-file range mirrors are retained while different files and non-range options are rejected', () => {
+  const { sameVerifiedMediaFile, collectCompatibleMirrors, fastestWithCompatibleMirrors } = require('../utils/download-link-resolver');
+  const primary = { resolvedUrl: 'https://cdn-a.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 30 };
+  const fastBackup = { resolvedUrl: 'https://cdn-b.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 75 };
+  const secondBackup = { resolvedUrl: 'https://cdn-c.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 50 };
+  const wrongFile = { ...fastBackup, resolvedUrl: 'https://cdn-d.example/other', filename: 'Other.Movie.mkv', etag: 'etag-other', speedMbps: 120 };
+  const noRange = { ...fastBackup, resolvedUrl: 'https://cdn-e.example/no-range', statusCode: 200, rangeSupported: false, speedMbps: 100 };
+  assert.equal(sameVerifiedMediaFile(primary, fastBackup), true);
+  assert.equal(sameVerifiedMediaFile(primary, wrongFile), false);
+  assert.equal(sameVerifiedMediaFile(primary, noRange), false);
+  assert.deepEqual(collectCompatibleMirrors(primary, [wrongFile, secondBackup, noRange, fastBackup]).map(x => x.resolvedUrl), [fastBackup.resolvedUrl, secondBackup.resolvedUrl]);
+  const ranked = fastestWithCompatibleMirrors([primary, secondBackup, fastBackup, wrongFile]);
+  assert.equal(ranked.resolvedUrl, fastBackup.resolvedUrl);
+  assert.deepEqual(ranked.mirrors.map(x => x.resolvedUrl), [secondBackup.resolvedUrl, primary.resolvedUrl].filter(Boolean));
+});
