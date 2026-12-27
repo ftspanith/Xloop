@@ -127,6 +127,7 @@ async function phaseBypass(
   const concurrency = Math.max(1, Math.min(10, Number(CONCURRENCY) || 3));
   const resolveLink = options.resolveLink || bypassUrl;
   const verifyCached = options.verifyCached || verifyGeneratedDownloadUrl;
+  const checkpointFile = options.checkpointFile || BYPASSED_FILE;
 
   console.log(\`\\n  Direct links    : ${C.green}${allEntries.filter(e => e.host !== 'Shortlink').length}${C.reset}\`);
   console.log(\`  Pending bypass  : ${C.yellow}${pending.length}${C.reset}\`);
@@ -207,7 +208,7 @@ async function phaseBypass(
   process.stdout.write('\\n');
 
   const toSave = allEntries.filter(entry => entry.host !== 'Shortlink' || entry.bypassedUrl);
-  fs.writeFileSync(BYPASSED_FILE, JSON.stringify(toSave, null, 2));
+  fs.writeFileSync(checkpointFile, JSON.stringify(toSave, null, 2));
   console.log(\`\\n  [SAVE] Checkpoint saved → ${path.basename(BYPASSED_FILE)}\`);
   console.log(\`  [OK] ${succeeded} verified | [ERR] ${failed} unresolved\`);
   return { done, succeeded, failed };
