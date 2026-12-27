@@ -1,0 +1,114 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  createShortlinkResolver,
+  isAdlinkflySourceUrl,
+} = require('../utils/shortlink-resolver');
+
+test('AdLinkFly host matching accepts configured roots and subdomains, not lookalikes', () => {
+  assert.equal(isAdlinkflySourceUrl('https://gplinks.co/abc'), true);
+  assert.equal(isAdlinkflySourceUrl('https://sub.gplinks.co/abc'), true);
+  assert.equal(isAdlinkflySourceUrl('https://gplinks.co./abc'), true);
+  assert.equal(isAdlinkflySourceUrl('https://gplinks.co/'), false);
+  assert.equal(isAdlinkflySourceUrl('https://gplinks.co.evil.example/abc'), false);
+  assert.equal(isAdlinkflySourceUrl('https://user:pass@gplinks.co/abc'), false);
+  assert.equal(isAdlinkflySourceUrl('https://gplinks.co:8443/abc'), false);
+  assert.equal(isAdlinkflySourceUrl('javascript:alert(1)'), false);
+});
+
+test('shared dispatcher routes Bypass.City through a mandatory direct-file verifier', async () => {
+  let passedOptions;
+  const verified = {
+    verified: true,
+    resolvedUrl: 'https://new12.gdflix.io/file/verified',
+    statusCode: 206,
+    rangeSupported: true,
+  };
+  const resolver = createShortlinkResolver({
+    isBypassCitySourceUrl: url => url.includes('bypass-city.example'),
+    resolveBypassCity: async (_url, options) => {
+      passedOptions = options;
+      return options.verifyDownload('https://new12.gdflix.io/file/candidate');
+    },
+  });
+  const verifyDownload = async url => {
+    assert.equal(url, 'https://new12.gdflix.io/file/candidate');
+    return verified;
+  };
+  const result = await resolver.resolveSupportedShortlink(
+    'https://bypass-city.example/short',
+    { verifyDownload }
+  );
+  assert.equal(passedOptions.verifyDownload, verifyDownload);
+  assert.equal(result, verified);
+});
+
+test('AdLinkFly normal form is delegated to the common adapter and its verifier', async () => {
+  let received;
+  const verified = {
+    verified: true,
+    resolvedUrl: 'https://new12.gdflix.io/file/adlinkfly',
+  };
+  const resolver = createShortlinkResolver({
+    requestHtmlPage: async url => ({
+      statusCode: 200,
+      headers: { 'content-type': 'text/html' },
+      body: '<html>normal provider page</html>',
+      url,
+    }),
+    resolveAdlinkflyForm: async (url, page, options) => {
+      received = { url, page, options };
+      return verified;
+    },
+  });
+  const result = await resolver.resolveSupportedShortlink('https://gplinks.co/abc', {
+    verifyDownload: async () => verified,
+    signal: new AbortController().signal,
+  });
+  assert.equal(result, verified);
+  assert.equal(received.url, 'https://gplinks.co/abc');
+  assert.equal(received.page.statusCode, 200);
+  assert.equal(typeof received.options.verifyDownload, 'function');
+});
+
+test('Turnstile and other interactive challenges stop before AdLinkFly form handling', async () => {
+  let formHandlerCalled = false;
+  let providerFallbackCalled = false;
+  const resolver = createShortlinkResolver({
+    requestHtmlPage: async () => ({
+      statusCode: 200,
+      headers: {},
+      body: '<html><div class="cf-turnstile"></div></html>',
+    }),
+    resolveAdlinkflyForm: async () => {
+      formHandlerCalled = true;
+      return null;
+    },
+    resolveDownloadLink: async () => {
+      providerFallbackCalled = true;
+      return null;
+    },
+  });
+  await assert.rejects(
+    () => resolver.resolveSupportedShortlink('https://gplinks.co/needs-human'),
+    error => error.code === 'PROVIDER_INTERACTION_REQUIRED'
+  );
+  assert.equal(formHandlerCalled, false);
+  assert.equal(providerFallbackCalled, false);
+});
+
+test('shared dispatcher never returns an unverified direct destination', async () => {
+  const resolver = createShortlinkResolver({
+    isBypassCitySourceUrl: () => false,
+    resolveDownloadLink: async () => ({
+      verified: false,
+      resolvedUrl: 'https://new12.gdflix.io/file/unverified',
+    }),
+  });
+  await assert.rejects(
+    () => resolver.resolveSupportedShortlink('https://provider.example/file/abc'),
+    error => error.code === 'NO_WORKING_DOWNLOAD_LINK'
+  );
+});
