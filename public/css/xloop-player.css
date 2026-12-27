@@ -744,3 +744,161 @@ body.wp-stream-picker-open { overflow: hidden; }
   .xlp-gesture-hud.is-visible,.xlp-skip-flash.is-visible { animation:none; opacity:1; transform:translate(-50%,-50%) scale(1); }
   .xlp-skip { transition:none; }
 }
+
+
+/* Compact cinematic player: the page stays visible; fullscreen is user-triggered. */
+#watchPlayerModal.wp-player-modal {
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: clamp(10px, 2.2vw, 28px);
+  overflow: auto;
+  background: rgba(5, 7, 11, .88);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+#watchPlayerModal[aria-hidden="false"] {
+  animation: xlp-modal-in .22s cubic-bezier(.2,.8,.2,1) both;
+}
+#watchPlayerModal .wp-player-header,
+#watchPlayerModal .wp-player-wrap {
+  width: min(1160px, calc(100vw - 32px));
+  margin-left: auto;
+  margin-right: auto;
+  box-sizing: border-box;
+}
+#watchPlayerModal .wp-player-header {
+  flex: 0 0 auto;
+  min-height: 42px;
+  padding: 0 0 10px;
+  gap: 12px;
+  background: transparent;
+  border: 0;
+}
+#watchPlayerModal .wp-player-title {
+  color: rgba(255,255,255,.94);
+  font-size: .92rem;
+  font-weight: 650;
+}
+#watchPlayerModal .wp-close-btn {
+  min-height: 34px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  background: rgba(255,255,255,.08);
+  border-color: rgba(255,255,255,.16);
+  transition: background .18s ease, transform .18s ease, border-color .18s ease;
+}
+#watchPlayerModal .wp-close-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(255,255,255,.14);
+  border-color: rgba(255,255,255,.24);
+}
+#watchPlayerModal .wp-player-wrap {
+  position: relative;
+  flex: 0 1 auto;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  max-height: min(76dvh, 720px);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 17px;
+  background: #050505;
+  box-shadow: 0 28px 100px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.035);
+}
+#watchPlayerModal .xlp-player,
+#watchPlayerModal .xlp-stage {
+  height: 100%;
+  min-height: 0;
+  border-radius: inherit;
+}
+#watchPlayerModal .xlp-video {
+  object-fit: contain;
+}
+.xlp-mirror-pill {
+  position: absolute;
+  z-index: 7;
+  top: 13px;
+  right: 14px;
+  max-width: min(52%, 280px);
+  overflow: hidden;
+  padding: 7px 11px;
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: 999px;
+  color: rgba(255,255,255,.91);
+  background: rgba(13,16,21,.74);
+  box-shadow: 0 5px 20px rgba(0,0,0,.22);
+  backdrop-filter: blur(12px);
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: xlp-pill-in .25s ease both;
+}
+.xlp-mirror-pill[hidden] { display: none !important; }
+#wpStreamStatus {
+  color: rgba(230,235,244,.76);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+#wpStreamStart {
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+}
+#wpStreamStart:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px rgba(229,9,20,.2);
+}
+#wpStreamStart.is-loading {
+  animation: xlp-button-pulse 1.2s ease-in-out infinite;
+}
+@keyframes xlp-modal-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes xlp-pill-in {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes xlp-button-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(229,9,20,0); }
+  50% { box-shadow: 0 0 0 5px rgba(229,9,20,.12); }
+}
+@media (max-width: 680px) {
+  #watchPlayerModal.wp-player-modal {
+    padding: max(8px, env(safe-area-inset-top)) 8px max(12px, env(safe-area-inset-bottom));
+  }
+  #watchPlayerModal .wp-player-header,
+  #watchPlayerModal .wp-player-wrap {
+    width: calc(100vw - 16px);
+  }
+  #watchPlayerModal .wp-player-header {
+    min-height: 36px;
+    padding-bottom: 7px;
+  }
+  #watchPlayerModal .wp-player-title { font-size: .76rem; }
+  #watchPlayerModal .wp-close-btn { min-height: 29px; padding: 5px 9px; font-size: .72rem; }
+  #watchPlayerModal .wp-player-wrap {
+    max-height: min(72dvh, 520px);
+    border-radius: 12px;
+  }
+  .xlp-mirror-pill {
+    top: 7px;
+    right: 7px;
+    max-width: 58%;
+    padding: 5px 8px;
+    font-size: .59rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #watchPlayerModal[aria-hidden="false"],
+  .xlp-mirror-pill,
+  #wpStreamStart.is-loading { animation: none; }
+  #watchPlayerModal .wp-close-btn,
+  #wpStreamStart { transition: none; }
+}
