@@ -106,9 +106,13 @@
     return '';
   }
 
-  function normalizeResolvedSources(payload, originalUrl) {
+  function normalizeResolvedSources(payload, originalUrl, filenameHint) {
     if (!payload || payload.verified !== true) return [];
-    const entries = [payload].concat(Array.isArray(payload.mirrors) ? payload.mirrors : []);
+    const fallbackFilename = String(payload.filename || filenameHint || '').trim();
+    const entries = [payload].concat(Array.isArray(payload.mirrors) ? payload.mirrors : [])
+      .map(entry => entry && typeof entry === 'object'
+        ? { ...entry, filename: String(entry.filename || fallbackFilename).trim() }
+        : entry);
     const first = entries[0];
     const firstType = resolvedMediaType(first);
     const firstFilename = String(first && first.filename || '').trim().toLowerCase();
@@ -606,10 +610,10 @@
       if (source.type === 'mkv') {
         const warnings = [];
         if (!state.shakaAudioTracks.length) {
-          warnings.push('No browser-compatible audio track was found; DTS/DTS-HD may need conversion to AAC.');
+          warnings.push('No browser-compatible audio track was found; DTS, DTS-HD and TrueHD may need conversion to AAC, AC-3 or E-AC-3.');
         }
         if (!state.shakaTextTracks.length) {
-          warnings.push('No browser-playable text subtitles were detected; image subtitles such as PGS may need conversion.');
+          warnings.push('No browser-playable text subtitles were detected; image subtitles such as PGS or VobSub may need conversion to SRT or ASS.');
         }
         state.trackWarning = warnings.join(' ');
         if (state.trackWarning) setNotice(state, state.trackWarning, 'error');
@@ -705,7 +709,7 @@
         }
       }
       const detail = nextSource.type === 'mkv'
-        ? 'This MKV could not be played in this browser. Its codecs may be unsupported (DTS is not supported by the direct MKV path), or the file may lack Cues, byte-range access or CORS. A compatible HLS rendition may be required.'
+        ? 'This MKV could not be played in this browser. Its codecs may be unsupported (DTS, DTS-HD and TrueHD are not supported by the direct MKV path), or the file may lack Cues, byte-range access or CORS. A compatible HLS rendition may be required.'
         : (error.message || 'The stream could not be loaded.');
       showFatalError(state, detail);
     }

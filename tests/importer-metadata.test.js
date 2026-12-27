@@ -151,7 +151,7 @@ test('auto and manual import share title-verified IMDb poster fallback after TMD
   assert.match(pipelineSource, /rep\.imdbId \|\| null, rep\.tmdbIdHint \|\| null/);
   assert.match(pipelineSource, /const needsMetadata = !existing/);
   assert.match(pipelineSource, /analyzeVariantSet\(group\.items/);
-  assert.match(pipelineSource, /DIRECT_HOST_RE = \/gdflix\|hubcloud\|tmbcloud\|/);
+  assert.match(pipelineSource, /isAllowedTelegramDownloadUrl\(result\.resolvedUrl\)/);
 });
 
 test('download importer infers missing technical metadata from filenames', () => {

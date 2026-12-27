@@ -125,7 +125,7 @@ test('watch page exposes one title-level Stream button and keeps file selection 
   assert.match(watch, /function startSelectedStream\(/);
   assert.match(watch, /wpStreamProvider/);
   assert.ok(watch.includes('fetch("/api/downloads/resolve"'), 'Stream picker should reuse the verified resolver API');
-  assert.match(watch, /normalizeResolvedSources\(payload, link\.url\)/);
+  assert.match(watch, /normalizeResolvedSources\(payload, link\.url, item\.filename\)/);
   assert.match(watch, /window\.XloopPlayer\.open\(/);
   assert.match(html, /id="wpStreamPicker"/);
   assert.match(html, /id="wpStreamStart"/);
