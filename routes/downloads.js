@@ -58,6 +58,22 @@ function consumeRateLimit(key) {
   };
 }
 
+function sanitizeResolverDetail(error) {
+  const raw = String(error && error.message || '').replace(/[\\r\\n\\t]+/g, ' ').trim();
+  return raw
+    .replace(/https?:\\/\\/[^\\s"'<>]+/gi, value => {
+      try { return new URL(value).hostname.toLowerCase(); } catch (_) { return '[provider URL]'; }
+    })
+    .replace(/\\b(token|key|auth|cookie|session|signature|sig|expires|pass)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]')
+    .replace(/\\s+/g, ' ')
+    .slice(0, 240);
+}
+
+function safeResolverHost(rawUrl) {
+  try { return new URL(rawUrl).hostname.toLowerCase().replace(/^www\\./, '').slice(0, 120); }
+  catch (_) { return ''; }
+}
+
 function sanitizeProviderAdInventory(items) {
   if (!Array.isArray(items)) return [];
   return items.slice(0, 6).map(item => {
@@ -135,6 +151,16 @@ router.post('/resolve', async (req, res) => {
         result = await verifyGeneratedDownloadUrl(rawUrl, { signal: abortController.signal });
       }
     }
+    const sourceHost = safeResolverHost(rawUrl);
+    let destinationHost = '';
+    try { destinationHost = new URL(result.resolvedUrl).hostname.toLowerCase().slice(0, 120); } catch (_) {}
+    console.info('[download-resolve] verified', {
+      sourceHost,
+      destinationHost,
+      option: String(result.option || '').slice(0, 40),
+      speedMbps: Number(result.speedMbps) || 0,
+      backupCount: Array.isArray(result.mirrors) ? result.mirrors.length : 0,
+    });
     return res.json(result);
   } catch (error) {
     if (res.destroyed || res.writableEnded || res.headersSent) return;
@@ -142,6 +168,18 @@ router.post('/resolve', async (req, res) => {
     const retryAfterMs = Math.max(0, Math.min(15 * 60_000, Number(error && error.retryAfterMs) || 0));
     const retryAfterSeconds = retryAfterMs > 0 ? Math.ceil(retryAfterMs / 1000) : null;
     const upstreamStatusCode = Number(error && error.statusCode) || 0;
+    const sourceHost = safeResolverHost(rawUrl);
+    const probeReason = String(error && (error.probeReason || error.reason) || '').replace(/[^a-z0-9_.:-]/gi, '').slice(0, 80);
+    const detail = sanitizeResolverDetail(error);
+    console.warn('[download-resolve] failed', {
+      sourceHost,
+      code,
+      upstreamStatusCode,
+      probeReason,
+      pagesVisited: Math.max(0, Math.min(100, Number(error && error.pagesVisited) || 0)),
+      candidatesChecked: Math.max(0, Math.min(200, Number(error && error.candidatesChecked) || 0)),
+      detail,
+    });
     const status = code === 'INVALID_URL' || code === 'UNSUPPORTED_SOURCE_HOST' ? 400
       : code === 'BLOCKED_HOST' || code === 'UNSUPPORTED_REDIRECT_HOST' ? 403
       : code === 'NO_DOWNLOAD_LINK' || code === 'NO_WORKING_DOWNLOAD_LINK' ? 422
@@ -174,6 +212,12 @@ router.post('/resolve', async (req, res) => {
     return res.status(status).json({
       code,
       message: messages[code] || 'The download link could not be resolved. The original link can still be opened.',
+      ...(detail ? { detail } : {}),
+      ...(sourceHost ? { sourceHost } : {}),
+      ...(probeReason ? { probeReason } : {}),
+      ...(upstreamStatusCode ? { providerStatusCode: upstreamStatusCode } : {}),
+      ...(Number(error && error.pagesVisited) > 0 ? { pagesVisited: Math.min(100, Number(error.pagesVisited)) } : {}),
+      ...(Number(error && error.candidatesChecked) > 0 ? { candidatesChecked: Math.min(200, Number(error.candidatesChecked)) } : {}),
       ...(status === 429 && upstreamStatusCode ? { providerStatusCode: upstreamStatusCode } : {}),
       ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
       ...(adDiagnostics.length ? { adDiagnostics } : {}),
@@ -185,6 +229,7 @@ router.post('/resolve', async (req, res) => {
 
 router.isSameOriginRequest = isSameOriginRequest;
 router.sanitizeProviderAdInventory = sanitizeProviderAdInventory;
+router.sanitizeResolverDetail = sanitizeResolverDetail;
 router.isAdlinkflySourceUrl = isAdlinkflySourceUrl;
 router.getResolverQueueStats = () => resolverLimiter.getStats();
 
