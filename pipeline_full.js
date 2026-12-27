@@ -209,7 +209,7 @@ async function phaseBypass(
 
   const toSave = allEntries.filter(entry => entry.host !== 'Shortlink' || entry.bypassedUrl);
   fs.writeFileSync(checkpointFile, JSON.stringify(toSave, null, 2));
-  console.log(\`\\n  [SAVE] Checkpoint saved → ${path.basename(BYPASSED_FILE)}\`);
+  console.log(`\n  [SAVE] Checkpoint saved → ${path.basename(checkpointFile)}`);
   console.log(\`  [OK] ${succeeded} verified | [ERR] ${failed} unresolved\`);
   return { done, succeeded, failed };
 }
