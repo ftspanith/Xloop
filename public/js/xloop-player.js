@@ -146,6 +146,7 @@
           (!primaryEtag && !entryEtag && primaryFilename && filename === primaryFilename &&
             (!payload.lastModified || !entry.lastModified || String(payload.lastModified) === String(entry.lastModified)))
       ));
+      if (index > 0 && !sameFile) return null;
       return {
         id: String(entry.option || entry.optionLabel || ('resolved-' + (index + 1))).slice(0, 64),
         label: String(entry.optionLabel || entry.server || entry.host || ('Verified source ' + (index + 1))).slice(0, 64),
@@ -170,6 +171,8 @@
     // Keep protocol/timeline handling consistent; do not jump between arbitrary
     // MP4/HLS/DASH encodings merely because their durations look similar.
     if (!first.type || first.type !== second.type) return false;
+    if (first.contentLength && second.contentLength && first.contentLength !== second.contentLength) return false;
+    if (first.etag && second.etag && first.etag !== second.etag) return false;
     if (first.durationSeconds && second.durationSeconds &&
         Math.abs(first.durationSeconds - second.durationSeconds) > 1.5) return false;
     return true;
