@@ -467,7 +467,12 @@ function extractFourXFourPackLinks(payload, baseUrl) {
 }
 
 function classifyDownloadOption(value) {
-  const label = String(value || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const label = String(value || '').toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/[\[\](){}]/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!label) return '';
   if (/\bcloud\s+download\s+r2\b/.test(label)) return 'cloud-r2';
   if (/\bfsl\s+v2\s+r2\b/.test(label)) return 'fsl-v2-r2';
@@ -1573,6 +1578,10 @@ function mediaFileKind(entry) {
   return '';
 }
 
+function isPlayableMediaResult(entry) {
+  return Boolean(mediaFileKind(entry));
+}
+
 function sameVerifiedMediaFile(primary, candidate) {
   if (!primary || !candidate || candidate.verified !== true) return false;
   if (!(candidate.rangeSupported === true || Number(candidate.statusCode) === 206)) return false;
@@ -2049,6 +2058,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
     // keeping same-host requests (e.g. R2 buckets) strictly serialized.
     const successful = [];
     const failedProbes = [];
+    let nonPlayableCandidateCount = 0;
     let nextIdx = 0;
     const workerCount = Math.min(HUBCLOUD_PARALLEL_PROBES, unique.length);
     await Promise.all(Array.from({ length: workerCount }, async () => {
@@ -2090,17 +2100,20 @@ async function withHubCloudProbeLock(rawUrl, task) {
             if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
           }
           if (nestedResolved) {
-            successful.push({
-              result: {
-                ...nestedResolved,
-                option: 'hubcloud',
-                optionLabel: candidate.label || candidate.server || nestedResolved.optionLabel || 'HubCloud download mirror',
-                via: 'hubcloud-' + candidate.optionType,
-                server: candidate.server || candidate.label || '',
-                serverPriority: candidate.serverPriority == null ? getHubCloudServerPriority(candidate.label, candidate.href) : Number(candidate.serverPriority),
-              },
-              index,
-            });
+            const nestedResult = {
+              ...nestedResolved,
+              option: 'hubcloud',
+              optionLabel: candidate.label || candidate.server || nestedResolved.optionLabel || 'HubCloud download mirror',
+              via: 'hubcloud-' + candidate.optionType,
+              server: candidate.server || candidate.label || '',
+              serverPriority: candidate.serverPriority == null ? getHubCloudServerPriority(candidate.label, candidate.href) : Number(candidate.serverPriority),
+            };
+            if (resolveOptions.purpose === 'stream' && !isPlayableMediaResult(nestedResult)) {
+              nonPlayableCandidateCount += 1;
+              failedProbes.push({ option: String(candidate.optionType || 'other').slice(0, 40), host: String(nestedResult.host || '').slice(0, 120), reason: 'non-playable-media-or-archive' });
+            } else {
+              successful.push({ result: nestedResult, index });
+            }
             continue;
           }
         }
@@ -2116,23 +2129,26 @@ async function withHubCloudProbeLock(rawUrl, task) {
           continue;
         }
         const resolved = normalizeHttpsUrl(probe.resolvedUrl);
-        successful.push({
-          result: {
-            resolvedUrl: resolved.href, host: probe.host || resolved.hostname,
-            option: 'hubcloud', optionLabel: candidate.label || candidate.server || 'HubCloud download mirror',
-            via: 'hubcloud-' + candidate.optionType, server: candidate.server || candidate.label || '',
-            serverPriority: candidate.serverPriority == null ? getHubCloudServerPriority(candidate.label, candidate.href) : Number(candidate.serverPriority),
-            redirects: Number(probe.redirects) || 0,
-            statusCode: Number(probe.statusCode) || 0,
-            rangeSupported: Number(probe.statusCode) === 206,
-            verified: true,
-            filename: String(probe.filename || '').trim() || pageMeta.title || extractFilenameFromUrl(resolved.href), contentLength: Number(probe.contentLength) || 0,
-            contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
-            ...(probe.etag ? { etag: String(probe.etag).slice(0, 256) } : {}),
-            ...(probe.lastModified ? { lastModified: String(probe.lastModified).slice(0, 128) } : {}),
-          },
-          index,
-        });
+        const candidateResult = {
+          resolvedUrl: resolved.href, host: probe.host || resolved.hostname,
+          option: 'hubcloud', optionLabel: candidate.label || candidate.server || 'HubCloud download mirror',
+          via: 'hubcloud-' + candidate.optionType, server: candidate.server || candidate.label || '',
+          serverPriority: candidate.serverPriority == null ? getHubCloudServerPriority(candidate.label, candidate.href) : Number(candidate.serverPriority),
+          redirects: Number(probe.redirects) || 0,
+          statusCode: Number(probe.statusCode) || 0,
+          rangeSupported: Number(probe.statusCode) === 206,
+          verified: true,
+          filename: String(probe.filename || '').trim() || pageMeta.title || extractFilenameFromUrl(resolved.href), contentLength: Number(probe.contentLength) || 0,
+          contentType: String(probe.contentType || ''), speedMbps: Number(probe.speedMbps) || 0,
+          ...(probe.etag ? { etag: String(probe.etag).slice(0, 256) } : {}),
+          ...(probe.lastModified ? { lastModified: String(probe.lastModified).slice(0, 128) } : {}),
+        };
+        if (resolveOptions.purpose === 'stream' && !isPlayableMediaResult(candidateResult)) {
+          nonPlayableCandidateCount += 1;
+          failedProbes.push({ option: String(candidate.optionType || 'other').slice(0, 40), host: String(candidateResult.host || '').slice(0, 120), statusCode: Number(probe.statusCode) || 0, reason: 'non-playable-media-or-archive' });
+          continue;
+        }
+        successful.push({ result: candidateResult, index });
       }
     }));
     ensureActive();
@@ -2150,6 +2166,13 @@ async function withHubCloudProbeLock(rawUrl, task) {
       return winner;
     }
     const quotaBlocked = failedProbes.some(item => item.reason === 'download-quota-exceeded');
+    if (resolveOptions.purpose === 'stream' && nonPlayableCandidateCount > 0) {
+      const error = new Error('HubCloud links were verified as downloadable files, but the available destination is an archive or other non-media file, not a playable stream.');
+      error.code = 'NO_PLAYABLE_MEDIA_LINK';
+      error.probeReason = 'archive-or-non-media-only';
+      error.candidatesChecked = candidates.length;
+      throw error;
+    }
     const error = new Error(quotaBlocked
       ? 'HubCloud server download quota exceeded on provider backend (HTTP 403: Google Drive downloadQuotaExceeded).'
       : candidates.length
@@ -2567,6 +2590,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
         byType.get(candidate.optionType).push(candidate);
       }
       let nestedInteractionError = null;
+      let nonPlayableCandidateCount = 0;
 
       async function fetchProviderPage(rawPageUrl) {
         let target = normalizeHttpsUrl(rawPageUrl, current.href);
@@ -2678,7 +2702,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
             const nested = await resolveNestedProviderUrl(candidateUrl, { deadline, signal });
             if (nested && nested.resolvedUrl) {
               const resolved = normalizeHttpsUrl(nested.resolvedUrl);
-              return {
+              const nestedResult = {
                 ...nested,
                 resolvedUrl: resolved.href,
                 option: optionType,
@@ -2690,6 +2714,11 @@ async function withHubCloudProbeLock(rawUrl, task) {
                 optionPriority,
                 probeDurationMs: Math.max(0, Date.now() - probeStartedAt),
               };
+              if (resolveOptions.purpose === 'stream' && !isPlayableMediaResult(nestedResult)) {
+                nonPlayableCandidateCount += 1;
+                return null;
+              }
+              return nestedResult;
             }
           } catch (error) {
             if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
@@ -2708,12 +2737,21 @@ async function withHubCloudProbeLock(rawUrl, task) {
         const probeDurationMs = Math.max(0, Date.now() - probeStartedAt);
         ensureActive();
         if (!probe || !probe.ok || !probe.resolvedUrl) {
+          if (optionType === 'direct-server-mgt'
+              && /^(?:www\\.)?transfer\\.it$/i.test(candidateUrl.hostname)
+              && probe && Number(probe.statusCode) === 200
+              && probe.reason === 'not-a-file-response'
+              && !nestedInteractionError) {
+            const interaction = new Error('The published MGT destination opens a Transfer.it page that requires its normal browser interaction. Complete that step in your browser, then paste the generated file link.');
+            interaction.code = 'PROVIDER_INTERACTION_REQUIRED';
+            nestedInteractionError = interaction;
+          }
           if (isDownloadWrapperHost(candidateUrl.hostname) || isItsFridayHost(candidateUrl.hostname)) {
             try {
               const nested = await resolveNestedProviderUrl(candidateUrl, { deadline, signal, allowHubCloud: false });
               if (nested && nested.resolvedUrl) {
                 const resolved = normalizeHttpsUrl(nested.resolvedUrl);
-                return {
+                const nestedResult = {
                   ...nested,
                   resolvedUrl: resolved.href,
                   option: optionType,
@@ -2725,6 +2763,11 @@ async function withHubCloudProbeLock(rawUrl, task) {
                   optionPriority,
                   probeDurationMs: Math.max(0, Date.now() - probeStartedAt),
                 };
+                if (resolveOptions.purpose === 'stream' && !isPlayableMediaResult(nestedResult)) {
+                  nonPlayableCandidateCount += 1;
+                  return null;
+                }
+                return nestedResult;
               }
             } catch (error) {
               if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
@@ -2736,7 +2779,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
           return null;
         }
         const resolved = normalizeHttpsUrl(probe.resolvedUrl);
-        return {
+        const candidateResult = {
           resolvedUrl: resolved.href,
           host: probe.host || resolved.hostname,
           option: optionType,
@@ -2755,6 +2798,11 @@ async function withHubCloudProbeLock(rawUrl, task) {
           optionPriority,
           probeDurationMs,
         };
+        if (resolveOptions.purpose === 'stream' && !isPlayableMediaResult(candidateResult)) {
+          nonPlayableCandidateCount += 1;
+          return null;
+        }
+        return candidateResult;
       }
 
       // Freshly follow the provider's own Cloud action when the Cloud anchor is
@@ -3053,6 +3101,13 @@ async function withHubCloudProbeLock(rawUrl, task) {
       }
 
       if (nestedInteractionError) throw nestedInteractionError;
+      if (resolveOptions.purpose === 'stream' && nonPlayableCandidateCount > 0) {
+        const error = new Error('GDFlix published links resolved to archives or non-media files, not a playable MKV/MP4/WebM destination.');
+        error.code = 'NO_PLAYABLE_MEDIA_LINK';
+        error.probeReason = 'archive-or-non-media-only';
+        error.candidatesChecked = candidateCount;
+        throw error;
+      }
 
       const error = new Error(candidateCount
         ? 'GDFlix Cloud, Fast DL, Instant DL and Index destinations were checked, but none passed download verification'
@@ -3100,6 +3155,7 @@ module.exports = {
   sameVerifiedMediaFile,
   collectCompatibleMirrors,
   fastestWithCompatibleMirrors,
+  isPlayableMediaResult,
   extractHubCloudDownloadPageLink,
   extractHubCloudServerLinks,
   getHubCloudServerPriority,
