@@ -1633,11 +1633,20 @@ function collectCompatibleMirrors(primary, items, limit = 2) {
 }
 
 function fastestWithCompatibleMirrors(results, limit = 2) {
-  const primary = fastestVerified(results);
+  const entries = (results || []).filter(Boolean);
+  if (!entries.length) return null;
+
+  // Use the first self-identifying, range-verified file as the identity anchor.
+  // Then rank only candidates which prove they are the same byte-for-byte file.
+  const identityAnchor = entries.find(entry => sameVerifiedMediaFile(entry, entry));
+  const comparable = identityAnchor
+    ? entries.filter(entry => sameVerifiedMediaFile(identityAnchor, entry))
+    : entries;
+  const primary = fastestVerified(comparable);
   if (!primary) return null;
+
   const all = [];
-  for (const item of results || []) {
-    if (!item) continue;
+  for (const item of entries) {
     all.push(item);
     if (Array.isArray(item.mirrors)) all.push(...item.mirrors);
   }
@@ -2861,7 +2870,14 @@ async function withHubCloudProbeLock(rawUrl, task) {
                 extraUrl.searchParams.set('type', extraType);
                 if (visitedIndexPages.has(extraUrl.href)) continue;
                 const prevSize = mergedMap.size;
-                await collectIndexTab(extraUrl.href);
+                try {
+                  await collectIndexTab(extraUrl.href);
+                } catch (error) {
+                  if (error && ['REQUEST_ABORTED', 'REQUEST_TIMEOUT'].includes(error.code)) throw error;
+                  // Some rotating Index tabs are absent on a given file. Keep any
+                  // verified results from the tabs already read.
+                  continue;
+                }
                 if (mergedMap.size > prevSize) {
                   const newItems = [...mergedMap.values()].slice(prevSize, prevSize + 6);
                   const extraResults = await Promise.all(newItems.map(async item => {
