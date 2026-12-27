@@ -145,7 +145,7 @@
         ((primaryEtag && entryEtag && primaryEtag === entryEtag) ||
           (!primaryEtag && !entryEtag && primaryFilename && filename === primaryFilename &&
             (!payload.lastModified || !entry.lastModified || String(payload.lastModified) === String(entry.lastModified)))
-      ));
+      )));
       if (index > 0 && !sameFile) return null;
       return {
         id: String(entry.option || entry.optionLabel || ('resolved-' + (index + 1))).slice(0, 64),
