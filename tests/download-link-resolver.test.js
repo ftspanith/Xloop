@@ -2066,6 +2066,7 @@ test('DIRECT SERVER [MGT] labels normalize and the playable MGT destination wins
   assert.equal(streamResult.contentType, 'video/x-matroska');
   assert.equal(isPlayableMediaResult(streamResult), true);
   assert.equal(isPlayableMediaResult({ filename: 'Movie.mkv.zip', contentType: 'application/zip' }), false);
+  assert.equal(isPlayableMediaResult({ filename: 'Movie.mkv', contentType: 'application/zip' }), false, 'archive MIME wins over a misleading MKV filename');
 });
 
 test('Transfer.it MGT pages remain a manual-interaction handoff instead of being treated as files', async () => {
@@ -2114,7 +2115,7 @@ test('HubCloud stream purpose ignores TBOX/worker ZIP mirrors and keeps the veri
       };
       if (url === workerZip) return {
         ok: true, resolvedUrl: url, host: 'edge.workers.dev', statusCode: 206,
-        filename: 'Inkokkadu.2016.2160p.mkv.zip', contentLength: 8_000,
+        filename: 'Inkokkadu.2016.2160p.mkv', contentLength: 8_000,
         contentType: 'application/zip', speedMbps: 120,
       };
       return { ok: false, statusCode: 200, reason: 'not-a-file-response' };
