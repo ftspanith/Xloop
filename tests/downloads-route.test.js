@@ -97,12 +97,17 @@ test('generated-link API mode only falls back to the direct verifier for unconfi
 });
 
 
-test('downloads API routes supported Bypass.City shortlinks through verified direct-file checks', () => {
-  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'routes/downloads.js'), 'utf8');
-  assert.match(source, /isBypassCitySourceUrl\(rawUrl\)/);
-  assert.match(source, /resolveBypassCity\(rawUrl/);
-  assert.match(source, /verifyDownload: verifyDestination/);
-  assert.match(source, /generatedMode/);
+test('downloads API delegates supported shortlinks to the shared verified adapter', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const route = fs.readFileSync(path.join(__dirname, '..', 'routes', 'downloads.js'), 'utf8');
+  const adapter = fs.readFileSync(path.join(__dirname, '..', 'utils', 'shortlink-resolver.js'), 'utf8');
+  assert.match(route, /resolveSupportedShortlink\\(rawUrl/);
+  assert.match(route, /verifyDownload: verifyDestination/);
+  assert.match(route, /generatedMode/);
+  assert.match(adapter, /resolveBypassCity/);
+  assert.match(adapter, /verifyDownload/);
+  assert.match(adapter, /resolveAdlinkflyForm/);
 });
 
 test('AdLinkFly route allowlist is constrained and interactive challenges stop before form submission', () => {
