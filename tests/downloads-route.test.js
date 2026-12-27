@@ -117,3 +117,24 @@ test('AdLinkFly route allowlist is constrained and interactive challenges stop b
   assert.equal(downloadsRouter.isAdlinkflySourceUrl('https://gplinks.co.evil.example/abc'), false);
   assert.equal(downloadsRouter.isAdlinkflySourceUrl('javascript:alert(1)'), false);
 });
+
+
+test('resolver failure details redact generated URLs and token-like values before returning them to the player', () => {
+  const detail = downloadsRouter.sanitizeResolverDetail(new Error(
+    'The destination https://cdn.example/file?id=123&token=super-secret failed; auth=private-token'
+  ));
+  assert.equal(detail.includes('cdn.example'), true);
+  assert.equal(detail.includes('super-secret'), false);
+  assert.equal(detail.includes('private-token'), false);
+  assert.match(detail, /token=\[redacted\]/);
+  assert.match(detail, /auth=\[redacted\]/);
+});
+
+test('resolver failure path records safe provider diagnostics without logging a full source URL', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'routes', 'downloads.js'), 'utf8');
+  assert.match(source, /\[download-resolve\] failed/);
+  assert.match(source, /sourceHost,/);
+  assert.match(source, /probeReason,/);
+  assert.match(source, /candidatesChecked:/);
+  assert.match(source, /\{ detail \}/);
+});
