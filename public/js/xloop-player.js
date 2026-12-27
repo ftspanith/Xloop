@@ -72,6 +72,10 @@
         quality: String(raw.quality || '').slice(0, 24),
         language: String(raw.language || '').slice(0, 32),
         continuityId: String(raw.continuityId || '').slice(0, 96),
+        speedMbps: Math.max(0, Number(raw.speedMbps) || 0),
+        contentLength: Math.max(0, Number(raw.contentLength) || 0),
+        rangeSupported: raw.rangeSupported === true,
+        host: String(raw.host || '').slice(0, 128),
         durationSeconds: Number.isFinite(Number(raw.durationSeconds)) && Number(raw.durationSeconds) > 0
           ? Number(raw.durationSeconds) : null,
         subtitles: subtitles
@@ -112,13 +116,18 @@
     const entries = [payload].concat(Array.isArray(payload.mirrors) ? payload.mirrors : [])
       .map(entry => entry && typeof entry === 'object'
         ? { ...entry, filename: String(entry.filename || fallbackFilename).trim() }
-        : entry);
+        : entry)
+      .filter(Boolean)
+      .sort((a, b) =>
+        (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+        || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
+      );
     const first = entries[0];
     const firstType = resolvedMediaType(first);
     const firstFilename = String(first && first.filename || '').trim().toLowerCase();
     const firstLength = Number(first && first.contentLength) || 0;
     const continuityId = firstFilename && firstLength > 0
-      ? 'resolver-' + hashSourceIdentity(originalUrl || first.resolvedUrl || firstFilename)
+      ? 'resolver-' + hashSourceIdentity(firstFilename + '|' + firstLength + '|' + firstType)
       : '';
     const seen = new Set();
 
@@ -147,20 +156,68 @@
         contentLength > 0 &&
         contentLength === firstLength
       );
+      const speedMbps = Math.max(0, Number(entry.speedMbps) || 0);
+      const baseLabel = String(entry.optionLabel || entry.server || entry.host || ('Verified source ' + (index + 1))).slice(0, 54);
+      const speedText = speedMbps > 0 ? ' · ' + Math.round(speedMbps) + ' Mbps' : '';
       return {
         id: String(entry.option || entry.optionLabel || ('resolved-' + (index + 1))).slice(0, 64),
-        label: String(entry.optionLabel || entry.server || entry.host || ('Verified source ' + (index + 1))).slice(0, 64),
+        label: (baseLabel + speedText).slice(0, 64),
         url: parsed.href,
         type,
         quality: String(entry.quality || '').slice(0, 24),
         language: String(entry.language || '').slice(0, 32),
         continuityId: sameFile ? continuityId : '',
+        speedMbps,
+        contentLength,
+        rangeSupported: true,
+        host: String(entry.host || parsed.hostname).slice(0, 128),
         durationSeconds: null,
         subtitles: []
       };
     }).filter(Boolean);
 
     return normalizeSources(sources);
+  }
+
+  // Combines resolver results from several provider pages and their internal
+  // Cloud/Fast/Instant/Index mirrors. Only verified, range-enabled media is
+  // eligible; the fastest candidate becomes primary.
+  function normalizeResolvedSourceResults(results, originalUrl, filenameHint) {
+    const unique = new Map();
+    (Array.isArray(results) ? results.slice(0, 3) : []).forEach(function (result) {
+      if (!result || result.verified !== true || !result.resolvedUrl) return;
+      const fallbackFilename = String(result.filename || filenameHint || '').trim();
+      const add = function (entry) {
+        if (!entry || entry.verified !== true) return;
+        const url = String(entry.resolvedUrl || entry.url || '').trim();
+        if (!url || unique.has(url)) return;
+        unique.set(url, {
+          ...entry,
+          filename: String(entry.filename || fallbackFilename).trim()
+        });
+      };
+      add(result);
+      (Array.isArray(result.mirrors) ? result.mirrors : []).forEach(add);
+    });
+
+    const candidates = [...unique.values()]
+      .filter(entry => entry.verified === true
+        && (entry.rangeSupported === true || Number(entry.statusCode) === 206)
+        && Boolean(resolvedMediaType({
+          ...entry,
+          filename: String(entry.filename || filenameHint || '').trim()
+        })))
+      .sort((a, b) =>
+        (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+        || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
+      );
+    if (!candidates.length) return [];
+    const primary = candidates[0];
+    return normalizeResolvedSources({
+      ...primary,
+      filename: String(primary.filename || filenameHint || '').trim(),
+      mirrors: candidates.slice(1)
+    }, originalUrl || primary.resolvedUrl, filenameHint);
   }
 
   function isCompatibleFailover(first, second) {
@@ -477,6 +534,48 @@
     }, 3000);
   }
 
+  function updateMirrorPill(state) {
+    if (!state || !state.mirrorPill) return;
+    const source = state.source || state.sources[state.index] || state.sources[0];
+    if (!source) {
+      state.mirrorPill.hidden = true;
+      return;
+    }
+    const backups = state.sources.filter((candidate, index) =>
+      index !== state.index
+      && !state.failedSources.has(index)
+      && isCompatibleFailover(source, candidate)
+    ).length;
+    const speed = Number(source.speedMbps) > 0
+      ? (Number(source.speedMbps) / 8).toFixed(1) + ' MB/s'
+      : 'verified source';
+    state.mirrorPill.textContent = speed + ' · ' + backups + ' backup mirror' + (backups === 1 ? '' : 's') + ' ready';
+    state.mirrorPill.hidden = false;
+  }
+
+  function preconnectBackupSources(state) {
+    if (!state || !document.head || !Array.isArray(state.sources)) return;
+    const primary = state.sources[state.index >= 0 ? state.index : 0];
+    if (!primary || !primary.continuityId) return;
+    let warmed = 0;
+    state.sources.forEach(function (source, index) {
+      if (index === state.index || warmed >= 2 || !isCompatibleFailover(primary, source)) return;
+      try {
+        const origin = new URL(source.url).origin;
+        if (state.preconnectedOrigins.has(origin)) return;
+        state.preconnectedOrigins.add(origin);
+        const hint = document.createElement('link');
+        hint.rel = 'preconnect';
+        hint.href = origin;
+        hint.crossOrigin = 'anonymous';
+        hint.dataset.xloopMirrorPreconnect = '1';
+        document.head.appendChild(hint);
+        state.preconnectNodes.push(hint);
+        warmed += 1;
+      } catch (_) {}
+    });
+  }
+
   function findBackup(state, failedIndex) {
     const failed = state.sources[failedIndex];
     if (!failed || !failed.continuityId) return -1;
@@ -498,6 +597,7 @@
     }
     state.failoverPending = true;
     const currentTime = Number.isFinite(state.video.currentTime) ? state.video.currentTime : 0;
+    updateMirrorPill(state);
     setNotice(state, 'Stream interrupted. Switching to a compatible backup…', 'success');
     startSource(state, nextIndex, { resumeAt: currentTime, automatic: true })
       .catch(function (error) {
@@ -641,9 +741,13 @@
     // Suppress the expected media error emitted while unloading the previous
     // source. Genuine failures are handled after the new source is attached.
     state.changingSource = true;
+    window.clearTimeout(state.waitingTimer);
+    state.waitingTimer = null;
     destroyEngines(state);
     state.index = index;
     state.source = nextSource;
+    updateMirrorPill(state);
+    preconnectBackupSources(state);
     state.networkRetried = false;
     state.mediaRetried = false;
     state.trackWarning = '';
@@ -721,6 +825,7 @@
         '<div class="xlp-stage">',
           '<video class="xlp-video" playsinline preload="metadata" disablepictureinpicture></video>',
           '<div class="xlp-title-overlay" data-player-title></div>',
+          '<div class="xlp-mirror-pill" data-mirror-pill role="status" aria-live="polite" hidden></div>',
           '<div class="xlp-loading" aria-live="polite"><span class="xlp-spinner"></span><span>Preparing stream…</span></div>',
           '<div class="xlp-notice" role="status" aria-live="polite" hidden></div>',
           '<button class="xlp-retry" data-retry type="button" hidden>Retry stream</button>',
@@ -762,6 +867,24 @@
 
   function attachControls(state) {
     const video = state.video;
+    const clearWaitingTimer = function () {
+      window.clearTimeout(state.waitingTimer);
+      state.waitingTimer = null;
+    };
+    const scheduleWaitingRecovery = function () {
+      if (state.closed || state.changingSource || video.paused || video.seeking || (video.currentTime || 0) < 0.5) return;
+      if (state.waitingTimer) return;
+      state.waitingTimer = window.setTimeout(function () {
+        state.waitingTimer = null;
+        if (state.closed || state.changingSource || video.paused || video.seeking) return;
+        const backupIndex = findBackup(state, state.index);
+        if (backupIndex >= 0) {
+          failover(state, 'Playback buffer ran low. Switching to a pre-checked mirror…');
+        } else {
+          recoverStalledStream(state, 'Playback is still stalled. Reconnecting the verified source…');
+        }
+      }, 4800);
+    };
     const togglePlay = function () {
       if (video.paused) {
         video.play().catch(function () { setNotice(state, 'Playback was blocked. Tap Play again.', 'error'); });
@@ -803,15 +926,16 @@
     video.addEventListener('progress', function () { updateTime(state); state.lastProgressAt = Date.now(); });
     video.addEventListener('loadedmetadata', function () { updateTime(state); noteStreamProgress(state); });
     video.addEventListener('playing', function () {
+      clearWaitingTimer();
       setLoading(state, false);
       setNotice(state, state.trackWarning || '', state.trackWarning ? 'error' : '');
       updatePlayButton(state);
       noteStreamProgress(state);
       if (state.retryButton) state.retryButton.hidden = true;
     });
-    video.addEventListener('waiting', function () { setLoading(state, true); if (!state.lastProgressAt) state.lastProgressAt = Date.now(); });
-    video.addEventListener('stalled', function () { setLoading(state, true); if (!state.lastProgressAt) state.lastProgressAt = Date.now(); });
-    video.addEventListener('canplay', function () { setLoading(state, false); noteStreamProgress(state); });
+    video.addEventListener('waiting', function () { setLoading(state, true); if (!state.lastProgressAt) state.lastProgressAt = Date.now(); scheduleWaitingRecovery(); });
+    video.addEventListener('stalled', function () { setLoading(state, true); if (!state.lastProgressAt) state.lastProgressAt = Date.now(); scheduleWaitingRecovery(); });
+    video.addEventListener('canplay', function () { clearWaitingTimer(); setLoading(state, false); noteStreamProgress(state); });
     video.addEventListener('error', function () {
       if (!state.closed && !state.changingSource && state.source && !state.failoverPending) {
         recoverStalledStream(state, 'This stream failed. Reconnecting or switching to a verified backup…');
@@ -994,6 +1118,9 @@
     state.closed = true;
     state.loadToken += 1;
     stopRecoveryWatchdog(state);
+    window.clearTimeout(state.waitingTimer);
+    (state.preconnectNodes || []).forEach(node => { try { node.remove(); } catch (_) {} });
+    state.preconnectNodes = [];
     window.clearTimeout(state.hudTimer);
     window.clearTimeout(state.skipTimer);
     destroyEngines(state);
@@ -1036,6 +1163,7 @@
       notice: wrap.querySelector('.xlp-notice'),
       centerPlay: wrap.querySelector('.xlp-center-play'),
       titleOverlay: wrap.querySelector('[data-player-title]'),
+      mirrorPill: wrap.querySelector('[data-mirror-pill]'),
       playButton: wrap.querySelector('[data-play]'),
       rewindButton: wrap.querySelector('[data-rewind]'),
       forwardButton: wrap.querySelector('[data-forward]'),
@@ -1078,10 +1206,15 @@
       seeking: false,
       closed: false,
       changingSource: false,
-      previousOverflow: document.body ? document.body.style.overflow : ''
+      previousOverflow: document.body ? document.body.style.overflow : '',
+      waitingTimer: null,
+      preconnectNodes: [],
+      preconnectedOrigins: new Set()
     };
     activePlayer = state;
     if (state.titleOverlay) state.titleOverlay.textContent = String(options.title || 'Now playing').slice(0, 160);
+    updateMirrorPill(state);
+    preconnectBackupSources(state);
 
     state.video.controls = false;
     state.video.poster = String(options.poster || '');
@@ -1123,6 +1256,7 @@
     close: close,
     normalizeSources: normalizeSources,
     normalizeResolvedSources: normalizeResolvedSources,
+    normalizeResolvedSourceResults: normalizeResolvedSourceResults,
     inferType: inferType,
     isCompatibleFailover: isCompatibleFailover,
     formatTime: formatTime
