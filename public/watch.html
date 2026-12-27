@@ -22,7 +22,7 @@
   <link rel="stylesheet" href="/css/experience.css?v=xloop-screenshot-polish-2">
   <link rel="stylesheet" href="/css/cinejoy-ui.css?v=cinejoy-nav-cards-1">
   <link rel="stylesheet" href="/css/watch-performance.css?v=xloop-personal-recommendations-20261226-6">
-  <link rel="stylesheet" href="/css/xloop-player.css?v=xloop-cinejoy-gesture-hud-20261226-1">
+  <link rel="stylesheet" href="/css/xloop-player.css?v=xloop-compact-fast-mirror-player-20261228-1">
 </head>
 <body class="watch-body">
 
@@ -146,12 +146,12 @@
       <div class="wp-stream-file-list" id="wpStreamFileList" role="group" aria-label="Available stream files"></div>
       <footer class="wp-stream-dialog-footer">
         <div class="wp-stream-provider-choice">
-          <label for="wpStreamProvider">Source / provider</label>
+          <label for="wpStreamProvider">Source strategy</label>
           <select id="wpStreamProvider" aria-label="Choose source provider"></select>
         </div>
         <div class="wp-stream-start-row">
-          <span id="wpStreamStatus" role="status" aria-live="polite">Select a file, then start streaming.</span>
-          <button id="wpStreamStart" type="button" disabled>Start streaming</button>
+          <span id="wpStreamStatus" role="status" aria-live="polite">Auto checks up to 3 provider pages in parallel and ranks verified mirrors.</span>
+          <button id="wpStreamStart" type="button" disabled>Find fastest &amp; stream</button>
         </div>
       </footer>
     </section>
@@ -186,8 +186,8 @@
 </div>
 
 <script src="/js/app.js?v=xloop-motion-system-20261216-4"></script>
-<script src="/js/xloop-player.js?v=xloop-mkv-track-diagnostics-20261227-1"></script>
-<script src="/js/watch.js?v=xloop-stream-file-hints-20261228-1"></script>
+<script src="/js/xloop-player.js?v=xloop-fastest-mirror-failover-20261228-1"></script>
+<script src="/js/watch.js?v=xloop-auto-fastest-mirrors-20261228-1"></script>
 <script>
   document.getElementById("dlResolveCopyLink")?.addEventListener("click", async () => {
     const link = document.getElementById("dlResolveOpenLink");
