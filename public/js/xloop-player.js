@@ -650,6 +650,13 @@
     destroyEngines(state);
     state.index = index;
     state.source = nextSource;
+    if (state.backupStatus) {
+      const backupCount = state.sources.filter((source, sourceIndex) => sourceIndex !== index && isCompatibleFailover(nextSource, source)).length;
+      const speedLabel = nextSource.speedMbps > 0 ? nextSource.speedMbps + ' Mbps' : 'verified';
+      state.backupStatus.textContent = (opts.automatic ? 'Standby switched · ' : 'Active source · ')
+        + speedLabel + (backupCount ? ' · ' + backupCount + ' compatible backup' + (backupCount === 1 ? '' : 's') : '');
+      state.backupStatus.dataset.backups = String(backupCount);
+    }
     state.networkRetried = false;
     state.mediaRetried = false;
     state.trackWarning = '';
@@ -1003,6 +1010,14 @@
       }
     };
     document.addEventListener('fullscreenchange', state.fullscreenChangeHandler);
+    video.addEventListener('play', showControls);
+    video.addEventListener('pause', keepControlsVisible);
+    video.addEventListener('playing', function () {
+      if (state.backupStatus) state.backupStatus.classList.add('is-playing');
+    });
+    video.addEventListener('waiting', function () {
+      if (state.backupStatus) state.backupStatus.classList.remove('is-playing');
+    });
     state.retryButton.addEventListener('click', function () {
       if (state.closed || !state.source) return;
       state.failedSources.delete(state.index);
