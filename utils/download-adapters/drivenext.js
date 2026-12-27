@@ -388,6 +388,8 @@ function collectVerifiedMirrors(items, limit = 5) {
       contentLength: Number(entry.contentLength) || 0,
       contentType: String(entry.contentType || ''),
       speedMbps: Number(entry.speedMbps) || 0,
+      ...(entry.etag ? { etag: String(entry.etag).slice(0, 256) } : {}),
+      ...(entry.lastModified ? { lastModified: String(entry.lastModified).slice(0, 128) } : {}),
     });
     if (mirrors.length >= limit) break;
   }
