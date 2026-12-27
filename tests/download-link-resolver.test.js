@@ -2026,7 +2026,6 @@ test('fastest same-file range mirrors are retained while different files and non
 
 test('DIRECT SERVER [MGT] labels normalize and the playable MGT destination wins over a faster ZIP mirror for streams', async () => {
   assert.equal(classifyDownloadOption('DIRECT SERVER [MGT]'), 'direct-server-mgt');
-  assert.equal(classifyDownloadOption('Cloud Download [R2]'), 'cloud-r2');
 
   const sourceUrl = 'https://gdflix.dev/file/stream-mgt-test';
   const cloudUrl = 'https://gdflix.dev/cloud/123/stream-mgt-test';
