@@ -7,6 +7,7 @@ const {
 } = require('./download-link-resolver');
 const { isBypassCitySourceUrl, resolveBypassCity } = require('./bypass-city');
 const { resolveAdlinkflyForm, detectInteractiveChallenge } = require('./adlinkfly');
+const { isKnownProviderHost } = require('./parser');
 
 const ADLINKFLY_HOSTS = Object.freeze([
   'gplinks.co', 'gplinks.in', 'gplinks.io', 'gplinks.pro', 'gplinks.com',
@@ -30,6 +31,27 @@ function isAdlinkflySourceUrl(rawUrl) {
   }
 }
 
+// A scraper may already have stored a final provider file URL (for example
+// /file/<opaque-id>). These are not shortlinks or provider landing pages: probe
+// them as files first, then fall back to the page adapter if the URL is HTML.
+function isLikelyDirectProviderFileUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== '80' && parsed.port !== '443') return false;
+    if (!isKnownProviderHost(parsed.hostname)) return false;
+    const pathname = parsed.pathname || '/';
+    const hasFileExtension = /\.(?:mkv|mka|mp4|m4v|avi|mov|webm|mpg|mpeg|m2ts|ts|zip|rar|7z|iso)$/i.test(pathname);
+    const segments = pathname.split('/').filter(Boolean);
+    const hasOpaqueFileRoute = segments.length >= 2
+      && /^(?:file|dl|download|d|f)$/i.test(segments[0])
+      && /^[a-z0-9_-]{4,}$/i.test(segments[1]);
+    return hasFileExtension || hasOpaqueFileRoute;
+  } catch (_) {
+    return false;
+  }
+}
+
 function createShortlinkResolver(dependencies = {}) {
   const isBypassCity = dependencies.isBypassCitySourceUrl || isBypassCitySourceUrl;
   const resolveBypass = dependencies.resolveBypassCity || resolveBypassCity;
@@ -48,6 +70,21 @@ function createShortlinkResolver(dependencies = {}) {
     const verifyDownload = options.verifyDownload || verifyGeneratedDownloadUrl;
     const signal = options.signal;
     let result;
+
+    // Do not send an already-final provider file URL through the provider-page
+    // parser. Verify its file response and range support directly. If it is
+    // actually an HTML landing page, let the normal provider adapter inspect it.
+    if (isLikelyDirectProviderFileUrl(source)) {
+      try {
+        const direct = await verifyDownload(source, {
+          signal,
+          timeoutMs: options.verifyTimeoutMs || options.timeoutMs,
+        });
+        if (direct && direct.verified === true && direct.resolvedUrl) return direct;
+      } catch (error) {
+        if (!error || error.code !== 'NO_WORKING_DOWNLOAD_LINK') throw error;
+      }
+    }
 
     if (isBypassCity(source)) {
       result = await resolveBypass(source, {
@@ -99,6 +136,7 @@ const defaultResolver = createShortlinkResolver();
 module.exports = {
   ADLINKFLY_HOSTS,
   isAdlinkflySourceUrl,
+  isLikelyDirectProviderFileUrl,
   createShortlinkResolver,
   resolveSupportedShortlink: defaultResolver.resolveSupportedShortlink,
 };
