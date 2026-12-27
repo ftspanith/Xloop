@@ -270,7 +270,7 @@ async function startSelectedStream() {
       response = await fetch("/api/downloads/resolve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: link.url }),
+        body: JSON.stringify({ url: link.url, purpose: "stream" }),
         signal: controller.signal,
         cache: "no-store"
       });
