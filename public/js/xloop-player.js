@@ -122,6 +122,22 @@
         (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
         || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
       );
+    const identityKey = entry => {
+      const type = resolvedMediaType(entry);
+      const filename = String(entry && entry.filename || '').trim().toLowerCase();
+      const length = Number(entry && entry.contentLength) || 0;
+      return type && filename && length > 0 ? type + '|' + filename + '|' + length : 'unique|' + String(entry && (entry.resolvedUrl || entry.url) || '');
+    };
+    const identityCounts = new Map();
+    entries.forEach(entry => {
+      const key = identityKey(entry);
+      identityCounts.set(key, (identityCounts.get(key) || 0) + 1);
+    });
+    entries.sort((a, b) =>
+      (identityCounts.get(identityKey(b)) || 0) - (identityCounts.get(identityKey(a)) || 0)
+      || (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+      || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
+    );
     const first = entries[0];
     const firstType = resolvedMediaType(first);
     const firstFilename = String(first && first.filename || '').trim().toLowerCase();
@@ -206,11 +222,23 @@
         && Boolean(resolvedMediaType({
           ...entry,
           filename: String(entry.filename || filenameHint || '').trim()
-        })))
-      .sort((a, b) =>
-        (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
-        || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
-      );
+        })));
+    const identityKey = entry => {
+      const type = resolvedMediaType(entry);
+      const filename = String(entry && (entry.filename || filenameHint) || '').trim().toLowerCase();
+      const length = Number(entry && entry.contentLength) || 0;
+      return type && filename && length > 0 ? type + '|' + filename + '|' + length : 'unique|' + String(entry && entry.resolvedUrl || '');
+    };
+    const identityCounts = new Map();
+    candidates.forEach(entry => {
+      const key = identityKey(entry);
+      identityCounts.set(key, (identityCounts.get(key) || 0) + 1);
+    });
+    candidates.sort((a, b) =>
+      (identityCounts.get(identityKey(b)) || 0) - (identityCounts.get(identityKey(a)) || 0)
+      || (Number(b.speedMbps) || 0) - (Number(a.speedMbps) || 0)
+      || (Number(a.probeDurationMs) || 0) - (Number(b.probeDurationMs) || 0)
+    );
     if (!candidates.length) return [];
     const primary = candidates[0];
     return normalizeResolvedSources({
