@@ -218,7 +218,6 @@ router.post('/resolve', async (req, res) => {
       ...(upstreamStatusCode ? { providerStatusCode: upstreamStatusCode } : {}),
       ...(Number(error && error.pagesVisited) > 0 ? { pagesVisited: Math.min(100, Number(error.pagesVisited)) } : {}),
       ...(Number(error && error.candidatesChecked) > 0 ? { candidatesChecked: Math.min(200, Number(error.candidatesChecked)) } : {}),
-      ...(status === 429 && upstreamStatusCode ? { providerStatusCode: upstreamStatusCode } : {}),
       ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
       ...(adDiagnostics.length ? { adDiagnostics } : {}),
     });
