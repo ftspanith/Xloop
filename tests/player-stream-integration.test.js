@@ -55,3 +55,54 @@ test('stream picker passes the scraper filename when a resolved provider URL is 
   assert.match(playerJs, /function normalizeResolvedSources\(payload, originalUrl, filenameHint\)/);
   assert.match(watchHtml, /xloop-stream-file-hints-20261228-1/);
 });
+
+
+test('resolved sources expose speed labels and only compatible same-file range mirrors become failover candidates', () => {
+  const player = require('../public/js/xloop-player');
+  const payload = {
+    verified: true,
+    resolvedUrl: 'https://cdn-a.example/movie-token',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'Movie.2026.1080p.mkv',
+    contentLength: 1024,
+    contentType: 'application/octet-stream',
+    etag: 'file-etag-1',
+    speedMbps: 80,
+    mirrors: [
+      { resolvedUrl: 'https://cdn-b.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 1024, contentType: 'application/octet-stream', etag: 'file-etag-1', speedMbps: 60 },
+      { resolvedUrl: 'https://cdn-c.example/different-file', verified: true, statusCode: 206, rangeSupported: true, filename: 'Other.Movie.mkv', contentLength: 1024, contentType: 'application/octet-stream', etag: 'other-etag', speedMbps: 90 },
+      { resolvedUrl: 'https://cdn-d.example/no-range', verified: true, statusCode: 200, rangeSupported: false, filename: 'Movie.2026.1080p.mkv', contentLength: 1024, contentType: 'application/octet-stream', etag: 'file-etag-1', speedMbps: 100 }
+    ]
+  };
+  const sources = player.normalizeResolvedSources(payload, 'https://gdflix.dev/file/opaque', 'Movie.2026.1080p.mkv');
+  assert.equal(sources.length, 2);
+  assert.equal(sources[0].speedMbps, 80);
+  assert.equal(sources[1].speedMbps, 60);
+  assert.equal(player.isCompatibleFailover(sources[0], sources[1]), true);
+});
+
+test('opaque primary stream type uses only the scraper filename hint and does not copy it onto other mirrors', () => {
+  const player = require('../public/js/xloop-player');
+  const payload = {
+    verified: true,
+    resolvedUrl: 'https://cdn-a.example/opaque-primary',
+    statusCode: 206,
+    rangeSupported: true,
+    contentLength: 2048,
+    contentType: 'application/octet-stream',
+    mirrors: [{ resolvedUrl: 'https://cdn-b.example/opaque-backup', verified: true, statusCode: 206, rangeSupported: true, contentLength: 2048, contentType: 'application/octet-stream' }]
+  };
+  const sources = player.normalizeResolvedSources(payload, 'https://gdflix.dev/file/id', 'Episode.S01E01.mkv');
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].type, 'mkv');
+});
+
+test('player controls auto-hide, retain fullscreen close control and fail over before retrying a stalled source', () => {
+  assert.match(playerJs, /controls-hidden/);
+  assert.match(playerJs, /xlp-close-inside/);
+  assert.match(playerJs, /requestFullscreen/);
+  assert.match(playerJs, />= 8000/);
+  assert.match(playerJs, /Switching to the fastest verified backup/);
+  assert.match(watchHtml, /xloop-fastest-mirrors-controls-20261228-1/);
+});
