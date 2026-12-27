@@ -368,12 +368,48 @@ function hasGatedDriveNextAction(html) {
   });
   return gated;
 }
-function collectVerifiedMirrors(items, limit = 5) {
-  const seen = new Set();
+function mirrorFileKind(entry) {
+  const mime = String(entry && entry.contentType || '').split(';')[0].trim().toLowerCase();
+  const filename = String(entry && (entry.filename || entry.resolvedUrl) || '');
+  let pathname = filename;
+  try { pathname = new URL(filename).pathname; } catch (_) {}
+  pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
+  if (/matroska/.test(mime) || /\\.(?:mkv|mka)$/.test(pathname)) return 'mkv';
+  if (mime === 'video/webm' || /\\.webm$/.test(pathname)) return 'webm';
+  if (/video\\/(?:mp4|quicktime)/.test(mime) || /\\.(?:mp4|m4v|mov)$/.test(pathname)) return 'mp4';
+  if (/mpegurl/.test(mime) || /\\.m3u8$/.test(pathname)) return 'hls';
+  if (/dash\\+xml/.test(mime) || /\\.mpd$/.test(pathname)) return 'dash';
+  return '';
+}
+
+function isCompatibleVerifiedMirror(primary, candidate) {
+  if (!primary || !candidate || candidate.verified !== true || primary.verified !== true) return false;
+  if (!(primary.rangeSupported === true || Number(primary.statusCode) === 206)
+      || !(candidate.rangeSupported === true || Number(candidate.statusCode) === 206)) return false;
+  const primarySize = Number(primary.contentLength) || 0;
+  const candidateSize = Number(candidate.contentLength) || 0;
+  if (!primarySize || primarySize !== candidateSize) return false;
+  const primaryKind = mirrorFileKind(primary);
+  if (!primaryKind || primaryKind !== mirrorFileKind(candidate)) return false;
+  const primaryEtag = String(primary.etag || '').trim();
+  const candidateEtag = String(candidate.etag || '').trim();
+  if (primaryEtag && candidateEtag) return primaryEtag === candidateEtag;
+  const primaryName = String(primary.filename || '').trim().toLowerCase();
+  const candidateName = String(candidate.filename || '').trim().toLowerCase();
+  if (!primaryName || primaryName !== candidateName) return false;
+  const primaryModified = String(primary.lastModified || '').trim();
+  const candidateModified = String(candidate.lastModified || '').trim();
+  return !(primaryModified && candidateModified && primaryModified !== candidateModified);
+}
+
+function collectVerifiedMirrors(items, limit = 2) {
+  const ordered = (items || []).map(item => item && item.result ? item.result : item).filter(Boolean);
+  const primary = ordered[0];
+  if (!primary) return [];
+  const seen = new Set([String(primary.resolvedUrl || '')]);
   const mirrors = [];
-  for (const item of items || []) {
-    const entry = item && item.result ? item.result : item;
-    if (!entry || !entry.resolvedUrl || seen.has(entry.resolvedUrl)) continue;
+  for (const entry of ordered.slice(1)) {
+    if (!entry.resolvedUrl || seen.has(entry.resolvedUrl) || !isCompatibleVerifiedMirror(primary, entry)) continue;
     seen.add(entry.resolvedUrl);
     mirrors.push({
       option: String(entry.option || ''),
@@ -391,7 +427,7 @@ function collectVerifiedMirrors(items, limit = 5) {
       ...(entry.etag ? { etag: String(entry.etag).slice(0, 256) } : {}),
       ...(entry.lastModified ? { lastModified: String(entry.lastModified).slice(0, 128) } : {}),
     });
-    if (mirrors.length >= limit) break;
+    if (mirrors.length >= Math.max(0, Math.min(2, Number(limit) || 2))) break;
   }
   return mirrors;
 }
