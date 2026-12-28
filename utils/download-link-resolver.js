@@ -32,8 +32,8 @@ const DEFAULT_BASE_DOMAINS = [
 ];
 const DEFAULT_GDFLIX_ACTIVE_DOMAIN = 'new12.gdflix.io';
 const HUBCLOUD_SOURCE_DOMAIN_ALIASES = Object.freeze({
+  // Current official host after the .foo redirect stops resolving in some DNS environments.
   'hubcloud.foo': 'hubcloud.mov',
-  'hubcloud.ist': 'hubcloud.mov',
 });
 const DEFAULT_INTERMEDIATE_DOMAINS = [
   'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
@@ -236,7 +236,8 @@ function canonicalizeKnownProviderUrl(rawValue, options = {}) {
     options.gdflixActiveDomain || process.env.GDFLIX_ACTIVE_DOMAIN || DEFAULT_GDFLIX_ACTIVE_DOMAIN
   );
 
-  if (sourceHost === 'gdflix.dev'
+  if (options.allowGdflixAlias !== false
+      && sourceHost === 'gdflix.dev'
       && activeGdflixDomain
       && isHostWithinAnyDomain(activeGdflixDomain, baseDomains)) {
     parsed.hostname = activeGdflixDomain;
@@ -2523,6 +2524,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
     const initial = canonicalizeKnownProviderUrl(rawUrl, {
       baseDomains,
       intermediateDomains,
+      allowGdflixAlias: false,
     });
     const sourceProvider = isDriveNextHost(initial.hostname)
       ? 'drivenext'
@@ -2544,6 +2546,7 @@ async function withHubCloudProbeLock(rawUrl, task) {
     const visited = new Set();
     let pageRedirects = 0;
     let candidateCount = 0;
+    let activeGdflixDomainFallbackAttempted = false;
     emitStep({
       pct: 24,
       label: 'Opening Page',
@@ -2570,6 +2573,19 @@ async function withHubCloudProbeLock(rawUrl, task) {
       ensureActive();
       const status = Number(response.statusCode) || 0;
       const headers = response.headers || {};
+
+      if (status === 403 && current.hostname === 'gdflix.dev' && !activeGdflixDomainFallbackAttempted) {
+        const activeDomain = canonicalizeKnownProviderUrl(current, {
+          baseDomains,
+          intermediateDomains,
+        });
+        if (activeDomain.hostname !== current.hostname && !visited.has(activeDomain.href)) {
+          activeGdflixDomainFallbackAttempted = true;
+          current = activeDomain;
+          pageRedirects += 1;
+          continue;
+        }
+      }
 
       if ([301, 302, 303, 307, 308].includes(status)) {
         const location = headers.location || headers.Location;
