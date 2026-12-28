@@ -81,6 +81,12 @@ test('manual GPLinks step errors are explicit and do not expose nonce or cookie 
   assert.equal(error.reason, 'GPLINKS_STEP_FLOW_REQUIRED');
   assert.equal(error.requiredSteps, 2);
   assert.equal(error.estimatedWaitSeconds, 60);
+  assert.deepEqual(error.diagnostics, {
+    provider: 'gplinks',
+    reason: 'GPLINKS_STEP_FLOW_REQUIRED',
+    requiredSteps: 2,
+    estimatedWaitSeconds: 60,
+  });
   assert.match(error.message, /does not submit synthetic ad-impression counts/i);
   assert.match(error.message, /erase provider cookies/i);
   assert.equal(error.message.includes('private-nonce-value-123'), false);
