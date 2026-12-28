@@ -4,6 +4,11 @@ const cheerio = require('cheerio');
 const { existsSync } = require('node:fs');
 const { resolveAdlinkflyForm } = require('./adlinkfly');
 const {
+  inspectGplinksStepFlow,
+  inspectGplinksRuntimeInPage,
+  createGplinksStepInteractionError,
+} = require('./gplinks');
+const {
   requestHtmlPage,
   verifyGeneratedDownloadUrl,
   lookupPublicAddresses,
@@ -1388,6 +1393,17 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
         const success = await verifyCandidates(candidates, sourceUrl, options, attempted);
         if (success) return success;
 
+        const gplinksRuntime = await page.evaluate(inspectGplinksRuntimeInPage).catch(() => null);
+        if (gplinksRuntime && gplinksRuntime.requiresStepFlow) {
+          emitStep({
+            pct: 52,
+            label: 'GPLinks Step Required',
+            status: 'GPLinks requires its own timed provider step. Complete it on the original provider page to continue.',
+            quoteKey: 'shortlink',
+          });
+          throw createGplinksStepInteractionError(gplinksRuntime);
+        }
+
         const action = await page.evaluate(runPageAutomationStep, buildPageConfig(new URL(currentUrl).hostname)).catch(() => ({ status: 'waiting' }));
         let currentHost = host;
         try { currentHost = new URL(currentUrl).hostname; } catch (_) {}
@@ -1571,6 +1587,20 @@ async function resolveIndianShortlink(rawUrl, options = {}) {
       const candidates = extractPageCandidates(response && response.body, staticUrl);
       const staticSuccess = await verifyCandidates(candidates, sourceUrl, options, attempted);
       if (staticSuccess) return staticSuccess;
+
+      const gplinksFlow = inspectGplinksStepFlow(
+        response && (response.url || response.finalUrl) || staticUrl,
+        response && response.body
+      );
+      if (gplinksFlow && gplinksFlow.requiresStepFlow) {
+        emitStep({
+          pct: 52,
+          label: 'GPLinks Step Required',
+          status: 'GPLinks requires its own timed provider step. Complete it on the original provider page to continue.',
+          quoteKey: 'shortlink',
+        });
+        throw createGplinksStepInteractionError(gplinksFlow);
+      }
 
       const nextHop = candidates.find(item =>
         item && item.href && !seenStatic.has(item.href) && isIndianShortlinkSourceUrl(item.href)
