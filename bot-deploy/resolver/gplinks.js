@@ -85,6 +85,12 @@ function createGplinksStepInteractionError(info = {}) {
   error.reason = 'GPLINKS_STEP_FLOW_REQUIRED';
   if (steps) error.requiredSteps = steps;
   if (wait) error.estimatedWaitSeconds = wait;
+  error.diagnostics = {
+    provider: 'gplinks',
+    reason: 'GPLINKS_STEP_FLOW_REQUIRED',
+    ...(steps ? { requiredSteps: steps } : {}),
+    ...(wait ? { estimatedWaitSeconds: wait } : {}),
+  };
   return error;
 }
 
