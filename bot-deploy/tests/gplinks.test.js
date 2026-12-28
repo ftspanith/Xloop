@@ -91,14 +91,13 @@ test('FakePE progress step returns interaction diagnostics without posting, wait
 });
 
 test('FakePE direct links also require browser interaction and redact all nonce/cookie values', async () => {
-  const result = await resolveGplinks('https://fakepe.com/landing', {
-    requestPage: async () => ({
-      statusCode: 200,
-      body: '<script>window.gpfConfig={nonce:"DO_NOT_RETURN",steps:1}; document.cookie="DO_NOT_RETURN_COOKIE";</script>',
-    }),
-  });
   await assert.rejects(
-    () => Promise.resolve(result),
+    () => resolveGplinks('https://fakepe.com/landing', {
+      requestPage: async () => ({
+        statusCode: 200,
+        body: '<script>window.gpfConfig={nonce:"DO_NOT_RETURN",steps:1}; document.cookie="DO_NOT_RETURN_COOKIE";</script>',
+      }),
+    }),
     error => error.code === 'PROVIDER_INTERACTION_REQUIRED'
       && error.diagnostics.requiredWaitSeconds === 30
       && !JSON.stringify(error.diagnostics).includes('DO_NOT_RETURN')
