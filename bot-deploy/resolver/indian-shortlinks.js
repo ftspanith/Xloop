@@ -4,6 +4,7 @@ const cheerio = require('cheerio');
 const { existsSync } = require('node:fs');
 const { resolveAdlinkflyForm } = require('./adlinkfly');
 const {
+  isGplinksFlowHost,
   inspectGplinksStepFlow,
   inspectGplinksRuntimeInPage,
   createGplinksStepInteractionError,
@@ -1365,6 +1366,7 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
       if (typeof page.setDefaultNavigationTimeout === 'function') page.setDefaultNavigationTimeout(Math.min(15000, timeoutMs));
       const host = sourceHost;
       const config = buildPageConfig(host);
+      if (isGplinksFlowHost(host)) config.hookTimers = false;
       await page.evaluateOnNewDocument(installPageHooksInContext, config);
       await installRequestGuard(page, options);
       page.on('response', async response => {
