@@ -7,6 +7,7 @@ const {
   isPublicIpAddress,
   isHostWithinDomain,
   normalizeHttpsUrl,
+  canonicalizeKnownProviderUrl,
   extractDownloadOptions,
   extractIndexCandidates,
   classifyDownloadOption,
@@ -28,6 +29,9 @@ const {
   extractDriveNextPackLinks,
   extractTmbCloudPackLinks,
   classifyResolverSource,
+  parseRetryAfterMs,
+  createUpstreamResponseError,
+  isPlayableMediaResult,
 } = require('../utils/download-link-resolver');
 
 const publicLookup = async () => [{ address: '8.8.8.8', family: 4 }];
@@ -47,6 +51,35 @@ test('rotating GDFlix source domains and subdomains are accepted without lookali
   assert.equal(isHostWithinDomain('gdflix.vip', 'gdflix.vip'), true);
   assert.equal(isHostWithinDomain('gdflix.vip.evil.example', 'gdflix.vip'), false);
   assert.equal(isHostWithinDomain('notgdflix.vip', 'gdflix.vip'), false);
+});
+
+test('Retry-After accepts seconds and HTTP dates without unbounded waits', () => {
+  const now = Date.parse('2026-12-27T00:00:00.000Z');
+  assert.equal(parseRetryAfterMs({ 'retry-after': '12' }, now), 12_000);
+  assert.equal(parseRetryAfterMs({ 'Retry-After': 'Sun, 27 Dec 2026 00:00:20 GMT' }, now), 20_000);
+  assert.equal(parseRetryAfterMs({ 'retry-after': '99999' }, now), 15 * 60_000);
+  assert.equal(parseRetryAfterMs({}, now), 0);
+});
+
+test('provider HTTP 429 is surfaced as PROVIDER_RATE_LIMITED with its retry hint', () => {
+  const error = createUpstreamResponseError('GDFlix returned', {
+    statusCode: 429,
+    headers: { 'retry-after': '18' },
+  });
+  assert.equal(error.code, 'PROVIDER_RATE_LIMITED');
+  assert.equal(error.statusCode, 429);
+  assert.equal(error.retryAfterMs, 18_000);
+  assert.match(error.message, /429/);
+});
+
+test('non-rate-limit upstream status retains the generic upstream classification', () => {
+  const error = createUpstreamResponseError('HubCloud returned', {
+    statusCode: 503,
+    headers: {},
+  });
+  assert.equal(error.code, 'UPSTREAM_STATUS');
+  assert.equal(error.statusCode, 503);
+  assert.equal(error.retryAfterMs, undefined);
 });
 
 test('private, loopback, link-local, reserved and non-IP DNS results are blocked', () => {
@@ -88,6 +121,75 @@ test('Instant DL, Fast DL, Cloud and Index options are extracted as separate typ
   assert.equal(classifyDownloadOption('Cloud Download R2'), 'cloud-r2');
   assert.equal(classifyDownloadOption('FSL V2 R2'), 'fsl-v2-r2');
   assert.equal(classifyDownloadOption('Direct Server MGT'), 'direct-server-mgt');
+});
+
+test('GDFlix option parser prefers a published data target when href is a placeholder', () => {
+  const found = extractDownloadOptions(
+    '<a href="#" data-href="/wfile/index-one" class="btn">GD Index Links</a>',
+    'https://gdflix.dev/file/sample'
+  );
+  assert.equal(found.length, 1);
+  assert.equal(found[0].optionType, 'index');
+  assert.equal(found[0].href, 'https://gdflix.dev/wfile/index-one');
+});
+
+test('GDFlix index parser reads data-download-url and onclick targets behind placeholder hrefs', () => {
+  const found = extractIndexCandidates([
+    '<a href="#" data-download-url="/files/Movie.2026.mkv">Movie.2026.mkv</a>',
+    '<button href="#" onclick="window.open(\'/files/Episode.2026.mkv\')">Episode.2026.mkv</button>',
+  ].join(''), 'https://gdflix.dev/wfile/index-one');
+  assert.deepEqual(found.map(item => item.href), [
+    'https://gdflix.dev/files/Movie.2026.mkv',
+    'https://gdflix.dev/files/Episode.2026.mkv',
+  ]);
+});
+
+test('GDFlix Index listing with href placeholders resolves a published, verified file', async () => {
+  const requestedPages = [];
+  const probed = [];
+  const sourceUrl = 'https://gdflix.dev/file/index-placeholder';
+  const indexUrl = 'https://gdflix.dev/wfile/index-one';
+  const fileUrl = 'https://gdflix.dev/files/Movie.2026.1080p.HEVC.mkv';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.dev',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requestedPages.push(url);
+      if (url === sourceUrl) {
+        return htmlPage('<a href="#" data-href="/wfile/index-one" class="btn">GD Index Links</a>');
+      }
+      if (url === indexUrl) {
+        return htmlPage('<a href="#" data-download-url="/files/Movie.2026.1080p.HEVC.mkv" class="file-entry">Movie.2026.1080p.HEVC.mkv</a>');
+      }
+      throw new Error('Unexpected provider page: ' + url);
+    },
+    probeDownload: async url => {
+      probed.push(url);
+      assert.equal(url, fileUrl);
+      return {
+        ok: true,
+        statusCode: 206,
+        resolvedUrl: 'https://cdn.example/Movie.2026.1080p.HEVC.mkv?token=temporary',
+        host: 'cdn.example',
+        filename: 'Movie.2026.1080p.HEVC.mkv',
+        contentLength: 3_000_000_000,
+        contentType: 'video/x-matroska',
+        speedMbps: 42,
+      };
+    },
+  });
+
+  const result = await resolver.resolve(sourceUrl);
+  assert.equal(result.verified, true);
+  assert.equal(result.option, 'index');
+  assert.equal(result.resolvedUrl, 'https://cdn.example/Movie.2026.1080p.HEVC.mkv?token=temporary');
+  assert.deepEqual(requestedPages, [
+    sourceUrl,
+    indexUrl,
+    indexUrl + '?type=2',
+    indexUrl + '?type=3',
+  ]);
+  assert.deepEqual(probed, [fileUrl]);
 });
 
 test('the sample GDFlix .vip link resolves only a selected, verified page option', async () => {
@@ -335,7 +437,12 @@ test('Index link opens its listing page and verifies a file link found there', a
   const result = await resolver.resolve(pageUrl);
   assert.equal(result.option, 'index');
   assert.equal(result.resolvedUrl, fileUrl);
-  assert.deepEqual(requested, [pageUrl, indexUrl]);
+  assert.deepEqual(requested, [
+    pageUrl,
+    indexUrl,
+    indexUrl + '?type=2',
+    indexUrl + '?type=3',
+  ]);
 });
 
 test('verified Instant DL is preferred over a faster Index result and returns its final redirect URL', async () => {
@@ -499,7 +606,28 @@ test('download verification accepts chunked binary file bodies without Content-L
   assert.equal(responseLooksLikeDownload(200, {
     'content-type': 'video/mp4',
     'transfer-encoding': 'chunked',
-  }, Buffer.alloc(1024, 1)), false, 'inline media should not be treated as a direct download');
+  }, Buffer.alloc(1024, 1)), false, 'inline media without a range response is not eligible');
+
+  const mp4Sample = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  assert.equal(responseLooksLikeDownload(206, {
+    'content-type': 'video/mp4',
+    'content-range': 'bytes 0-11/1200000',
+    'content-length': '12',
+  }, mp4Sample), true, 'inline MP4 with a valid Content-Range should pass');
+
+  const webmSample = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x86, 0x81]);
+  assert.equal(responseLooksLikeDownload(206, {
+    'content-type': 'video/webm',
+    'content-range': 'bytes 0-7/1200000',
+    'content-length': '8',
+    'content-disposition': 'inline; filename="movie.webm"',
+  }, webmSample), true, 'inline WebM with a valid Content-Range should pass');
+
+  assert.equal(responseLooksLikeDownload(206, {
+    'content-type': 'video/mp4',
+    'content-range': 'bytes 0-11/1200000',
+    'content-length': '12',
+  }, Buffer.from('<html>error')), false, 'HTML bodies must not pass as ranged media');
   assert.equal(responseLooksLikeDownload(200, {
     'content-type': 'video/mp4',
     'content-disposition': 'attachment; filename="movie.mkv"',
@@ -810,6 +938,27 @@ test('HubCloud resolves the real /drive page script link and extracts the publis
   assert.equal(classifyResolverSource('hubcloud.ist', ['gdflix.vip'], ['hubcloud.ist']), 'hubcloud');
   assert.equal(classifyResolverSource('hubcloud.mov', ['gdflix.vip'], ['hubcloud.mov']), 'hubcloud');
   assert.equal(classifyResolverSource('itsfriday.apexes.workers.dev', ['gdflix.vip'], ['hubcloud.ist']), 'itsfriday');
+});
+
+test('HubCloud recognizes 10Gbps Cloud labels and gives them first-priority tie-break preference', () => {
+  const page = 'https://hubcloud.ist/vcloud/10gbpscloud';
+  const html = '<div class="card"><div class="card-body"><h2>10Gbps Cloud</h2><a href="https://10gbpscloud.example/file/movie.mkv">Download File</a></div></div>';
+  const items = extractHubCloudServerLinks(html, page);
+  assert.ok(items.some(item => item.optionType === '10gbps-cloud' && item.label === '10Gbps Cloud'));
+  assert.equal(getHubCloudServerPriority('10Gbps Cloud'), 0);
+  assert.equal(getHubCloudServerPriority('Cloud 10 Gbps'), 0);
+});
+
+test('HubCloud identifies FastZip as a verified mirror option without treating it as a new source host', () => {
+  const page = 'https://hubcloud.ist/vcloud/fastzip';
+  const html = [
+    '<div class="card"><div class="card-body"><h2>FastZip</h2><a class="btn btn-success" href="https://fastzip.example/file/movie.mp4">Download File</a></div></div>',
+    '<div class="card"><div class="card-body"><h2>Instant 10Gbps</h2><a href="https://instant10.example/file/movie.mp4">Download File</a></div></div>',
+  ].join('');
+  const items = extractHubCloudServerLinks(html, page);
+  assert.ok(items.some(item => item.optionType === 'fastzip' && item.label === 'FastZip'));
+  assert.ok(items.some(item => item.optionType === 'instant-10gbps'));
+  assert.equal(getHubCloudServerPriority('FastZip'), 4);
 });
 
 test('HubCloud download page exposes S3, Cloudflare Storage, CF Worker, FSLv2, FastDL and HubCDN mirrors', () => {
@@ -1407,6 +1556,9 @@ test('GDFlix button pointing to HubCloud resolves nested mirrors and preserves p
           resolvedUrl: url,
           host: new URL(url).hostname,
           redirects: 0,
+          statusCode: 206,
+          rangeSupported: true,
+          filename: 'Sample.Movie.2026.1080p.WEB-DL.mkv',
           contentLength: 2_630_667_468,
           contentType: 'video/x-matroska',
           speedMbps: url === r2 ? 95.5 : 42.1,
@@ -1421,9 +1573,8 @@ test('GDFlix button pointing to HubCloud resolves nested mirrors and preserves p
   assert.equal(result.resolvedUrl, r2);
   assert.equal(result.filename, 'Sample.Movie.2026.1080p.WEB-DL.mkv');
   assert.equal(result.pageSize, '2.45GB');
-  assert.ok(Array.isArray(result.mirrors) && result.mirrors.length === 2);
-  assert.equal(result.mirrors[0].resolvedUrl, r2);
-  assert.equal(result.mirrors[1].resolvedUrl, fsl);
+  assert.ok(Array.isArray(result.mirrors) && result.mirrors.length === 1);
+  assert.equal(result.mirrors[0].resolvedUrl, fsl);
 });
 
 test('GDFlix propagates PROVIDER_INTERACTION_REQUIRED when nested DriveNext hits AdsGate', async () => {
@@ -1854,4 +2005,219 @@ test('TMBCloud /drivepacks/ extracts /download/ episodes and Turnstile files rep
     resolver.resolve('https://tmbcloud.dev/drivepacks/P1'),
     err => err && err.code === 'PROVIDER_INTERACTION_REQUIRED' && /TMBCloud/i.test(err.message)
   );
+});
+
+
+test('fastest same-file range mirrors are retained while different files and non-range options are rejected', () => {
+  const { sameVerifiedMediaFile, collectCompatibleMirrors, fastestWithCompatibleMirrors } = require('../utils/download-link-resolver');
+  const primary = { resolvedUrl: 'https://cdn-a.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 30 };
+  const fastBackup = { resolvedUrl: 'https://cdn-b.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 75 };
+  const secondBackup = { resolvedUrl: 'https://cdn-c.example/movie-token', verified: true, statusCode: 206, rangeSupported: true, filename: 'Movie.2026.1080p.mkv', contentLength: 4096, contentType: 'application/octet-stream', etag: 'etag-movie', speedMbps: 50 };
+  const wrongFile = { ...fastBackup, resolvedUrl: 'https://cdn-d.example/other', filename: 'Other.Movie.mkv', etag: 'etag-other', speedMbps: 120 };
+  const noRange = { ...fastBackup, resolvedUrl: 'https://cdn-e.example/no-range', statusCode: 200, rangeSupported: false, speedMbps: 100 };
+  assert.equal(sameVerifiedMediaFile(primary, fastBackup), true);
+  assert.equal(sameVerifiedMediaFile(primary, wrongFile), false);
+  assert.equal(sameVerifiedMediaFile(primary, noRange), false);
+  assert.deepEqual(collectCompatibleMirrors(primary, [wrongFile, secondBackup, noRange, fastBackup]).map(x => x.resolvedUrl), [fastBackup.resolvedUrl, secondBackup.resolvedUrl]);
+  const ranked = fastestWithCompatibleMirrors([primary, secondBackup, fastBackup, wrongFile]);
+  assert.equal(ranked.resolvedUrl, fastBackup.resolvedUrl);
+  assert.deepEqual(ranked.mirrors.map(x => x.resolvedUrl), [secondBackup.resolvedUrl, primary.resolvedUrl].filter(Boolean));
+});
+
+
+test('DIRECT SERVER [MGT] labels normalize and the playable MGT destination wins over a faster ZIP mirror for streams', async () => {
+  assert.equal(classifyDownloadOption('DIRECT SERVER [MGT]'), 'direct-server-mgt');
+
+  const sourceUrl = 'https://gdflix.dev/file/stream-mgt-test';
+  const cloudUrl = 'https://gdflix.dev/cloud/123/stream-mgt-test';
+  const archiveUrl = 'https://cloud-dl.example.workers.dev/opaque/archive-token';
+  const mgtUrl = 'https://west.indexserver.shop/generated/Movie.2026.1080p.mkv';
+  const page = [
+    '<a href="' + cloudUrl + '">FAST CLOUD / QUICK DL</a>',
+    '<a href="' + mgtUrl + '">DIRECT SERVER [MGT]</a>',
+  ].join('');
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.dev',
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === sourceUrl) return htmlPage(page);
+      if (url === cloudUrl) return htmlPage('<a class="btn" href="' + archiveUrl + '">Cloud Resume Download</a>');
+      throw new Error('Unexpected GDFlix page: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === archiveUrl) return {
+        ok: true, resolvedUrl: url, host: 'cloud-dl.example.workers.dev',
+        statusCode: 206, filename: 'Movie.2026.1080p.mkv.zip',
+        contentLength: 5000, contentType: 'application/zip', speedMbps: 90,
+      };
+      if (url === mgtUrl) return {
+        ok: true, resolvedUrl: url, host: 'west.indexserver.shop',
+        statusCode: 206, filename: 'Movie.2026.1080p.mkv',
+        contentLength: 4000, contentType: 'video/x-matroska', speedMbps: 25,
+      };
+      return { ok: false, statusCode: 200, reason: 'not-a-file-response' };
+    },
+  });
+
+  const downloadResult = await resolver.resolve(sourceUrl);
+  assert.equal(downloadResult.contentType, 'application/zip', 'normal download flow may still return an archive');
+  const streamResult = await resolver.resolve(sourceUrl, { purpose: 'stream' });
+  assert.equal(streamResult.option, 'direct-server-mgt');
+  assert.equal(streamResult.resolvedUrl, mgtUrl);
+  assert.equal(streamResult.contentType, 'video/x-matroska');
+  assert.equal(isPlayableMediaResult(streamResult), true);
+  assert.equal(isPlayableMediaResult({ filename: 'Movie.mkv.zip', contentType: 'application/zip' }), false);
+  assert.equal(isPlayableMediaResult({ filename: 'Movie.mkv', contentType: 'application/zip' }), false, 'archive MIME wins over a misleading MKV filename');
+});
+
+test('Transfer.it MGT pages remain a manual-interaction handoff instead of being treated as files', async () => {
+  const sourceUrl = 'https://gdflix.dev/file/transfer-it-mgt';
+  const transferUrl = 'https://transfer.it/t/sample-transfer';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.dev',
+    lookupAddresses: publicLookup,
+    requestPage: async url => url === sourceUrl
+      ? htmlPage('<a href="' + transferUrl + '">DIRECT SERVER [MGT]</a>')
+      : htmlPage('<html>provider source</html>'),
+    probeDownload: async url => url === transferUrl
+      ? { ok: false, statusCode: 200, reason: 'not-a-file-response' }
+      : { ok: false, statusCode: 200, reason: 'not-a-file-response' },
+  });
+
+  await assert.rejects(
+    () => resolver.resolve(sourceUrl, { purpose: 'stream' }),
+    error => error.code === 'PROVIDER_INTERACTION_REQUIRED'
+      && /Transfer\.it/.test(error.message)
+  );
+});
+
+test('HubCloud stream purpose ignores TBOX/worker ZIP mirrors and keeps the verified FSL MKV', async () => {
+  const source = 'https://hubcloud.ist/drive/sample-stream';
+  const generator = 'https://gamerxyt.com/hubcloud.php';
+  const fsl = 'https://r2.example/hub/movie.mkv';
+  const workerZip = 'https://edge.workers.dev/download/movie.mkv.zip';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.ist'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === source) return htmlPage('<a href="' + generator + '">Generate Direct Download Link</a>');
+      if (url === generator) return htmlPage([
+        '<div class="card"><div class="card-body"><h2>FSL Server</h2><a class="btn btn-success btn-lg h6" href="' + fsl + '">Download File</a></div></div>',
+        '<div class="card"><div class="card-body"><h2>CF Worker</h2><a class="btn btn-success btn-lg h6" href="' + workerZip + '">Download File</a></div></div>',
+      ].join(''));
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => {
+      if (url === fsl) return {
+        ok: true, resolvedUrl: url, host: 'r2.example', statusCode: 206,
+        filename: 'Inkokkadu.2016.2160p.mkv', contentLength: 14_000,
+        contentType: 'video/x-matroska', speedMbps: 35,
+      };
+      if (url === workerZip) return {
+        ok: true, resolvedUrl: url, host: 'edge.workers.dev', statusCode: 206,
+        filename: 'Inkokkadu.2016.2160p.mkv', contentLength: 8_000,
+        contentType: 'application/zip', speedMbps: 120,
+      };
+      return { ok: false, statusCode: 200, reason: 'not-a-file-response' };
+    },
+  });
+
+  const result = await resolver.resolve(source, { purpose: 'stream' });
+  assert.equal(result.optionLabel, 'FSL Server');
+  assert.equal(result.resolvedUrl, fsl);
+  assert.equal(result.contentType, 'video/x-matroska');
+  assert.deepEqual(result.mirrors, []);
+});
+
+test('HubCloud stream purpose reports archive-only pages as no playable media', async () => {
+  const source = 'https://hubcloud.ist/drive/archive-only';
+  const generator = 'https://gamerxyt.com/hubcloud.php';
+  const workerZip = 'https://edge.workers.dev/download/movie.zip';
+  const resolver = createDownloadLinkResolver({
+    baseDomain: 'gdflix.vip',
+    intermediateDomains: ['hubcloud.ist'],
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      if (url === source) return htmlPage('<a href="' + generator + '">Generate Direct Download Link</a>');
+      if (url === generator) return htmlPage('<div class="card"><div class="card-body"><h2>CF Worker</h2><a class="btn btn-success btn-lg h6" href="' + workerZip + '">Download File</a></div></div>');
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => url === workerZip
+      ? { ok: true, resolvedUrl: url, host: 'edge.workers.dev', statusCode: 206, filename: 'movie.zip', contentLength: 8000, contentType: 'application/zip', speedMbps: 50 }
+      : { ok: false, statusCode: 200, reason: 'not-a-file-response' },
+  });
+
+  await assert.rejects(
+    () => resolver.resolve(source, { purpose: 'stream' }),
+    error => error.code === 'NO_PLAYABLE_MEDIA_LINK'
+  );
+});
+
+
+test('stale provider entry domains canonicalize to currently published active hosts before DNS', () => {
+  const gdflix = canonicalizeKnownProviderUrl('https://gdflix.dev/file/AbC123?e=token');
+  assert.equal(gdflix.href, 'https://new12.gdflix.io/file/AbC123?e=token');
+
+  const hubcloud = canonicalizeKnownProviderUrl('https://hubcloud.foo/drive/abc123?from=share');
+  assert.equal(hubcloud.href, 'https://hubcloud.mov/drive/abc123?from=share');
+
+  const stillReachableHubCloud = canonicalizeKnownProviderUrl('https://hubcloud.ist/drive/abc123');
+  assert.equal(stillReachableHubCloud.href, 'https://hubcloud.ist/drive/abc123');
+
+  const custom = canonicalizeKnownProviderUrl('https://gdflix.dev/file/AbC123', {
+    gdflixActiveDomain: 'new18.gdflix.net',
+  });
+  assert.equal(custom.href, 'https://new18.gdflix.net/file/AbC123');
+});
+
+test('GDFlix redirect-domain links resolve from the official active host without requesting the blocked redirect host', async () => {
+  const sourceUrl = 'https://gdflix.dev/file/domain-rotation-test';
+  const activeUrl = 'https://new12.gdflix.io/file/domain-rotation-test';
+  const fileUrl = 'https://cdn.example/domain-rotation-test.mkv';
+  const requested = [];
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requested.push(url);
+      if (url === sourceUrl) return { statusCode: 403, headers: { 'content-type': 'text/html' }, body: 'Forbidden' };
+      if (url === activeUrl) return htmlPage('<a class="btn" href="' + fileUrl + '">Instant DL</a>');
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => url === fileUrl
+      ? { ok: true, statusCode: 206, resolvedUrl: url, host: 'cdn.example', filename: 'domain-rotation-test.mkv', contentLength: 4096, contentType: 'video/x-matroska', speedMbps: 30 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(sourceUrl, { purpose: 'stream' });
+  assert.equal(result.verified, true);
+  assert.equal(result.option, 'instant');
+  assert.equal(result.resolvedUrl, fileUrl);
+  assert.deepEqual(requested, [sourceUrl, activeUrl]);
+});
+
+test('HubCloud .foo shares canonicalize to hubcloud.mov before the DNS lookup', async () => {
+  const sourceUrl = 'https://hubcloud.foo/drive/domain-rotation-test';
+  const activeUrl = 'https://hubcloud.mov/drive/domain-rotation-test';
+  const fileUrl = 'https://r2.example/domain-rotation-test.mkv';
+  const requested = [];
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requested.push(url);
+      if (url === activeUrl) return htmlPage(
+        '<div class="card"><div class="card-body"><h2>FSL Server</h2><a class="btn" href="' + fileUrl + '">Download File</a></div></div>'
+      );
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => url === fileUrl
+      ? { ok: true, statusCode: 206, resolvedUrl: url, host: 'r2.example', filename: 'domain-rotation-test.mkv', contentLength: 8192, contentType: 'video/x-matroska', speedMbps: 25 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(sourceUrl, { purpose: 'stream' });
+  assert.equal(result.verified, true);
+  assert.equal(result.optionLabel, 'FSL Server');
+  assert.equal(result.resolvedUrl, fileUrl);
+  assert.deepEqual(requested, [activeUrl]);
 });

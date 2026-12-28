@@ -11,6 +11,14 @@ const DOWNLOAD_WRAPPER_SOURCE_HOSTS = Object.freeze([
 const MAX_CANDIDATES = 7;
 const MAX_FIRST_PARTY_SCRIPTS = 5;
 
+function retryAfterMilliseconds(headers = {}) {
+  const raw = String(headers['retry-after'] || headers['Retry-After'] || '').trim();
+  if (!raw) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(raw)) return Math.max(0, Math.min(15 * 60_000, Math.round(Number(raw) * 1000)));
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.max(0, Math.min(15 * 60_000, at - Date.now())) : 0;
+}
+
 function isDriveNextHost(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
   return DRIVENEXT_ROOT_DOMAINS.some(domain => host === domain || host.endsWith('.' + domain));
@@ -360,12 +368,48 @@ function hasGatedDriveNextAction(html) {
   });
   return gated;
 }
-function collectVerifiedMirrors(items, limit = 5) {
-  const seen = new Set();
+function mirrorFileKind(entry) {
+  const mime = String(entry && entry.contentType || '').split(';')[0].trim().toLowerCase();
+  const filename = String(entry && (entry.filename || entry.resolvedUrl) || '');
+  let pathname = filename;
+  try { pathname = new URL(filename).pathname; } catch (_) {}
+  pathname = pathname.split(/[?#]/, 1)[0].toLowerCase();
+  if (/matroska/.test(mime) || /\.(?:mkv|mka)$/.test(pathname)) return 'mkv';
+  if (mime === 'video/webm' || /\.webm$/.test(pathname)) return 'webm';
+  if (/video\/(?:mp4|quicktime)/.test(mime) || /\.(?:mp4|m4v|mov)$/.test(pathname)) return 'mp4';
+  if (/mpegurl/.test(mime) || /\.m3u8$/.test(pathname)) return 'hls';
+  if (/dash\+xml/.test(mime) || /\.mpd$/.test(pathname)) return 'dash';
+  return '';
+}
+
+function isCompatibleVerifiedMirror(primary, candidate) {
+  if (!primary || !candidate || candidate.verified !== true || primary.verified !== true) return false;
+  if (!(primary.rangeSupported === true || Number(primary.statusCode) === 206)
+      || !(candidate.rangeSupported === true || Number(candidate.statusCode) === 206)) return false;
+  const primarySize = Number(primary.contentLength) || 0;
+  const candidateSize = Number(candidate.contentLength) || 0;
+  if (!primarySize || primarySize !== candidateSize) return false;
+  const primaryKind = mirrorFileKind(primary);
+  if (!primaryKind || primaryKind !== mirrorFileKind(candidate)) return false;
+  const primaryEtag = String(primary.etag || '').trim();
+  const candidateEtag = String(candidate.etag || '').trim();
+  if (primaryEtag && candidateEtag) return primaryEtag === candidateEtag;
+  const primaryName = String(primary.filename || '').trim().toLowerCase();
+  const candidateName = String(candidate.filename || '').trim().toLowerCase();
+  if (!primaryName || primaryName !== candidateName) return false;
+  const primaryModified = String(primary.lastModified || '').trim();
+  const candidateModified = String(candidate.lastModified || '').trim();
+  return !(primaryModified && candidateModified && primaryModified !== candidateModified);
+}
+
+function collectVerifiedMirrors(items, limit = 2) {
+  const ordered = (items || []).map(item => item && item.result ? item.result : item).filter(Boolean);
+  const primary = ordered[0];
+  if (!primary) return [];
+  const seen = new Set([String(primary.resolvedUrl || '')]);
   const mirrors = [];
-  for (const item of items || []) {
-    const entry = item && item.result ? item.result : item;
-    if (!entry || !entry.resolvedUrl || seen.has(entry.resolvedUrl)) continue;
+  for (const entry of ordered.slice(1)) {
+    if (!entry.resolvedUrl || seen.has(entry.resolvedUrl) || !isCompatibleVerifiedMirror(primary, entry)) continue;
     seen.add(entry.resolvedUrl);
     mirrors.push({
       option: String(entry.option || ''),
@@ -373,12 +417,17 @@ function collectVerifiedMirrors(items, limit = 5) {
       server: String(entry.server || entry.optionLabel || ''),
       host: String(entry.host || ''),
       resolvedUrl: String(entry.resolvedUrl),
+      verified: entry.verified === true,
+      statusCode: Number(entry.statusCode) || 0,
+      rangeSupported: entry.rangeSupported === true || Number(entry.statusCode) === 206,
       filename: String(entry.filename || ''),
       contentLength: Number(entry.contentLength) || 0,
       contentType: String(entry.contentType || ''),
       speedMbps: Number(entry.speedMbps) || 0,
+      ...(entry.etag ? { etag: String(entry.etag).slice(0, 256) } : {}),
+      ...(entry.lastModified ? { lastModified: String(entry.lastModified).slice(0, 128) } : {}),
     });
-    if (mirrors.length >= limit) break;
+    if (mirrors.length >= Math.max(0, Math.min(2, Number(limit) || 2))) break;
   }
   return mirrors;
 }
@@ -459,11 +508,15 @@ function createDriveNextAdapter({
         optionLabel: candidate ? candidate.label : sourceName + ' published redirect',
         via: candidate ? viaPrefix + '-' + candidate.option : viaPrefix + '-' + stage,
         redirects: Number(probe.redirects) || 0,
+        statusCode: Number(probe.statusCode) || 0,
+        rangeSupported: Number(probe.statusCode) === 206,
         verified: true,
         filename: String(probe.filename || '').trim(),
         contentLength: Number(probe.contentLength) || 0,
         contentType: String(probe.contentType || ''),
         speedMbps: Number(probe.speedMbps) || 0,
+        ...(probe.etag ? { etag: String(probe.etag).slice(0, 256) } : {}),
+        ...(probe.lastModified ? { lastModified: String(probe.lastModified).slice(0, 128) } : {}),
         optionPriority: Number(candidate && candidate.priority) || 0,
         probeDurationMs: Number(probe.probeDurationMs) || 0,
         sourceProvider: sourceName.toLowerCase(),
@@ -562,6 +615,13 @@ function createDriveNextAdapter({
         continue;
       }
 
+      if (status === 429) {
+        const error = new Error(sourceName + ' is temporarily rate-limiting requests (HTTP 429).');
+        error.code = 'PROVIDER_RATE_LIMITED';
+        error.statusCode = 429;
+        error.retryAfterMs = retryAfterMilliseconds(headers);
+        throw error;
+      }
       if (status < 200 || status >= 300) {
         addTrace({ type: 'page-status', url: safeUrl(current.href), status, depth: current.depth });
         continue;

@@ -386,3 +386,52 @@ test('inspectUrl supports DriveNext packs, TMBCloud packs, and strips CSS classe
   assert.equal(overrideJunk.host, 'r2-good.example.r2.dev');
   assert.equal(overrideJunk.optionLabel, 'FSL Server');
 });
+
+
+test('website API 502 falls back to the synced local resolver and returns its verified GDFlix result', async () => {
+  const sourceUrl = 'https://gdflix.dev/file/bot-site-fallback';
+  const activeUrl = 'https://new12.gdflix.io/file/bot-site-fallback';
+  const fileUrl = 'https://cdn.example/Bot.Fallback.720p.mkv';
+  const requestedPages = [];
+  const result = await resolveUrl(sourceUrl, {
+    fetchImpl: async () => ({
+      ok: false,
+      status: 502,
+      async json() {
+        return { code: 'UPSTREAM_STATUS', message: 'Provider returned HTTP 403' };
+      },
+    }),
+    lookupAddresses: async () => [{ address: '8.8.8.8', family: 4 }],
+    requestPage: async url => {
+      requestedPages.push(url);
+      if (url === sourceUrl) {
+        return { statusCode: 403, headers: { 'content-type': 'text/html' }, body: 'Forbidden' };
+      }
+      if (url === activeUrl) {
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'text/html' },
+          body: '<a class="btn" href="' + fileUrl + '">Instant DL</a>',
+        };
+      }
+      throw new Error('Unexpected resolver page: ' + url);
+    },
+    probeDownload: async url => url === fileUrl
+      ? {
+        ok: true,
+        statusCode: 206,
+        resolvedUrl: url,
+        host: 'cdn.example',
+        filename: 'Bot.Fallback.720p.mkv',
+        contentLength: 4_194_304,
+        contentType: 'video/x-matroska',
+        speedMbps: 20,
+      }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.option, 'instant');
+  assert.equal(result.resolvedUrl, fileUrl);
+  assert.deepEqual(requestedPages, [sourceUrl, activeUrl]);
+});

@@ -413,10 +413,12 @@ async function resolveUrl(input, options = {}) {
         }
       } catch (_) {}
       const local = await resolveLocally(parsed.href, options, 'resolve');
-      if (local.status === 'SUCCESS' || local.status === 'INTERACTION_REQUIRED'
-          || (local.code === 'NO_WORKING_DOWNLOAD_LINK' && /quota exceeded/i.test(String(local.message || '')))) {
-        return local;
-      }
+      // The website API can reach the provider from a different egress IP or
+      // hit a stale upstream hostname. Always return the local resolver result
+      // after this fallback attempt, even when it also fails: its provider
+      // status (403/DNS/429/interaction) is more useful than a generic
+      // "Website API HTTP 502" message from the remote wrapper.
+      return local;
     }
     return formatResolverError(error);
   }
