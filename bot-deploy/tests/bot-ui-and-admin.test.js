@@ -411,6 +411,22 @@ test('situational quotes, live animator reportStage, and HTML failure cards matc
   assert.ok(pickSituationQuote('interaction_required', 0).includes('/verify URL'));
   assert.ok(pickSituationQuote('ls', 0).includes('/verify URL'));
 
+  const forbiddenCard = buildFailureCardText({
+    reason: 'Provider: gdflix.dev · Code: UPSTREAM_STATUS · HTTP: 403 — Provider returned HTTP 403',
+  });
+  assert.ok(forbiddenCard.includes('HTTP 403 does not prove that the file expired or was deleted.'));
+  assert.equal(forbiddenCard.includes('Expired or uploader-deleted files cannot be fetched'), false);
+
+  const dnsCard = buildFailureCardText({
+    reason: 'Provider: hubcloud.foo · Code: DNS_FAILED — Host could not be resolved',
+  });
+  assert.ok(dnsCard.includes('This is a DNS or domain issue, not proof that the file was deleted.'));
+
+  const rateLimitedCard = buildFailureCardText({
+    reason: 'Provider: gdflix.dev · Code: PROVIDER_RATE_LIMITED · HTTP: 429',
+  });
+  assert.ok(rateLimitedCard.includes('Wait before retrying; this does not mean the file was deleted.'));
+
   const interactionCard = buildFailureCardText({
     situation: 'interaction_required',
     reason: 'Open the original link and finish verification in your browser.',
