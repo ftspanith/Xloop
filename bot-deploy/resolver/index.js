@@ -30,6 +30,7 @@ const { enrichResolvedResult, extractReleaseTags } = require('./core/utils/link-
 const { getBypassCitySupportedDomains, isBypassCitySourceUrl, resolveBypassCity } = require('./bypass-city');
 const { getBypassVipSupportedDomains, isBypassVipSourceUrl, resolveBypassVip } = require('./bypass-vip');
 const { getIndianShortlinkSupportedDomains, isIndianShortlinkSourceUrl, resolveIndianShortlink } = require('./indian-shortlinks');
+const { isGplinksSourceUrl, resolveGplinks } = require('./gplinks');
 const { isAdmin } = require('../bot/services/access');
 
 // The website is the source of truth for link resolution. Running the same
@@ -110,6 +111,7 @@ function isConfiguredSource(parsed) {
   return Boolean(
     isBypassCitySourceUrl(parsed.href)
       || isBypassVipSourceUrl(parsed.href)
+      || isGplinksSourceUrl(parsed.href)
       || isIndianShortlinkSourceUrl(parsed.href)
       || isFourXFourHost(parsed.hostname)
       || isTmbCloudHost(parsed.hostname, resolver.intermediateDomains)
@@ -350,6 +352,19 @@ async function resolveUrl(input, options = {}) {
     return resolveBypassVipForAdmin(parsed.href, options);
   }
 
+  if (isGplinksSourceUrl(parsed.href)) {
+    try {
+      const result = await resolveGplinks(parsed.href, {
+        ...options,
+        requestPage: options.requestPage || requestHtmlPage,
+        verifyDownload: options.verifyDownloadImpl || verifyGeneratedDownloadUrl,
+      });
+      return result && result.status === 'SUCCESS' ? enrichResolvedResult(result) : result;
+    } catch (error) {
+      return formatResolverError(error);
+    }
+  }
+
   if (isIndianShortlinkSourceUrl(parsed.href)) {
     const allowBrowser = options.allowBrowser !== undefined
       ? Boolean(options.allowBrowser)
@@ -430,6 +445,19 @@ async function verifyUrl(input, options = {}) {
     return { status: 'FAILED', code: 'INVALID_URL', message: 'Please submit a valid HTTP or HTTPS URL.' };
   }
 
+  if (isGplinksSourceUrl(parsed.href)) {
+    try {
+      const result = await resolveGplinks(parsed.href, {
+        ...options,
+        requestPage: options.requestPage || requestHtmlPage,
+        verifyDownload: options.verifyDownloadImpl || verifyGeneratedDownloadUrl,
+      });
+      return result && result.status === 'SUCCESS' ? enrichResolvedResult(result) : result;
+    } catch (error) {
+      return formatResolverError(error);
+    }
+  }
+
   try {
     return await resolveThroughWebsite(parsed.href, { ...options, mode: 'generated' });
   } catch (error) {
@@ -458,6 +486,16 @@ async function inspectUrl(input, options = {}) {
     normalized = normalizeHttpsUrl(parsed.href);
   } catch (error) {
     return formatResolverError(error);
+  }
+
+  if (isGplinksSourceUrl(normalized.href)) {
+    return {
+      status: 'SUCCESS',
+      provider: 'GPLinks',
+      host: normalized.hostname,
+      title: 'GPLinks shortlink',
+      options: ['GPLinks skip_sub entry URL handling', 'FakePE / RAJCET step diagnostics', 'Manual browser handoff when required', 'No countdown fast-forward or synthetic ad-progress requests'],
+    };
   }
 
   if (isBypassVipSourceUrl(normalized.href)) {
@@ -671,10 +709,16 @@ function getSupportedSites() {
       options: ['Official Bypass.VIP API', '500ms request spacing', 'Direct-file verification required'],
     },
     {
+      name: 'GPLinks',
+      category: 'Shortlink resolver',
+      domains: ['gplinks.co', 'fakepe.com', 'rajcet.com'],
+      options: ['skip_sub entry URL handling', 'FakePE / RAJCET step diagnostics', 'Manual browser handoff when required', 'Countdowns are not fast-forwarded', 'No synthetic ad-progress requests'],
+    },
+    {
       name: 'Indian + global shortlinks',
       category: 'Shortlink resolver',
-      domains: getIndianShortlinkSupportedDomains(),
-      options: ['OUO / LinkSpy / 1short / Surl / ShareUs', 'GPLinks / Droplink / ShrinkMe', 'RockLinks / VPLink / LKSFY', 'Math CAPTCHA and authorized timer/adblock test hooks', 'Verified direct-file output only'],
+      domains: getIndianShortlinkSupportedDomains().filter(domain => !/^(?:gplinks\.co|fakepe\.com|rajcet\.com)$/i.test(domain)),
+      options: ['OUO / LinkSpy / 1short / Surl / ShareUs', 'Droplink / ShrinkMe', 'RockLinks / VPLink / LKSFY', 'Math CAPTCHA and authorized timer/adblock test hooks', 'Verified direct-file output only'],
     },
     {
       name: 'Bypass.City shortlinks',
@@ -701,4 +745,4 @@ function isConfiguredSourceUrl(rawUrl) {
   return parsed ? isConfiguredSource(parsed) : false;
 }
 
-module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites, resolveThroughWebsite, isConfiguredSourceUrl, isBypassVipSourceUrl };
+module.exports = { resolveUrl, verifyUrl, inspectUrl, getSupportedSites, resolveThroughWebsite, isConfiguredSourceUrl, isBypassVipSourceUrl, isGplinksSourceUrl };
