@@ -30,6 +30,11 @@ const DEFAULT_BASE_DOMAINS = [
   'gdflix.art', 'gdflix.click', 'gdflix.space', 'gdflix.fit', 'gdflix.cam',
   'gdlink.dev',
 ];
+const DEFAULT_GDFLIX_ACTIVE_DOMAIN = 'new12.gdflix.io';
+const HUBCLOUD_SOURCE_DOMAIN_ALIASES = Object.freeze({
+  'hubcloud.foo': 'hubcloud.mov',
+  'hubcloud.ist': 'hubcloud.mov',
+});
 const DEFAULT_INTERMEDIATE_DOMAINS = [
   'hubcloud.foo', 'hubcloud.one', 'hubcloud.art', 'hubcloud.cx',
   'hubcloud.lol', 'hubcloud.bz', 'hubcloud.club', 'hubcloud.in',
@@ -215,6 +220,33 @@ function normalizeHttpsUrl(rawValue, baseUrl) {
   parsed.protocol = 'https:';
   parsed.port = '';
   parsed.hash = '';
+  return parsed;
+}
+
+// Provider share links can outlive their redirect domains. These are explicit,
+// provider-published aliases only: GDFlix currently advertises new12.gdflix.io as
+// its active host, while HubCloud's November 2026 notice replaced older .ist/.foo
+// entry points with hubcloud.mov. Preserve the complete path and query string.
+function canonicalizeKnownProviderUrl(rawValue, options = {}) {
+  const parsed = normalizeHttpsUrl(rawValue);
+  const sourceHost = parsed.hostname.toLowerCase();
+  const baseDomains = options.baseDomains || DEFAULT_BASE_DOMAINS;
+  const intermediateDomains = options.intermediateDomains || DEFAULT_INTERMEDIATE_DOMAINS;
+  const activeGdflixDomain = normalizeDomain(
+    options.gdflixActiveDomain || process.env.GDFLIX_ACTIVE_DOMAIN || DEFAULT_GDFLIX_ACTIVE_DOMAIN
+  );
+
+  if (sourceHost === 'gdflix.dev'
+      && activeGdflixDomain
+      && isHostWithinAnyDomain(activeGdflixDomain, baseDomains)) {
+    parsed.hostname = activeGdflixDomain;
+    return parsed;
+  }
+
+  const hubCloudTarget = HUBCLOUD_SOURCE_DOMAIN_ALIASES[sourceHost];
+  if (hubCloudTarget && isHostWithinAnyDomain(hubCloudTarget, intermediateDomains)) {
+    parsed.hostname = hubCloudTarget;
+  }
   return parsed;
 }
 
@@ -2488,7 +2520,10 @@ async function withHubCloudProbeLock(rawUrl, task) {
         throw error;
       }
     };
-    const initial = normalizeHttpsUrl(rawUrl);
+    const initial = canonicalizeKnownProviderUrl(rawUrl, {
+      baseDomains,
+      intermediateDomains,
+    });
     const sourceProvider = isDriveNextHost(initial.hostname)
       ? 'drivenext'
       : isDownloadWrapperHost(initial.hostname)
@@ -3151,6 +3186,7 @@ module.exports = {
   isHostWithinDomain,
   isHostWithinAnyDomain,
   normalizeHttpsUrl,
+  canonicalizeKnownProviderUrl,
   extractPageCandidate,
   extractDownloadOptions,
   extractIndexCandidates,
