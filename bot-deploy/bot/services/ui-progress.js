@@ -560,13 +560,13 @@ function buildResultCardText(result, metadata = {}) {
 
 function pickFailureQuote(reason, seed = 0) {
   const detail = String(reason || '').toLowerCase();
-  if (/\\bdns_failed\\b|host could not be resolved|dns.*(?:failed|resolve)|enotfound/.test(detail)) {
+  if (/dns_failed|host could not be resolved|dns.*(?:failed|resolve)|enotfound/.test(detail)) {
     return 'The provider hostname could not be resolved. This is a DNS or domain issue, not proof that the file was deleted.';
   }
-  if (/\\bupstream_status\\b|http\\s*403|\\bforbidden\\b/.test(detail)) {
+  if (/upstream_status|http\s*403|forbidden/.test(detail)) {
     return 'The provider refused this request. HTTP 403 does not prove that the file expired or was deleted.';
   }
-  if (/\\b(?:429|rate.?limit(?:ed|ing)?)\\b/.test(detail)) {
+  if (/429|rate.?limit(?:ed|ing)?/.test(detail)) {
     return 'The provider is rate-limiting requests. Wait before retrying; this does not mean the file was deleted.';
   }
   return pickSituationQuote('failed', seed);
