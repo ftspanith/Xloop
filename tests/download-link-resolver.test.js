@@ -2162,8 +2162,8 @@ test('stale provider entry domains canonicalize to currently published active ho
   const hubcloud = canonicalizeKnownProviderUrl('https://hubcloud.foo/drive/abc123?from=share');
   assert.equal(hubcloud.href, 'https://hubcloud.mov/drive/abc123?from=share');
 
-  const oldHubCloud = canonicalizeKnownProviderUrl('https://hubcloud.ist/drive/abc123');
-  assert.equal(oldHubCloud.href, 'https://hubcloud.mov/drive/abc123');
+  const stillReachableHubCloud = canonicalizeKnownProviderUrl('https://hubcloud.ist/drive/abc123');
+  assert.equal(stillReachableHubCloud.href, 'https://hubcloud.ist/drive/abc123');
 
   const custom = canonicalizeKnownProviderUrl('https://gdflix.dev/file/AbC123', {
     gdflixActiveDomain: 'new18.gdflix.net',
@@ -2180,6 +2180,7 @@ test('GDFlix redirect-domain links resolve from the official active host without
     lookupAddresses: publicLookup,
     requestPage: async url => {
       requested.push(url);
+      if (url === sourceUrl) return { statusCode: 403, headers: { 'content-type': 'text/html' }, body: 'Forbidden' };
       if (url === activeUrl) return htmlPage('<a class="btn" href="' + fileUrl + '">Instant DL</a>');
       throw new Error('Unexpected page request: ' + url);
     },
@@ -2192,7 +2193,7 @@ test('GDFlix redirect-domain links resolve from the official active host without
   assert.equal(result.verified, true);
   assert.equal(result.option, 'instant');
   assert.equal(result.resolvedUrl, fileUrl);
-  assert.deepEqual(requested, [activeUrl]);
+  assert.deepEqual(requested, [sourceUrl, activeUrl]);
 });
 
 test('HubCloud .foo shares canonicalize to hubcloud.mov before the DNS lookup', async () => {
