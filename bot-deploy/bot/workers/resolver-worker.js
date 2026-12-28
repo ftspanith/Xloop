@@ -56,7 +56,26 @@ function persistableMetadata(result) {
 
 function userFacingFailure(result) {
   if (result.status === 'INTERACTION_REQUIRED' || result.code === 'PROVIDER_INTERACTION_REQUIRED') {
-    return 'This provider needs its normal verification / Generate Link step. Open the original source link, complete the provider step yourself, then submit the resulting link with /verify URL. Xloop does not bypass CAPTCHA, AdsGate, login, or consent steps.';
+    const base = 'This provider needs its normal verification / Generate Link step. Open the original source link, complete the provider step yourself, then submit the resulting link with /verify URL. Xloop does not bypass CAPTCHA, AdsGate, login, or consent steps.';
+    const diagnostics = result.diagnostics && typeof result.diagnostics === 'object' ? result.diagnostics : {};
+    if (String(diagnostics.provider || '').toLowerCase() === 'gplinks') {
+      const rawStage = String(diagnostics.stage || '').toLowerCase();
+      const stageLabel = rawStage === 'fakepe-progress'
+        ? 'FakePE progress'
+        : rawStage === 'rajcet-handoff'
+          ? 'RAJCET handoff'
+          : 'GPLinks browser step';
+      const steps = Math.max(0, Math.min(20, Number(diagnostics.requiredSteps) || 0));
+      const waitSeconds = Math.max(0, Math.min(600, Number(diagnostics.requiredWaitSeconds) || 0));
+      const safeHost = String(diagnostics.sourceHost || '').toLowerCase().replace(/[^a-z0-9.-]/g, '').slice(0, 120);
+      const details = [
+        'GPLinks step: ' + stageLabel + (safeHost ? ' (' + safeHost + ')' : '') + '.',
+        ...(steps ? [steps + ' steps · about ' + waitSeconds + ' seconds of provider countdown.'] : []),
+        'Timer is not skipped; nonce and cookie values are not shown.',
+      ];
+      return base + '\n\n' + details.join(' ');
+    }
+    return base;
   }
   if (result.code === 'UNSUPPORTED_SOURCE_HOST') {
     return 'This link host is not connected to an Xloop resolver yet. If this is already a final/generated download link, submit it with /verify URL.';
