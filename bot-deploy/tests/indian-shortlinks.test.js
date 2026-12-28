@@ -274,6 +274,42 @@ test('clicks GPLinks Verify controls instead of treating the label as a wait sta
   }
 });
 
+test('GPLinks browser lane preserves the provider-owned countdown instead of accelerating its timer', async () => {
+  const destination = 'https://cdn.example/gplinks-timer-check.mkv';
+  let installedConfig = null;
+  let closed = false;
+  const page = {
+    setDefaultNavigationTimeout() {},
+    async evaluateOnNewDocument(_fn, config) { installedConfig = config; },
+    async setRequestInterception() {},
+    on() {},
+    async goto() {},
+    url() { return 'https://gplinks.co/timer-check'; },
+    async content() {
+      return '<a href="' + destination + '" class="download">Download</a>';
+    },
+    async close() { closed = true; },
+  };
+  const browser = {
+    async newPage() { return page; },
+    async close() {},
+  };
+
+  const result = await resolveIndianShortlink('https://gplinks.co/timer-check', {
+    timeoutMs: 5000,
+    requestPage: async () => ({ statusCode: 200, body: '<html><body>waiting</body></html>' }),
+    browserFactory: async () => browser,
+    lookupAddresses: async () => [{ address: '93.184.216.34', family: 4 }],
+    verifyDownload: async url => url === destination ? fakeVerified(url) : null,
+  });
+
+  assert.equal(result.status, 'SUCCESS');
+  assert.equal(result.resolvedUrl, destination);
+  assert.ok(installedConfig);
+  assert.equal(installedConfig.hookTimers, false);
+  assert.equal(closed, true);
+});
+
 test('continues polling a GPLinks page when Generate Link updates the same URL', async () => {
   let clicked = false;
   let closed = false;
