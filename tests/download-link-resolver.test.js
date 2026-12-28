@@ -7,6 +7,7 @@ const {
   isPublicIpAddress,
   isHostWithinDomain,
   normalizeHttpsUrl,
+  canonicalizeKnownProviderUrl,
   extractDownloadOptions,
   extractIndexCandidates,
   classifyDownloadOption,
@@ -2151,4 +2152,71 @@ test('HubCloud stream purpose reports archive-only pages as no playable media', 
     () => resolver.resolve(source, { purpose: 'stream' }),
     error => error.code === 'NO_PLAYABLE_MEDIA_LINK'
   );
+});
+
+
+test('stale provider entry domains canonicalize to currently published active hosts before DNS', () => {
+  const gdflix = canonicalizeKnownProviderUrl('https://gdflix.dev/file/AbC123?e=token');
+  assert.equal(gdflix.href, 'https://new12.gdflix.io/file/AbC123?e=token');
+
+  const hubcloud = canonicalizeKnownProviderUrl('https://hubcloud.foo/drive/abc123?from=share');
+  assert.equal(hubcloud.href, 'https://hubcloud.mov/drive/abc123?from=share');
+
+  const oldHubCloud = canonicalizeKnownProviderUrl('https://hubcloud.ist/drive/abc123');
+  assert.equal(oldHubCloud.href, 'https://hubcloud.mov/drive/abc123');
+
+  const custom = canonicalizeKnownProviderUrl('https://gdflix.dev/file/AbC123', {
+    gdflixActiveDomain: 'new18.gdflix.net',
+  });
+  assert.equal(custom.href, 'https://new18.gdflix.net/file/AbC123');
+});
+
+test('GDFlix redirect-domain links resolve from the official active host without requesting the blocked redirect host', async () => {
+  const sourceUrl = 'https://gdflix.dev/file/domain-rotation-test';
+  const activeUrl = 'https://new12.gdflix.io/file/domain-rotation-test';
+  const fileUrl = 'https://cdn.example/domain-rotation-test.mkv';
+  const requested = [];
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requested.push(url);
+      if (url === activeUrl) return htmlPage('<a class="btn" href="' + fileUrl + '">Instant DL</a>');
+      throw new Error('Unexpected page request: ' + url);
+    },
+    probeDownload: async url => url === fileUrl
+      ? { ok: true, statusCode: 206, resolvedUrl: url, host: 'cdn.example', filename: 'domain-rotation-test.mkv', contentLength: 4096, contentType: 'video/x-matroska', speedMbps: 30 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(sourceUrl, { purpose: 'stream' });
+  assert.equal(result.verified, true);
+  assert.equal(result.option, 'instant');
+  assert.equal(result.resolvedUrl, fileUrl);
+  assert.deepEqual(requested, [activeUrl]);
+});
+
+test('HubCloud .foo shares canonicalize to hubcloud.mov before the DNS lookup', async () => {
+  const sourceUrl = 'https://hubcloud.foo/drive/domain-rotation-test';
+  const activeUrl = 'https://hubcloud.mov/drive/domain-rotation-test';
+  const fileUrl = 'https://r2.example/domain-rotation-test.mkv';
+  const requested = [];
+  const resolver = createDownloadLinkResolver({
+    lookupAddresses: publicLookup,
+    requestPage: async url => {
+      requested.push(url);
+      if (url === activeUrl) return htmlPage(
+        '<div class="card"><div class="card-body"><h2>FSL Server</h2><a class="btn" href="' + fileUrl + '">Download File</a></div></div>'
+      );
+      throw new Error('Unexpected HubCloud page: ' + url);
+    },
+    probeDownload: async url => url === fileUrl
+      ? { ok: true, statusCode: 206, resolvedUrl: url, host: 'r2.example', filename: 'domain-rotation-test.mkv', contentLength: 8192, contentType: 'video/x-matroska', speedMbps: 25 }
+      : { ok: false, reason: 'not-a-file-response' },
+  });
+
+  const result = await resolver.resolve(sourceUrl, { purpose: 'stream' });
+  assert.equal(result.verified, true);
+  assert.equal(result.optionLabel, 'FSL Server');
+  assert.equal(result.resolvedUrl, fileUrl);
+  assert.deepEqual(requested, [activeUrl]);
 });
