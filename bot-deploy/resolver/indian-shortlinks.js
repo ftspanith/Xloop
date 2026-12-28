@@ -775,6 +775,20 @@ function installPageHooksInContext(config = {}) {
 }
 
 async function runPageAutomationStep(config = {}) {
+  // Detect the GPLinks/FakePE timed workflow in the same page evaluation used
+  // for button selection, avoiding a second browser round-trip per poll.
+  try {
+    const host = String(window.location.hostname || '').toLowerCase().replace(/^www\\./, '');
+    const allowed = ['gplinks.co', 'fakepe.com', 'rajcet.com'];
+    const gpf = window.gpfConfig;
+    const steps = Number.parseInt(gpf && gpf.steps, 10);
+    if (allowed.some(root => host === root || host.endsWith('.' + root))
+        && gpf && typeof gpf === 'object' && gpf.nonce
+        && Number.isFinite(steps) && steps > 0 && steps <= 50) {
+      return { status: 'gplinks-step-required', stepCount: steps };
+    }
+  } catch (_) {}
+
   const textOf = element => String(element && (element.innerText || element.value || element.textContent) || '').replace(/\s+/g, ' ').trim();
   const visible = element => {
     if (!element || element.disabled || element.classList && element.classList.contains('disabled')) return false;
@@ -1393,18 +1407,16 @@ async function resolveWithBrowser(sourceUrl, options = {}, attempted = new Set()
         const success = await verifyCandidates(candidates, sourceUrl, options, attempted);
         if (success) return success;
 
-        const gplinksRuntime = await page.evaluate(inspectGplinksRuntimeInPage).catch(() => null);
-        if (gplinksRuntime && gplinksRuntime.requiresStepFlow) {
+        const action = await page.evaluate(runPageAutomationStep, buildPageConfig(new URL(currentUrl).hostname)).catch(() => ({ status: 'waiting' }));
+        if (action && action.status === 'gplinks-step-required') {
           emitStep({
             pct: 52,
             label: 'GPLinks Step Required',
             status: 'GPLinks requires its own timed provider step. Complete it on the original provider page to continue.',
             quoteKey: 'shortlink',
           });
-          throw createGplinksStepInteractionError(gplinksRuntime);
+          throw createGplinksStepInteractionError(action);
         }
-
-        const action = await page.evaluate(runPageAutomationStep, buildPageConfig(new URL(currentUrl).hostname)).catch(() => ({ status: 'waiting' }));
         let currentHost = host;
         try { currentHost = new URL(currentUrl).hostname; } catch (_) {}
         if (action && action.mathSolved) {
