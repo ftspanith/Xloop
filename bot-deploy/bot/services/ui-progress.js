@@ -84,7 +84,7 @@ const SITUATIONAL_QUOTES = Object.freeze({
     'Temporary server hiccup or quota limit? Try again shortly or send another mirror with /b.',
     'Run /info URL to see whether any server options are currently visible on the page.',
     'If it works in your browser and gives a download URL, paste that final URL after /verify.',
-    'Expired or uploader-deleted files cannot be fetched — a fresh mirror link is needed.',
+    'Only a confirmed missing-file response means a fresh mirror may be needed.',
   ]),
   vanished: Object.freeze([
     'Links cleared automatically for privacy — send the source link again anytime.',
@@ -558,6 +558,20 @@ function buildResultCardText(result, metadata = {}) {
   return minimal.slice(0, 4000);
 }
 
+function pickFailureQuote(reason, seed = 0) {
+  const detail = String(reason || '').toLowerCase();
+  if (/\\bdns_failed\\b|host could not be resolved|dns.*(?:failed|resolve)|enotfound/.test(detail)) {
+    return 'The provider hostname could not be resolved. This is a DNS or domain issue, not proof that the file was deleted.';
+  }
+  if (/\\bupstream_status\\b|http\\s*403|\\bforbidden\\b/.test(detail)) {
+    return 'The provider refused this request. HTTP 403 does not prove that the file expired or was deleted.';
+  }
+  if (/\\b(?:429|rate.?limit(?:ed|ing)?)\\b/.test(detail)) {
+    return 'The provider is rate-limiting requests. Wait before retrying; this does not mean the file was deleted.';
+  }
+  return pickSituationQuote('failed', seed);
+}
+
 function buildFailureCardText({ reason = '', situation = 'failed', quoteIndex = 0, itemLabel = '' } = {}) {
   const title = situation === 'interaction_required'
     ? 'Action Needed in Browser'
@@ -565,7 +579,9 @@ function buildFailureCardText({ reason = '', situation = 'failed', quoteIndex = 
       ? 'Host Not Supported Yet'
       : 'Could Not Resolve Link';
   const safeReason = String(reason || '').trim() || 'No working direct download link was found.';
-  const quote = pickSituationQuote(situation, quoteIndex);
+  const quote = situation === 'failed'
+    ? pickFailureQuote(safeReason, quoteIndex)
+    : pickSituationQuote(situation, quoteIndex);
   const safeItemLabel = String(itemLabel || '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
   return [
