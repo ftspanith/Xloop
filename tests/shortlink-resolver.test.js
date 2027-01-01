@@ -210,3 +210,68 @@ test('stream purpose is carried through the shared provider dispatcher and rejec
     error => error.code === 'NO_PLAYABLE_MEDIA_LINK'
   );
 });
+
+
+test('BY-FLASH is used only after the native resolver reports an unsupported source host', async () => {
+  const verified = {
+    verified: true,
+    resolvedUrl: 'https://cdn.example/movie.mkv',
+    statusCode: 206,
+    rangeSupported: true,
+    filename: 'movie.mkv',
+    contentLength: 1024,
+    contentType: 'video/x-matroska',
+    via: 'byflash-api',
+  };
+  let byflashCalls = 0;
+  const resolver = createShortlinkResolver({
+    resolveDownloadLink: async () => {
+      const error = new Error('Unsupported host');
+      error.code = 'UNSUPPORTED_SOURCE_HOST';
+      throw error;
+    },
+    resolveByflashLink: async (_url, options) => {
+      byflashCalls += 1;
+      assert.equal(typeof options.verifyDownload, 'function');
+      return verified;
+    },
+  });
+  const result = await resolver.resolveSupportedShortlink('https://publicearn.example/abc');
+  assert.equal(result, verified);
+  assert.equal(byflashCalls, 1);
+});
+
+test('BY-FLASH is not used to retry native provider rate limits or verification gates', async () => {
+  for (const code of ['PROVIDER_RATE_LIMITED', 'PROVIDER_INTERACTION_REQUIRED', 'NO_WORKING_DOWNLOAD_LINK']) {
+    let byflashCalls = 0;
+    const resolver = createShortlinkResolver({
+      resolveDownloadLink: async () => {
+        const error = new Error('Native provider failure');
+        error.code = code;
+        throw error;
+      },
+      resolveByflashLink: async () => {
+        byflashCalls += 1;
+        return null;
+      },
+    });
+    await assert.rejects(
+      () => resolver.resolveSupportedShortlink('https://known.example/abc'),
+      { code }
+    );
+    assert.equal(byflashCalls, 0, code);
+  }
+});
+
+test('an unconfigured BY-FLASH client preserves the native unsupported-host error', async () => {
+  const original = new Error('Unsupported host');
+  original.code = 'UNSUPPORTED_SOURCE_HOST';
+  const resolver = createShortlinkResolver({
+    resolveDownloadLink: async () => { throw original; },
+    resolveByflashLink: async () => null,
+  });
+  await assert.rejects(
+    () => resolver.resolveSupportedShortlink('https://unknown.example/abc'),
+    error => error === original
+  );
+});

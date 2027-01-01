@@ -9,6 +9,7 @@ const {
 const { isBypassCitySourceUrl, resolveBypassCity } = require('./bypass-city');
 const { resolveAdlinkflyForm, detectInteractiveChallenge } = require('./adlinkfly');
 const { isKnownProviderHost } = require('./parser');
+const { resolveByflashLink: defaultResolveByflashLink } = require('./byflash-client');
 
 const ADLINKFLY_HOSTS = Object.freeze([
   'gplinks.co', 'gplinks.in', 'gplinks.io', 'gplinks.pro', 'gplinks.com',
@@ -59,6 +60,7 @@ function createShortlinkResolver(dependencies = {}) {
   const resolveAdlinkfly = dependencies.resolveAdlinkflyForm || resolveAdlinkflyForm;
   const requestPage = dependencies.requestHtmlPage || requestHtmlPage;
   const resolveProvider = dependencies.resolveDownloadLink || resolveDownloadLink;
+  const resolveByflash = dependencies.resolveByflashLink || defaultResolveByflashLink;
 
   async function resolveSupportedShortlink(rawUrl, options = {}) {
     const source = String(rawUrl || '').trim();
@@ -124,7 +126,22 @@ function createShortlinkResolver(dependencies = {}) {
         result = await resolveProvider(source, { signal, onProgress: options.onProgress, purpose: options.purpose });
       }
     } else {
-      result = await resolveProvider(source, { signal, onProgress: options.onProgress, purpose: options.purpose });
+      try {
+        result = await resolveProvider(source, { signal, onProgress: options.onProgress, purpose: options.purpose });
+      } catch (error) {
+        // Keep native providers authoritative. BY-FLASH is a fallback only when
+        // this resolver has no adapter for the source host; never retry rate
+        // limits, dead links, or interactive verification through another path.
+        if (!error || error.code !== 'UNSUPPORTED_SOURCE_HOST') throw error;
+        const byflashResult = await resolveByflash(source, {
+          signal,
+          verifyDownload,
+          purpose: options.purpose,
+          verifyTimeoutMs: options.verifyTimeoutMs,
+        });
+        if (!byflashResult) throw error;
+        result = byflashResult;
+      }
     }
 
     if (!result || result.verified !== true || !result.resolvedUrl) {
