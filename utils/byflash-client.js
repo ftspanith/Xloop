@@ -39,9 +39,9 @@ function getByflashConfig(env = process.env) {
     throw makeError('BYFLASH_CONFIG_INVALID', 'BY-FLASH API URL must be a credential-free HTTPS base URL.');
   }
 
-  parsed.pathname = parsed.pathname.replace(/\/+$/, '');
+  const basePath = parsed.pathname.replace(/\/+$/, '');
   return {
-    endpoint: parsed.origin + parsed.pathname + '/api/resolve',
+    endpoint: parsed.origin + basePath + '/api/resolve',
     apiKey,
   };
 }
