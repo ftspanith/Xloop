@@ -1,6 +1,10 @@
 'use strict';
 
-const { isPlayableMediaResult } = require('./download-link-resolver');
+const {
+  isPlayableMediaResult,
+  normalizeHttpsUrl,
+  lookupPublicAddresses,
+} = require('./download-link-resolver');
 
 function makeError(code, message, statusCode) {
   const error = new Error(message);
@@ -58,20 +62,32 @@ function createByflashResolver(dependencies = {}) {
   const configuredTimeout = Number(dependencies.timeoutMs) || 22_000;
   const timeoutMs = Math.max(1_000, Math.min(60_000, configuredTimeout));
   const isPlayable = dependencies.isPlayableMediaResult || isPlayableMediaResult;
+  const lookupPublic = dependencies.lookupPublicAddresses || lookupPublicAddresses;
 
   async function resolveByflashLink(rawUrl, options = {}) {
     const config = getByflashConfig(env);
     if (!config) return null;
 
     const sourceUrl = String(rawUrl || '').trim();
-    if (!/^https?:\/\//i.test(sourceUrl) || sourceUrl.length > 2048) {
+    if (!sourceUrl || sourceUrl.length > 2048) {
       throw makeError('INVALID_URL', 'A valid HTTP(S) source URL is required.');
+    }
+    if (options.signal && options.signal.aborted) {
+      throw makeError('REQUEST_ABORTED', 'Link resolution was cancelled.');
+    }
+
+    // BY-FLASH fetches the source URL independently. Apply XLOOP's existing
+    // public-DNS and URL validation before handing any unknown host to it.
+    const normalizedSource = normalizeHttpsUrl(sourceUrl);
+    await lookupPublic(normalizedSource.hostname);
+    if (options.signal && options.signal.aborted) {
+      throw makeError('REQUEST_ABORTED', 'Link resolution was cancelled.');
     }
 
     let response;
     try {
       response = await http.get(config.endpoint, {
-        params: { url: sourceUrl },
+        params: { url: normalizedSource.href },
         headers: {
           Accept: 'application/json',
           'X-API-Key': config.apiKey,
